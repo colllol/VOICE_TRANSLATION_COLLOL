@@ -89,13 +89,24 @@ class ProviderRegistry:
         want = self.settings.tts_provider
         if want in {"auto", "google"}:
             try:
+                # Import cục bộ cũng bắt được lỗi "thiếu key/thiếu gói" của GoogleTts.
                 from .gcloud_tts import GoogleTts
 
                 return GoogleTts()
             except Exception as exc:  # noqa: BLE001
-                self.fallbacks.append(f"google-tts -> tone ({exc})")
+                self.fallbacks.append(f"google-tts -> edge ({exc})")
                 log.warning("google tts unavailable: %s", exc)
                 if want == "google":
+                    return UnavailableProvider("tts", str(exc))  # type: ignore[return-value]
+        if want in {"auto", "edge"}:
+            try:
+                from .edge_tts import EdgeTts
+
+                return EdgeTts()
+            except Exception as exc:  # noqa: BLE001
+                self.fallbacks.append(f"edge-tts -> tone ({exc})")
+                log.warning("edge tts unavailable: %s", exc)
+                if want == "edge":
                     return UnavailableProvider("tts", str(exc))  # type: ignore[return-value]
         if want in {"auto", "tone"}:
             from .tone_tts import ToneTts
