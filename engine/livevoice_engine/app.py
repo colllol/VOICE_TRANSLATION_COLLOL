@@ -1,0 +1,63 @@
+"""FastAPI app: `/health`, `/metrics`, `/ws/session`."""
+
+from __future__ import annotations
+
+import logging
+import tempfile
+from pathlib import Path
+
+from fastapi import FastAPI, WebSocket
+
+from . import CLIENT_VERSION, __version__
+from .config import Settings, load_settings
+from .providers.registry import ProviderRegistry
+from .store.db import MetricsStore
+from .ws import handle_session
+
+log = logging.getLogger(__name__)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    cfg = settings or load_settings()
+
+    db_path = cfg.db_path
+    if not db_path:
+        db_path = str(Path(tempfile.gettempdir()) / "livevoice" / "metrics.db")
+
+    app = FastAPI(title="LiveVoice Engine", version=__version__)
+    registry = ProviderRegistry(cfg)
+    store = MetricsStore(db_path)
+
+    app.state.settings = cfg
+    app.state.registry = registry
+    app.state.store = store
+
+    @app.get("/health")
+    def health() -> dict:
+        providers = registry.get()
+        return {
+            "status": "ok",
+            "version": __version__,
+            "clientVersion": CLIENT_VERSION,
+            "providers": providers.describe(),
+            "fallbacks": registry.fallbacks,
+            "budgetMs": cfg.budget_ms,
+            "config": cfg.describe(),
+        }
+
+    @app.get("/metrics")
+    def metrics_summary() -> dict:
+        return store.summary()
+
+    @app.websocket("/ws/session")
+    async def ws_session(ws: WebSocket) -> None:
+        await handle_session(ws, cfg, registry, store)
+
+    @app.on_event("shutdown")
+    def _shutdown() -> None:
+        store.close()
+
+    return app
+
+
+app = create_app()

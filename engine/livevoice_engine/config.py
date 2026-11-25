@@ -1,0 +1,80 @@
+"""Cấu hình engine, đọc từ biến môi trường (tiền tố `LV_`)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(slots=True)
+class Settings:
+    """Tham số chạy engine. Mặc định an toàn cho máy không GPU."""
+
+    host: str = field(default_factory=lambda: _env("LV_HOST", "0.0.0.0"))
+    port: int = field(default_factory=lambda: _env_int("LV_PORT", 8765))
+
+    # Tên provider: fake | silero | energy | faster-whisper | nllb | google | tone
+    vad_provider: str = field(default_factory=lambda: _env("LV_VAD", "auto"))
+    asr_provider: str = field(default_factory=lambda: _env("LV_ASR", "auto"))
+    mt_provider: str = field(default_factory=lambda: _env("LV_MT", "auto"))
+    tts_provider: str = field(default_factory=lambda: _env("LV_TTS", "auto"))
+
+    # Tinh chỉnh model
+    asr_model: str = field(default_factory=lambda: _env("LV_ASR_MODEL", "small"))
+    asr_compute_type: str = field(default_factory=lambda: _env("LV_ASR_COMPUTE", "int8"))
+    mt_model: str = field(
+        default_factory=lambda: _env("LV_MT_MODEL", "facebook/nllb-200-distilled-600M")
+    )
+    tts_voice: str = field(default_factory=lambda: _env("LV_TTS_VOICE", ""))
+    tts_voice_out: str = field(default_factory=lambda: _env("LV_TTS_VOICE_OUT", ""))
+
+    # Ngân sách độ trễ (ms) — Adaptive Controller hạ tier khi vượt
+    budget_ms: int = field(default_factory=lambda: _env_int("LV_BUDGET_MS", 900))
+
+    # VAD
+    vad_threshold: float = field(default_factory=lambda: float(_env("LV_VAD_THRESHOLD", "0.5")))
+    vad_hangover_ms: int = field(default_factory=lambda: _env_int("LV_VAD_HANGOVER_MS", 240))
+    vad_min_speech_ms: int = field(default_factory=lambda: _env_int("LV_VAD_MIN_SPEECH_MS", 200))
+    vad_max_utterance_ms: int = field(
+        default_factory=lambda: _env_int("LV_VAD_MAX_UTTERANCE_MS", 12000)
+    )
+
+    # Lưu trữ
+    db_path: str = field(default_factory=lambda: _env("LV_DB_PATH", ""))
+
+    # Cho phép chạy model thật (tải weights). Tắt để test nhanh.
+    allow_heavy: bool = field(default_factory=lambda: _env_bool("LV_ALLOW_HEAVY", True))
+
+    def describe(self) -> dict[str, str]:
+        return {
+            "vad": self.vad_provider,
+            "asr": self.asr_provider,
+            "mt": self.mt_provider,
+            "tts": self.tts_provider,
+            "budgetMs": str(self.budget_ms),
+        }
+
+
+def load_settings() -> Settings:
+    return Settings()

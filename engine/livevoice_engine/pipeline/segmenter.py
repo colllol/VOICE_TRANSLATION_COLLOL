@@ -1,0 +1,113 @@
+"""Cắt cụm nói từ luồng frame 20 ms dựa trên VAD."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..providers.base import Vad
+
+FRAME_MS = 20
+
+
+@dataclass(slots=True)
+class Utterance:
+    pcm: bytes
+    t_start_ms: int
+    t_end_ms: int
+    frames: int
+
+    @property
+    def duration_ms(self) -> int:
+        return self.t_end_ms - self.t_start_ms
+
+
+class Segmenter:
+    """Máy trạng thái: im lặng -> nói -> hangover -> phát cụm."""
+
+    def __init__(
+        self,
+        vad: Vad,
+        hangover_ms: int = 240,
+        min_speech_ms: int = 200,
+        max_utterance_ms: int = 12_000,
+        pre_roll_frames: int = 2,
+    ) -> None:
+        self.vad = vad
+        self.hangover_frames = max(1, hangover_ms // FRAME_MS)
+        self.min_speech_frames = max(1, min_speech_ms // FRAME_MS)
+        self.max_frames = max(1, max_utterance_ms // FRAME_MS)
+        self.pre_roll_frames = pre_roll_frames
+
+        self._pre: list[bytes] = []
+        self._buf: list[bytes] = []
+        self._speech_frames = 0
+        self._silence_run = 0
+        self._clock_ms = 0
+        self._start_ms = 0
+
+    def reset(self) -> None:
+        self._pre.clear()
+        self._buf.clear()
+        self._speech_frames = 0
+        self._silence_run = 0
+        self._clock_ms = 0
+        self._start_ms = 0
+        self.vad.reset()
+
+    def feed(self, pcm: bytes) -> Utterance | None:
+        """Nhận một frame 20 ms, trả cụm nói nếu vừa kết thúc."""
+        self._clock_ms += FRAME_MS
+        active = bool(self._buf)
+        speech = self.vad.is_speech(pcm)
+
+        if not active:
+            if speech:
+                self._buf.extend(self._pre)
+                self._pre.clear()
+                self._buf.append(pcm)
+                self._speech_frames = 1
+                self._silence_run = 0
+                self._start_ms = self._clock_ms - FRAME_MS * (len(self._buf) - 1)
+            else:
+                self._pre.append(pcm)
+                if len(self._pre) > self.pre_roll_frames:
+                    self._pre.pop(0)
+            return None
+
+        self._buf.append(pcm)
+        if speech:
+            self._speech_frames += 1
+            self._silence_run = 0
+        else:
+            self._silence_run += 1
+
+        too_long = len(self._buf) >= self.max_frames
+        ended = self._silence_run >= self.hangover_frames
+        if not (ended or too_long):
+            return None
+
+        utterance = self._flush()
+        if utterance is None:
+            return None
+        return utterance
+
+    def flush(self) -> Utterance | None:
+        """Kết thúc phiên: phát nốt cụm đang giữ."""
+        return self._flush()
+
+    def _flush(self) -> Utterance | None:
+        buf, speech_frames = self._buf, self._speech_frames
+        self._buf = []
+        self._speech_frames = 0
+        self._silence_run = 0
+        self._pre = []
+        if not buf or speech_frames < self.min_speech_frames:
+            return None
+        duration = FRAME_MS * len(buf)
+        end = self._start_ms + duration
+        return Utterance(
+            pcm=b"".join(buf),
+            t_start_ms=self._start_ms,
+            t_end_ms=end,
+            frames=len(buf),
+        )

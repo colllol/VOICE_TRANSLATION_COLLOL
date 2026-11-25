@@ -1,0 +1,118 @@
+"""Chọn provider theo cấu hình, hạ cấp an toàn khi thiếu model/key.
+
+Thứ tự ưu tiên khi `auto`:
+  VAD: silero -> energy -> fake
+  ASR: faster-whisper -> fake
+  MT : nllb -> fake
+  TTS: google -> edge -> tone -> fake
+
+Mọi lần hạ cấp được ghi lại trong `registry.fallbacks` để `/health` báo cáo trung thực.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from ..config import Settings
+from .base import Asr, Mt, ProviderSet, Tts, Vad
+from .fake import FakeAsr, FakeMt, FakeTts, FakeVad, UnavailableProvider
+
+log = logging.getLogger(__name__)
+
+
+class ProviderRegistry:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.fallbacks: list[str] = []
+        self._set: ProviderSet | None = None
+
+    # -- từng loại ---------------------------------------------------------
+    def _vad(self) -> Vad:
+        want = self.settings.vad_provider
+        if want in {"auto", "silero"}:
+            try:
+                from .silero import SileroVad
+
+                return SileroVad(
+                    threshold=self.settings.vad_threshold,
+                    hangover_ms=self.settings.vad_hangover_ms,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self.fallbacks.append(f"silero-vad -> energy ({exc})")
+                log.warning("silero vad unavailable: %s", exc)
+                if want == "silero":
+                    return UnavailableProvider("vad", str(exc))  # type: ignore[return-value]
+        if want in {"auto", "silero", "energy"}:
+            from .energy import EnergyVad
+
+            return EnergyVad()
+        return FakeVad()
+
+    def _asr(self) -> Asr:
+        want = self.settings.asr_provider
+        if want in {"auto", "faster-whisper"}:
+            if not self.settings.allow_heavy:
+                self.fallbacks.append("faster-whisper -> fake (LV_ALLOW_HEAVY=0)")
+                return FakeAsr()
+            try:
+                from .whisper import FasterWhisperAsr
+
+                return FasterWhisperAsr(
+                    model=self.settings.asr_model,
+                    compute_type=self.settings.asr_compute_type,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self.fallbacks.append(f"faster-whisper -> fake ({exc})")
+                log.warning("faster-whisper unavailable: %s", exc)
+                if want == "faster-whisper":
+                    return UnavailableProvider("asr", str(exc))  # type: ignore[return-value]
+        return FakeAsr()
+
+    def _mt(self) -> Mt:
+        want = self.settings.mt_provider
+        if want in {"auto", "nllb"}:
+            if not self.settings.allow_heavy:
+                self.fallbacks.append("nllb -> fake (LV_ALLOW_HEAVY=0)")
+                return FakeMt()
+            try:
+                from .nllb import NllbMt
+
+                return NllbMt(model=self.settings.mt_model)
+            except Exception as exc:  # noqa: BLE001
+                self.fallbacks.append(f"nllb -> fake ({exc})")
+                log.warning("nllb unavailable: %s", exc)
+                if want == "nllb":
+                    return UnavailableProvider("mt", str(exc))  # type: ignore[return-value]
+        return FakeMt()
+
+    def _tts(self) -> Tts:
+        want = self.settings.tts_provider
+        if want in {"auto", "google"}:
+            try:
+                from .gcloud_tts import GoogleTts
+
+                return GoogleTts()
+            except Exception as exc:  # noqa: BLE001
+                self.fallbacks.append(f"google-tts -> tone ({exc})")
+                log.warning("google tts unavailable: %s", exc)
+                if want == "google":
+                    return UnavailableProvider("tts", str(exc))  # type: ignore[return-value]
+        if want in {"auto", "tone"}:
+            from .tone_tts import ToneTts
+
+            return ToneTts()
+        return FakeTts()
+
+    # -- tập hợp -----------------------------------------------------------
+    def get(self) -> ProviderSet:
+        if self._set is None:
+            self._set = ProviderSet(vad=self._vad(), asr=self._asr(), mt=self._mt(), tts=self._tts())
+        return self._set
+
+    def reset(self) -> None:
+        self._set = None
+        self.fallbacks.clear()
+
+
+def build_registry(settings: Settings) -> ProviderRegistry:
+    return ProviderRegistry(settings)
