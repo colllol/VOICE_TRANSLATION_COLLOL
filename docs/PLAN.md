@@ -17,14 +17,14 @@ Quy ước: `[x]` xong · `[~]` đang làm · `[ ]` chưa · `[!]` blocked
 - [x] P0.8 Cấu trúc thư mục + `.gitignore`
 - [x] P0.9 Commit P0
 
-## Phase 1 — Engine Python (khung + provider giả)
-- [ ] P1.1 Package `engine/`, `pyproject.toml`, entrypoint `python -m livevoice_engine`
-- [ ] P1.2 FastAPI + `/health` + `/ws/session` khớp CONTRACT
-- [ ] P1.3 Provider interface `ASR/Mt/Tts/Vad` + bản `fake` (deterministic)
-- [ ] P1.4 SessionManager + vòng đời phiên + `metrics`
-- [ ] P1.5 SQLite store (session, metrics)
-- [ ] P1.6 Test: unit provider + ws end-to-end với fake
-- [ ] P1.7 Commit P1
+## Phase 1 — Engine Python (khung + provider giả) — XONG
+- [x] P1.1 Package `engine/`, `pyproject.toml`, entrypoint `python -m livevoice_engine`
+- [x] P1.2 FastAPI + `/health` + `/ws/session` khớp CONTRACT
+- [x] P1.3 Provider interface `ASR/Mt/Tts/Vad` + bản `fake` (deterministic)
+- [x] P1.4 SessionManager + vòng đời phiên + `metrics`
+- [x] P1.5 SQLite store (session, metrics)
+- [x] P1.6 Test: unit provider + ws end-to-end với fake — **13 passed**
+- [x] P1.7 Commit P1 — `9a6511e`
 
 ## Phase 2 — Engine thật (VAD/ASR/NMT/TTS)
 - [ ] P2.1 Silero VAD (ONNX, onnxruntime) + fallback energy-VAD
