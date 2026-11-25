@@ -1,0 +1,54 @@
+# Build artifacts
+*.pyc
+__pycache__/
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Models / audio (never commit weights or personal audio)
+models/
+*.onnx
+*.bin
+*.pt
+*.ct2/
+audio-samples/
+*.wav
+*.pcm
+*.m4a
+*.mp3
+
+# Secrets
+.env
+.env.*
+*.key
+credentials.json
+service-account*.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+
+# Runtime data
+*.db
+*.db-shm
+*.db-wal
+scratch/
+backups/*.bundle
