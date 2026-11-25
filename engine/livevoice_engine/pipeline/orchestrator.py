@@ -23,6 +23,7 @@ from ..protocol import (
     mt_final,
     tts_chunk,
 )
+from ..adaptive.controller import AdaptiveController
 from ..providers.base import ProviderSet, ProviderUnavailable
 from .segmenter import Segmenter, Utterance
 
@@ -63,6 +64,8 @@ class LaneWorker:
             max_utterance_ms=settings.vad_max_utterance_ms,
         )
         self._utterance_seq = 0
+        # Bộ điều khiển tier riêng cho lane này; ngân sách lấy từ settings.
+        self.adaptive = AdaptiveController(budget_ms=settings.budget_ms)
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
@@ -162,6 +165,8 @@ class LaneWorker:
         out_audio_ms = max(1, len(tts_res.pcm) // 2 * 1000 // max(1, tts_res.sample_rate))
         e2e_ms = int((time.perf_counter() - wall_start) * 1000) + audio_ms
         rtf = e2e_ms / max(1, out_audio_ms)
+        # Quan sát độ trễ thật rồi lấy tier hiện hành (fast/balanced/accurate).
+        tier = self.adaptive.observe(e2e_ms, audio_ms)
 
         self.emit(
             tts_chunk(
@@ -184,7 +189,7 @@ class LaneWorker:
             tts_res.elapsed_ms,
             e2e_ms,
             rtf,
-            "balanced",
+            tier,
         )
         payload["lane"] = self.lane
         self.emit(payload)
