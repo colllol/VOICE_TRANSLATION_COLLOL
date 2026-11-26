@@ -60,9 +60,10 @@ Quy ước: `[x]` xong · `[~]` đang làm · `[ ]` chưa · `[!]` blocked
 - [ ] P4.8 Commit P4
 
 ## Phase 5 — Tích hợp, đo chất lượng, hướng dẫn
-- [ ] P5.1 Harness đo chất lượng `test/quality/` (WER, adequacy, latency)
+- [x] P5.1 Harness đo chất lượng `test/quality/` (WER, adequacy, latency) — `eval_quality.py`
+      chấm WER (ASR) + chrF++ (MT) + adequacy round-trip; đã chạy thật 6 fixture
 - [ ] P5.2 Kịch bản demo loopback có số liệu thật
-- [ ] P5.3 Báo cáo chất lượng (`docs/QUALITY-REPORT.md`)
+- [x] P5.3 Báo cáo chất lượng (`docs/QUALITY-REPORT.md`) — số thật 6 fixture; D4 chưa đạt (adequacy 50 %, thiếu 4 ngôn ngữ)
 - [ ] P5.4 Hướng dẫn sử dụng chi tiết (`docs/USER-GUIDE.md`)
 - [ ] P5.5 Script backup + merge an toàn (`tools/`)
 - [ ] P5.6 Commit P5

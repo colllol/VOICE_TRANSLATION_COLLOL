@@ -53,4 +53,5 @@ Thumbs.db
 scratch/
 backups/*.bundle
 test/quality/bench_real.json
+test/quality/eval_quality.json
 tools/last_run.json

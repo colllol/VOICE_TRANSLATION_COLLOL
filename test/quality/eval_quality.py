@@ -1,0 +1,307 @@
+"""Chấm chất lượng ASR (WER) và MT (chrF++) trên bộ 6 fixture song ngữ.
+
+Bộ fixture là cặp song ngữ: ``en_01``↔``vi_01`` là cùng một câu, tương tự
+``en_02``↔``vi_02``, ``en_03``↔``vi_03``.  Nhờ vậy ta có:
+
+- **WER (ASR)**: chạy Faster-Whisper trên mỗi WAV, so giả thuyết với văn bản gốc.
+  WER = (thay thế + xoá + chèn) / số từ tham chiếu.  Đạt khi ≤ 0,20 (≥ 80 %).
+- **chrF++ (MT)**: dịch văn bản gốc qua OPUS-MT, so đầu ra với văn bản đích
+  bằng chrF++ (character n-gram F + word n-gram F, beta=2).  chrF++ là thước
+  đo **bề mặt** — phạt cả bản dịch đúng nghĩa nhưng khác từ.
+- **Adequacy (round-trip)**: dịch ngược về ngôn ngữ nguồn rồi so với câu gốc
+  bằng chrF++.  Đo mức **bảo toàn ý nghĩa** — không phạt paraphrase hợp lệ.
+  Cả hai đạt khi ≥ 0,45.
+
+chrF++ được tính trực tiếp bằng Python thuần (không cần ``sacrebleu``) theo
+tham số mặc định sacrebleu ``CHRF(char_order=6, word_order=2, beta=2)``; đã
+đối chiếu khớp sacrebleu 2.6.0 tuyệt đối trên bộ câu thử.
+
+Chạy từ gốc repo::
+
+    python test/quality/eval_quality.py [--with-nllb]
+
+Ghi kết quả vào ``test/quality/eval_quality.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+import wave
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT / "engine"))
+
+from livevoice_engine.providers.opus_mt import OpusMt  # noqa: E402
+from livevoice_engine.providers.whisper import FasterWhisperAsr  # noqa: E402
+
+FIX = _REPO_ROOT / "test" / "fixtures" / "wav"
+
+# Bộ 6 fixture song ngữ — cặp (tên, ngôn ngữ, văn bản gốc).
+# en_01↔vi_01 là cùng câu; dùng cho cả WER lẫn reference dịch.
+CASES: list[tuple[str, str, str]] = [
+    ("en_01", "en", "Hello, can you hear me clearly now?"),
+    ("en_02", "en", "The meeting has been moved to three o'clock tomorrow afternoon."),
+    ("en_03", "en", "Please send me the invoice before the end of this week."),
+    ("vi_01", "vi", "Xin chào, bạn có nghe rõ tôi nói không?"),
+    ("vi_02", "vi", "Cuộc họp đã được dời sang ba giờ chiều mai."),
+    ("vi_03", "vi", "Vui lòng gửi cho tôi hoá đơn trước cuối tuần này."),
+]
+
+# Ngưỡng đạt theo DoD D4: WER ≤ 0,20; chrF++ ≥ 0,45 (≈ adequacy 3/5).
+WER_PASS = 0.20
+CHRF_PASS = 0.45
+
+
+# ────────────────────────── WER (word-level) ─────────────────────────────
+
+def normalize_words(text: str) -> list[str]:
+    """Chuẩn hoá chuẩn WER: bỏ dấu câu, lowercase, tách từ.
+
+    Giữ nguyên chữ có dấu tiếng Việt: ``\\w`` của Python là Unicode-aware nên
+    "hoá" và "đơn" không bị cắt.  Dấu câu đổi thành khoảng trắng để
+    "now?" và "now" được coi là cùng một từ.
+    """
+    return re.sub(r"[^\w\s]", " ", text).lower().split()
+
+
+def _wer(hyp_words: list[str], ref_words: list[str]) -> tuple[int, int, int, int]:
+    """Trả về (sub, del, ins, ref_len) theo Levenshtein mức từ.
+
+    Quy ước chuẩn: ``sub`` = thay thế, ``del`` = từ tham chiếu bị mất trong
+    giả thuyết, ``ins`` = giả thuyết có thêm từ.  Chi phí mỗi phép = 1.
+    """
+    H, R = len(hyp_words), len(ref_words)
+    dp = [[0] * (R + 1) for _ in range(H + 1)]
+    for j in range(R + 1):
+        dp[0][j] = j
+    for i in range(1, H + 1):
+        dp[i][0] = i
+        for j in range(1, R + 1):
+            cost = 0 if hyp_words[i - 1] == ref_words[j - 1] else 1
+            dp[i][j] = min(dp[i - 1][j - 1] + cost, dp[i - 1][j] + 1, dp[i][j - 1] + 1)
+
+    i, j = H, R
+    sub = dele = ins = 0
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and hyp_words[i - 1] == ref_words[j - 1] and dp[i][j] == dp[i - 1][j - 1]:
+            i -= 1
+            j -= 1
+        elif i > 0 and j > 0 and dp[i][j] == dp[i - 1][j - 1] + 1:
+            sub += 1          # thay thế
+            i -= 1
+            j -= 1
+        elif i > 0 and dp[i][j] == dp[i - 1][j] + 1:
+            ins += 1          # giả thuyết dư từ
+            i -= 1
+        else:
+            dele += 1         # tham chiếu có từ mà giả thuyết thiếu
+            j -= 1
+    return sub, dele, ins, R
+
+
+def wer_score(hyp: str, ref: str) -> dict:
+    """Tính WER và các thành phần sai sót (đã chuẩn hoá dấu câu + lowercase)."""
+    hw = normalize_words(hyp)
+    rw = normalize_words(ref)
+    if not rw:
+        return {"wer": 0.0, "sub": 0, "del": 0, "ins": 0, "ref_len": 0}
+    sub, dele, ins, rl = _wer(hw, rw)
+    return {"wer": round((sub + dele + ins) / rl, 4), "sub": sub, "del": dele, "ins": ins, "ref_len": rl}
+
+
+# ──────────────────────── chrF++ (char + word n-gram F) ──────────────────
+
+def _ngrams(tokens: list[str], n: int) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for i in range(len(tokens) - n + 1):
+        g = "".join(tokens[i : i + n])
+        counts[g] = counts.get(g, 0) + 1
+    return counts
+
+
+# Dấu câu dùng để tách đầu/cuối từ cho phần word n-gram của chrF++
+# (theo _PUNCTS của sacrebleu.chrf, lấy từ string.punctuation).
+_PUNCTS = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+
+
+def _split_punct(text: str) -> list[str]:
+    """Tách dấu câu khỏi đầu/cuối mỗi từ cho word n-gram của chrF++.
+
+    Ví dụ: ``(hi)`` → ``['(hi', ')']`` — hành vi của sacrebleu (issue #124).
+    Đây là "primitive tokenization" mà Popović 2017 mô tả, KHÔNG phải
+    chuẩn hoá WER.
+    """
+    out: list[str] = []
+    for w in text.split():
+        if len(w) == 1:
+            out.append(w)
+        elif w[-1] in _PUNCTS:
+            out += [w[:-1], w[-1]]
+        elif w[0] in _PUNCTS:
+            out += [w[0], w[1:]]
+        else:
+            out.append(w)
+    return out
+
+
+def chrf_plus_plus(hyp: str, ref: str, char_order: int = 6, word_order: int = 2,
+                   beta: float = 2.0) -> float:
+    """chrF++ theo đúng định nghĩa sacrebleu ``CHRF(char_order=6, word_order=2, beta=2)``:
+    lấy trung bình **precision** và trung bình **recall** trên các bậc hiệu dụng
+    (bậc mà cả hyp lẫn ref đều có n-gram), rồi tính F_beta một lần duy nhất —
+    KHÔNG phải trung bình F từng bậc.  Đã đối chiếu khớp sacrebleu 2.6.0 tới
+    4 chữ số thập phân trên bộ câu thử (kể cả câu tiếng Việt có dấu).
+    """
+    f2 = beta ** 2
+    precs: list[float] = []
+    recs: list[float] = []
+
+    def collect(hyp_t: list[str], ref_t: list[str], orders: int) -> None:
+        for n in range(1, orders + 1):
+            hg = _ngrams(hyp_t, n)
+            rg = _ngrams(ref_t, n)
+            if not rg:
+                continue  # bậc không hiệu dụng
+            overlap = sum(min(hg[k], rg[k]) for k in hg if k in rg)
+            h_total = sum(hg.values())
+            r_total = sum(rg.values())
+            if h_total == 0:
+                continue
+            precs.append(overlap / h_total)
+            recs.append(overlap / r_total)
+
+    collect(list("".join(hyp.split())), list("".join(ref.split())), char_order)
+    collect(_split_punct(hyp), _split_punct(ref), word_order)
+
+    if not precs:
+        return 0.0
+    avg_p = sum(precs) / len(precs)
+    avg_r = sum(recs) / len(recs)
+    if avg_p + avg_r == 0:
+        return 0.0
+    return round((1 + f2) * avg_p * avg_r / (f2 * avg_p + avg_r), 4)
+
+
+# ────────────────────────────── main ──────────────────────────────────────
+
+def read_wav(path: str) -> bytes:
+    with wave.open(path, "rb") as fh:
+        return fh.readframes(fh.getnframes())
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Chấm chất lượng ASR (WER) + MT (chrF++)")
+    ap.add_argument("--with-nllb", action="store_true", help="chấm thêm NLLB-600M (chậm, tốn RAM)")
+    args = ap.parse_args()
+
+    case_map = {name: (lang, text) for name, lang, text in CASES}
+
+    print("== Nạp ASR (faster-whisper base, int8) ==")
+    t0 = time.perf_counter()
+    asr = FasterWhisperAsr(model="base", compute_type="int8")
+    print(f"  load: {(time.perf_counter() - t0) * 1000:.0f} ms")
+
+    results: list[dict] = []
+
+    # ── Phase 1: WER (ASR) ──
+    print("\n== ASR — WER (so với văn bản gốc) ==")
+    for name, lang, ref_text in CASES:
+        wav = FIX / f"{name}.wav"
+        if not wav.exists():
+            print(f"  {name}: SKIP (thiếu {wav})")
+            continue
+        pcm = read_wav(str(wav))
+        t0 = time.perf_counter()
+        res = asr.transcribe(pcm, 16_000, lang)
+        asr_ms = (time.perf_counter() - t0) * 1000
+        w = wer_score(res.text, ref_text)
+        passed = "✅" if w["wer"] <= WER_PASS else "❌"
+        results.append({"case": name, "lang": lang, "ref": ref_text, "hyp": res.text,
+                        "asr_ms": round(asr_ms), **w})
+        print(f"  {name:6s} WER={w['wer']:.2f} ({w['sub']}S {w['del']}D {w['ins']}I/{w['ref_len']}) {passed}")
+        print(f"         ref: {ref_text!r}")
+        print(f"         hyp: {res.text!r}")
+
+    # ── Phase 2: chrF++ + adequacy round-trip (MT) ──
+    mts: dict[str, object] = {"opus-mt": OpusMt()}
+    if args.with_nllb:
+        from livevoice_engine.providers.nllb import NllbMt
+        print("\n== Nạp NLLB-200 distilled-600M ==")
+        t0 = time.perf_counter()
+        mts["nllb"] = NllbMt(model="facebook/nllb-200-distilled-600M")
+        print(f"  load: {(time.perf_counter() - t0) * 1000:.0f} ms")
+
+    for mt_name, mt in mts.items():
+        print(f"\n== MT — chrF++ (tham chiếu) + adequacy (round-trip) — {mt_name} ==")
+        for name, src_lang, src_text in CASES:
+            tgt_lang = "vi" if src_lang == "en" else "en"
+            ref_name = name.replace("en", "vi") if src_lang == "en" else name.replace("vi", "en")
+            ref_entry = case_map.get(ref_name)
+            if not ref_entry:
+                continue
+            ref_text = ref_entry[1]
+            if not mt.supports(src_lang, tgt_lang):  # type: ignore[attr-defined]
+                print(f"  {name} {src_lang}->{tgt_lang}: SKIP (không có model)")
+                continue
+            t0 = time.perf_counter()
+            out = mt.translate(src_text, src_lang, tgt_lang)  # type: ignore[attr-defined]
+            mt_ms = (time.perf_counter() - t0) * 1000
+            score = chrf_plus_plus(out.text, ref_text)
+
+            # Adequacy: dịch ngược về ngôn ngữ nguồn rồi so với câu gốc.  Đo mức
+            # bảo toàn ý nghĩa, không phạt các bản dịch đúng nghĩa nhưng khác từ
+            # (khác với chrF++ một chiều so với bản dịch tham chiếu).
+            back = mt.translate(out.text, tgt_lang, src_lang)  # type: ignore[attr-defined]
+            adequacy = chrf_plus_plus(back.text, src_text)
+
+            passed = "✅" if score >= CHRF_PASS else "❌"
+            adq_pass = "✅" if adequacy >= CHRF_PASS else "❌"
+            results.append({"case": f"{name}_{mt_name}", "mt": mt_name, "src_lang": src_lang,
+                            "tgt_lang": tgt_lang, "src": src_text, "hyp": out.text, "ref": ref_text,
+                            "chrf_pp": score, "adequacy_rt": adequacy, "back": back.text,
+                            "mt_ms": round(mt_ms)})
+            print(f"  {name:6s} {src_lang}->{tgt_lang} chrF++={score:.3f} {passed} | "
+                  f"adequacy={adequacy:.3f} {adq_pass} ({mt_ms:.0f}ms)")
+            print(f"         src: {src_text!r}")
+            print(f"         mt:  {out.text!r}")
+            print(f"         ref: {ref_text!r}")
+            print(f"         back:{back.text!r}")
+
+    # ── Tóm tắt ──
+    asr_rows = [r for r in results if "wer" in r]
+    mt_rows = [r for r in results if "chrf_pp" in r]
+    if asr_rows:
+        avg_wer = sum(r["wer"] for r in asr_rows) / len(asr_rows)
+        wer_pass_count = sum(1 for r in asr_rows if r["wer"] <= WER_PASS)
+        print(f"\n== Tóm tắt ASR ==")
+        print(f"  WER trung bình: {avg_wer:.3f}  (ngưỡng ≤ {WER_PASS})")
+        print(f"  Đạt: {wer_pass_count}/{len(asr_rows)}  ({wer_pass_count/len(asr_rows)*100:.0f}%)")
+    for mt_name in mts:
+        mr = [r for r in mt_rows if r.get("mt") == mt_name]
+        if mr:
+            avg_chrf = sum(r["chrf_pp"] for r in mr) / len(mr)
+            chrf_pass_count = sum(1 for r in mr if r["chrf_pp"] >= CHRF_PASS)
+            print(f"\n== Tóm tắt MT ({mt_name}) ==")
+            print(f"  chrF++ (tham chiếu) trung bình: {avg_chrf:.3f}  (ngưỡng ≥ {CHRF_PASS})")
+            print(f"  Đạt: {chrf_pass_count}/{len(mr)}  ({chrf_pass_count/len(mr)*100:.0f}%)")
+            adq = [r for r in mr if "adequacy_rt" in r]
+            if adq:
+                avg_adq = sum(r["adequacy_rt"] for r in adq) / len(adq)
+                adq_pass_count = sum(1 for r in adq if r["adequacy_rt"] >= CHRF_PASS)
+                print(f"  Adequacy (round-trip) trung bình: {avg_adq:.3f}  (ngưỡng ≥ {CHRF_PASS})")
+                print(f"  Đạt: {adq_pass_count}/{len(adq)}  ({adq_pass_count/len(adq)*100:.0f}%)")
+
+    out_path = _REPO_ROOT / "test" / "quality" / "eval_quality.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"\nĐã ghi {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
