@@ -1,0 +1,203 @@
+# LiveVoice 2.0 — Hướng dẫn sử dụng
+
+Bản demo dịch thoại gần thời gian thực giữa **điện thoại Android (B)** và **engine Python (máy A)**.
+Audio đi hai chiều; đầu ra là **giọng nói**, không phải phụ đề.
+
+> Đọc mục [Giới hạn đã biết](#6-giới-hạn-đã-biết) trước khi trình diễn cho người khác.
+> Bản này **chưa đạt** mục tiêu độ trễ < 1 s và chưa đủ 6 ngôn ngữ — số đo thật ở [mục 7](#7-số-đo-thật).
+
+---
+
+## 1. Thành phần
+
+| Thành phần | Đường dẫn | Ghi chú |
+|---|---|---|
+| Engine dịch | `engine/` | Python ≥ 3.10, chạy trên máy A |
+| App Android | `android/` | Kotlin + Compose, APK debug dựng sẵn |
+| Công cụ kiểm thử | `tools/loopback_demo.py` | Chạy engine không cần điện thoại |
+| Hợp đồng giao thức | `docs/CONTRACT.md` | WebSocket `WS v1` |
+| Báo cáo chất lượng | `docs/QUALITY-REPORT.md` | WER / chrF++ / adequacy |
+
+## 2. Cài engine trên máy A
+
+```bash
+cd engine
+python -m venv .venv
+# Windows: .venv\Scripts\activate    |    Linux/macOS: source .venv/bin/activate
+
+pip install -e ".[realtime,asr,nmt,tts]"
+```
+
+Lần chạy đầu tiên engine tự tải model từ HuggingFace (~1,5 GB cho `small` + OPUS-MT) và cache lại.
+Nếu máy không có mạng, chép sẵn cache vào `%USERPROFILE%\.cache\huggingface\` (Linux: `~/.cache/huggingface/`).
+
+Kiểm tra cài đặt:
+
+```bash
+python -m livevoice_engine --host 0.0.0.0 --port 8765
+curl http://127.0.0.1:8765/health
+```
+
+`/health` trả về provider **thực tế đang dùng**, không phải provider mong muốn:
+
+```json
+{"status":"ok","version":"2.0.0",
+ "providers":{"asr":"faster-whisper:small","nmt":"opus-mt","tts":"edge-tts","vad":"silero-vad"},
+ "fallbacks":["google-tts -> edge (thiếu GOOGLE_APPLICATION_CREDENTIALS)"],
+ "budgetMs":900}
+```
+
+Mục `fallbacks` là danh sách hạ cấp — đọc nó để biết engine có đang chạy đúng thứ mình tưởng không.
+
+### Biến môi trường thường dùng
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `LV_ASR_MODEL` | `small` | `tiny` / `base` / `small` / `medium` |
+| `LV_MT` | `auto` (→ `opus`) | `opus` (chỉ cặp có model) hoặc `nllb` (đa ngôn ngữ, chậm hơn) |
+| `LV_TTS` | `auto` | `google` → `edge` → `tone` |
+| `LV_ALLOW_HEAVY` | `1` | Đặt `0` để chạy bằng provider giả (test giao thức, không cần model) |
+| `LV_BUDGET_MS` | `900` | Ngân sách độ trễ engine báo cho client |
+
+## 3. Cài app lên điện thoại B
+
+```bash
+adb install -r dist/LiveVoice-2.0.0-debug.apk
+```
+
+Hoặc chép APK sang máy rồi mở bằng trình quản lý file (cần bật "Cài từ nguồn không xác định").
+
+APK này ký bằng **debug key** — dùng cho demo nội bộ, không phát hành lên store.
+
+## 4. Chạy một phiên dịch
+
+1. Máy A: khởi động engine (mục 2). Ghi lại IP LAN, ví dụ `192.168.1.10`.
+2. Điện thoại B: mở **LiveVoice**, nhập *Host / IP* và *Cổng* (mặc định `192.168.1.10:8765`).
+3. Chọn **ngôn ngữ nguồn** (giọng người nói) và **ngôn ngữ đích** (giọng máy đọc ra).
+4. Chọn **chiều dịch**:
+   - *A nghe B* — B nói, máy đọc bản dịch sang tiếng của A.
+   - *B nghe A* — A nói, máy đọc bản dịch sang tiếng của B.
+   - *Hai chiều* — luân phiên.
+5. Nhấn **Bắt đầu**, cấp quyền micro khi được hỏi.
+6. Nói câu ngắn (3–10 giây), ngắt nghỉ rõ giữa các câu. App gửi audio lên engine, engine trả bản dịch, app phát ra loa.
+
+Nhấn **Dừng** để kết thúc. Trạng thái và provider đang chạy hiển thị ngay trên màn hình.
+
+### Cách âm thanh đến tai người nghe
+
+App phát bản dịch **ra loa thoại**. Trong demo, người B nghe trực tiếp tại chỗ, hoặc đặt điện thoại cạnh micro của cuộc gọi VoIP đang mở.
+
+App **không** chèn audio vào track outbound của ứng dụng gọi khác — Android không cho phép làm việc đó một cách tổng quát. Đây là giới hạn nền tảng, không phải lỗi cấu hình.
+
+## 5. Kiểm thử không cần điện thoại
+
+Chạy một file WAV qua toàn bộ pipeline, ghi kết quả ra WAV khác:
+
+```bash
+python -m tools.loopback_demo \
+  --host 127.0.0.1 --port 8765 \
+  --source en --target vi \
+  --wav-in test/fixtures/wav/en_01.wav \
+  --wav-out /tmp/out.wav \
+  --no-play
+```
+
+Kết quả in ra ASR / MT / TTS và số đo:
+
+```
+[ASR en/in] Hello, can you hear me clearly now?  (asrMs=2821, conf=0.739)
+[MT en->vi] Xin chào, anh nghe rõ chưa?  (mtMs=3780)
+[TTS] chunk#0  133632 byte  sampleRate=24000  voice=vi-VN-HoaiMyNeural
+[METRICS] e2eMs=9846  asrMs=2821  mtMs=3780  ttsMs=943  rtf=3.5366
+```
+
+Chạy toàn bộ bộ fixture:
+
+```bash
+for f in test/fixtures/wav/*.wav; do
+  python -m tools.loopback_demo --source "$(basename $f | cut -d_ -f1)" \
+    --target "$(basename $f | cut -d_ -f1 | sed 's/^en$/vi/;s/^vi$/en/')" \
+    --wav-in "$f" --wav-out "/tmp/$(basename $f)" --no-play
+done
+```
+
+## 6. Giới hạn đã biết
+
+| # | Giới hạn | Ảnh hưởng |
+|---|---|---|
+| 1 | Độ trễ trung bình **7,6–11,3 s/câu**, RTF **1,9–4,4** | Không dùng được cho hội thoại tự nhiên. Mục tiêu < 1 s **chưa đạt** |
+| 2 | Chỉ **en ↔ vi** được đo chất lượng | `zh`, `ja`, `ko` có model OPUS-MT nhưng **chưa có fixture kiểm chứng** |
+| 3 | VAD trên máy là **ngưỡng biên độ**, không phải Silero | Nói trong môi trường ồn dễ cắt sai |
+| 4 | TTS là `edge-tts` (dịch vụ trực tuyến của Microsoft) | Cần Internet; giọng không phải giọng gốc người nói |
+| 5 | Không chèn được vào track cuộc gọi của app khác | Xem mục 4 |
+| 6 | APK ký debug | Không phát hành được |
+| 7 | `medium` ASR chưa có trong cache | Câu `vi_02` còn sai 0,30 WER với `small` |
+
+## 7. Số đo thật
+
+Đo trên máy A (Windows, CPU, RAM trống ~1,3 GB), engine `faster-whisper:small` + `opus-mt` + `edge-tts`:
+
+| Fixture | Câu | ASR | MT | e2e |
+|---|---|---|---|---|
+| `en_01` | Hello, can you hear me clearly now? | 2 821 ms | 3 780 ms | 9 846 ms |
+| `en_02` | The meeting has been moved to three o'clock… | 2 931 ms | 341 ms | 11 263 ms |
+| `en_03` | Please send me the invoice… | 2 804 ms | 412 ms | 7 163 ms |
+| `vi_01` | Xin chào, bạn có nghe rõ tôi nói không? | 2 921 ms | 3 006 ms | 10 351 ms |
+| `vi_02` | Cuộc họp đã được dời sang ba giờ chiều mai. | 3 268 ms | 471 ms | 7 676 ms |
+| `vi_03` | Vui lòng gửi cho tôi hoá đơn trước cuối tuần này. | 3 054 ms | 761 ms | 7 808 ms |
+
+Chất lượng (chi tiết ở `docs/QUALITY-REPORT.md`):
+
+| Thước đo | `small` + OPUS | `small` + NLLB |
+|---|---|---|
+| WER ASR (TB 6 câu) | 0,080 (5/6 đạt) | 0,080 (5/6 đạt) |
+| chrF++ MT | 0,482 (2/6 đạt) | 0,569 (4/6 đạt) |
+| Adequacy | 0,408 (3/6 đạt) | 0,485 (4/6 đạt) |
+
+Ngưỡng đạt là 0,45. **Chưa cấu hình nào đạt 80 % như yêu cầu.**
+
+## 8. Xử lý sự cố
+
+| Triệu chứng | Nguyên nhân thường gặp | Cách xử lý |
+|---|---|---|
+| App báo "Chưa kết nối" | Sai IP/cổng, engine chưa chạy, firewall chặn | `curl http://<IP>:8765/health` từ máy khác; mở cổng 8765 |
+| Không có tiếng ra loa | TTS hạ cấp về `tone` (tiếng bíp) | Xem `fallbacks` ở `/health`; kiểm tra mạng cho `edge-tts` |
+| Dịch ra rỗng | Cặp ngôn ngữ không có model OPUS-MT | Đặt `LV_MT=nllb`, hoặc dùng cặp `en ↔ vi` |
+| Câu bị cắt giữa | VAD ngưỡng biên độ | Nói chậm hơn, nghỉ rõ; hoặc tăng `LV_VAD_HANGOVER_MS` |
+| Engine chết khi nạp model | Hết RAM (NLLB cần ~2,4 GB) | Dùng `opus-mt`, hoặc đóng ứng dụng khác |
+| `pytest` báo `ModuleNotFoundError: livevoice_engine` | Chạy từ sai thư mục | `cd engine` rồi mới chạy `pytest` |
+
+Xem log engine ngay tại terminal đang chạy. App ghi log tag `LiveVoice` (`adb logcat -s LiveVoice`).
+
+## 9. Chạy kiểm thử
+
+```bash
+cd engine && pytest tests -q          # engine: kỳ vọng 44 passed, 4 skipped
+cd android && ./gradlew :app:assembleDebug
+```
+
+Chấm chất lượng (cần model đã cache, tốn RAM):
+
+```bash
+python test/quality/eval_quality.py --asr-model small --mt both --out /tmp/eval.json
+```
+
+## 10. Cấu trúc thư mục
+
+```
+engine/          # VAD → ASR → MT → TTS, WebSocket server
+  livevoice_engine/
+    providers/   # silero, whisper, opus_mt, nllb, edge_tts, gcloud_tts
+  tests/         # 44 test
+android/         # app Compose + foreground service
+  app/src/main/java/com/livevoice/app/
+    MainActivity.kt       # UI, chọn ngôn ngữ/chiều
+    TranslationService.kt # foreground service, AudioRecord 16 kHz
+    WsClient.kt           # WebSocket client
+    AudioPlayer.kt        # AudioTrack phát bản dịch
+    Protocol.kt           # mã hoá/giải mã WS v1
+    SessionBus.kt         # chia sẻ trạng thái với UI
+tools/           # loopback_demo.py — kiểm thử không cần máy
+test/            # fixtures WAV, harness chất lượng
+docs/            # CONTRACT, ARCHITECTURE, PLAN, QUALITY-REPORT, ADR
+```
