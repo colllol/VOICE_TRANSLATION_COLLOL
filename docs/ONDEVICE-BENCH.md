@@ -1,8 +1,8 @@
 # Đo hiệu năng on-device — cách chạy và cách đọc số
 
 > Cập nhật: 2026-11-26 · Nhánh `voice-plugin-v2`
-> Trạng thái: **harness xong, số trên máy thật chưa có** (máy dev chưa kết nối thiết bị adb nào).
-> Mọi con số trong tài liệu này ghi rõ nguồn: `desktop` (máy dev, ORT 1.22 CPU) hay
+> Trạng thái: **đã có số MT trên máy thật** (Redmi K70 / SM8550). ASR trên máy: đang đo.
+> Mọi con số trong tài liệu này ghi rõ nguồn: `desktop` (máy dev, ORT 1.31) hay
 > `device` (điện thoại thật). Không trộn hai nguồn.
 
 ## 1. Chuẩn bị model trên máy
@@ -31,8 +31,11 @@ adb shell "run-as com.livevoice.app cp /sdcard/lv-models/opus/vi-en/* files/mode
 adb shell "run-as com.livevoice.app ls -l files/models/opus/vi-en"
 ```
 
-`MtBenchActivity` nhận `--es dir` là đường dẫn **tuyệt đối app đọc được**, nên có thể trỏ
-thẳng `/sdcard/lv-models/opus/vi-en` để đo trước khi copy vào `files/`.
+`MtBenchActivity` nhận `--es dir` là đường dẫn **tuyệt đối app đọc được**. Trên Android 11+
+`/sdcard` là scoped storage: app không có `READ_MEDIA_*`/`MANAGE_EXTERNAL_STORAGE` nên
+`AssetManager`/`File` mở `/sdcard/...` sẽ ném `EACCES: Permission denied` (đã gặp thật trên
+Android 16). Vì vậy **không** trỏ thẳng vào `/sdcard`; đẩy qua `/data/local/tmp` rồi `run-as`
+chép vào `files/` như trên — đường này cũng đúng bằng đường production dùng (`filesDir`).
 
 ## 2. Chạy đo MT
 
@@ -85,7 +88,24 @@ Ba điều cấm khi báo cáo số:
 |---|---|---|
 | desktop | ORT 1.22 CPU, model merged int8, không GPU | 28,9 ms/token p50; decode 288,8 ms p50 / 571,3 ms p95 (6 câu bench) |
 | desktop | cùng cấu hình, 1 câu ngắn "Cảm ơn bạn rất nhiều." | 28,4 ms/token, enc 3,2 ms + dec 170,6 ms |
-| device | — | **chưa đo** |
+| device | Redmi K70 (SM8550, Android 16), ORT Android 1.22, 4 thread | vi→en **12,6–13,8 ms/token**, câu ngắn 69 ms, câu dài nhất 139 ms |
+| device | như trên | en→vi **13,6–14,4 ms/token**, 72–126 ms/câu |
+| device | như trên | load session **118–254 ms**, RSS 0,32 GB, peak (VmHWM) 0,72 GB |
+
+Chi tiết số MT on-device: `test/quality/mt_vi-en_device.json`, `test/quality/mt_en-vi_device.json`.
+
+### Khác biệt int8 giữa ARM và x86 — đã đo, không phải lỗi port
+
+Cùng file model, cùng `tok.txt`, cùng số token sinh ra, nhưng kernel int8 của ARM cho logit
+khác x86 ở mức làm đổi **một** token:
+
+| Câu | desktop (x86, ORT 1.31) | Redmi K70 (ARM, ORT 1.22) |
+|---|---|---|
+| `Hello, nice to meet you.` | Xin chào, rất vui được gặp **anh**. | Xin chào, rất vui được gặp **cô**. |
+
+Lặp lại nhiều lần trên từng máy đều ổn định, nên đây là sai số lượng tử hoá khác nhau giữa hai
+kiến trúc, không phải decode sai. Hệ quả khi nghiệm thu: **golden phải chụp riêng cho từng ABI**,
+không dùng golden x86 để chấm test trên ARM. Các câu còn lại của bộ 7 câu vẫn trùng khít.
 
 Ngưỡng tier (ADR-006) chỉ được điền sau khi có ít nhất một máy thật mỗi nhóm
 (Qualcomm tầm trung, MediaTek tầm trung, máy 4 GB RAM). Trước đó mọi ngưỡng chỉ là giả thuyết

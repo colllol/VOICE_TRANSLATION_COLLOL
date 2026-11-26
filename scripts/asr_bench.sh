@@ -12,13 +12,21 @@ shift || true
 WANT=("$@")
 [ ${#WANT[@]} -eq 0 ] && WANT=(base)
 
+# adb là chương trình native Windows: nó không hiểu đường dẫn MSYS kiểu /d/...
+# nên mọi đường dẫn phía máy tính phải đổi sang dạng D:/... trước khi truyền vào.
+winpath() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
+}
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODEL_DIR="${MODEL_DIR:-/d/Android/models/whisper}"
 PKG="com.livevoice.app"
 REMOTE="/sdcard/Android/data/$PKG/files/bench"
 THREADS="${THREADS:-0}"
 
-mapfile -t DEVICES < <(adb devices | awk 'NR>1 && $2=="device" {print $1}')
+# Serial của ADB không dây có thể chứa dấu cách ("adb-XXXX (2)._adb-tls-connect._tcp"),
+# nên không được lấy $1; cắt đuôi "\tdevice" của cả dòng.
+mapfile -t DEVICES < <(adb devices | awk 'NR>1 && /[ \t]device$/ {sub(/[ \t]+device[ \t]*$/, ""); print}')
 if [ ${#DEVICES[@]} -ne 1 ]; then
   echo "LỖI: cần đúng 1 thiết bị ở trạng thái device, đang thấy ${#DEVICES[@]}." >&2
   adb devices -l >&2
@@ -41,11 +49,11 @@ adb shell mkdir -p "$REMOTE/models" "$REMOTE/wav"
 
 for f in "${MODELS[@]}"; do
   echo "Đẩy $(basename "$f") ($(du -h "$f" | cut -f1)) ..."
-  adb push -q "$f" "$REMOTE/models/$(basename "$f")"
+  adb push -q "$(winpath "$f")" "$REMOTE/models/$(basename "$f")"
 done
 
 for f in "$ROOT"/test/fixtures/wav/*.wav; do
-  adb push -q "$f" "$REMOTE/wav/$(basename "$f")"
+  adb push -q "$(winpath "$f")" "$REMOTE/wav/$(basename "$f")"
 done
 
 REMOTE_MODELS=$(printf '%s,' "${MODELS[@]/#/$REMOTE/models/}")
@@ -67,5 +75,5 @@ done
 
 OUT_LOCAL="$ROOT/test/quality/asr_ondevice_${LANG_ARG}.json"
 mkdir -p "$(dirname "$OUT_LOCAL")"
-adb pull -q "$REMOTE/asr_bench_${LANG_ARG}.json" "$OUT_LOCAL"
+adb pull -q "$REMOTE/asr_bench_${LANG_ARG}.json" "$(winpath "$OUT_LOCAL")"
 echo "Kết quả: $OUT_LOCAL"
