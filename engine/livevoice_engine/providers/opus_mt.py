@@ -105,6 +105,7 @@ class OpusMt:
                 generated = mdl.generate(  # type: ignore[attr-defined]
                     **batch,
                     max_new_tokens=self._max_new_tokens,
+                    max_length=None,   # tránh cảnh báo xung đột max_length mặc định 512
                     num_beams=1,
                 )
             out = tok.batch_decode(generated, skip_special_tokens=True)[0]  # type: ignore[attr-defined]
