@@ -13,6 +13,7 @@ htmlcov/
 android/.gradle/
 android/build/
 android/app/build/
+android/app/.cxx/
 android/local.properties
 android/.kotlin/
 *.apk
@@ -31,6 +32,9 @@ audio-samples/
 *.pcm
 *.m4a
 *.mp3
+
+# Third-party source (lay bang scripts/fetch_whisper_cpp.sh, xem third_party/README.md)
+third_party/whisper.cpp/
 
 # Secrets
 .env

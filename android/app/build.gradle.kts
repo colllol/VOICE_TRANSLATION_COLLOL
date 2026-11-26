@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.livevoice.app"
     compileSdk = 36
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "com.livevoice.app"
@@ -14,6 +15,25 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "2.0.0"
+
+        externalNativeBuild {
+            cmake {
+                // Không bật -fopenmp: NDK không kèm runtime OpenMP.
+                arguments += listOf("-DANDROID_STL=c++_shared")
+                cppFlags += listOf("-O3")
+            }
+        }
+        ndk {
+            // Baseline OD: chỉ arm64. armeabi-v7a thêm ở OD-8 sau khi có máy để đo.
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {
