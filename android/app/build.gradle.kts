@@ -69,4 +69,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // MT on-device: :mtcore là Kotlin/JVM thuần (tokenizer + decode loop), ORT lấy từ AAR
+    // Android. :mtcore khai báo ORT là compileOnly nên không trùng class/native lib.
+    implementation(project(":mtcore"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 }
