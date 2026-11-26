@@ -56,7 +56,12 @@ class MtPair:
         self.tk = Tokenizer.from_file(f"{d}/tokenizer_plain.json")
 
     def translate(self, text: str, max_new: int = 128) -> dict:
-        ids = self.tk.encode(text).ids + [self.eos_id]
+        # `encode()` đã chèn eos qua post-processor (ids cuối = eos_token_id). Cộng thêm
+        # một eos nữa là SAI: encoder nhận hai eos liền nhau, decoder lệch phân phối và
+        # câu dịch đổi hẳn (vd "Trạm xe lửa ở đâu?" -> "Ga tàu đâu?"). Đối chiếu
+        # `test/quality/bench_real.json` (engine cũ, một eos): 3/6 khớp với một eos,
+        # 1/6 với hai eos.
+        ids = self.tk.encode(text).ids
         src = np.array([ids], dtype=np.int64)
         mask = np.ones_like(src)
 

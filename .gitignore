@@ -13,6 +13,8 @@ htmlcov/
 android/.gradle/
 android/build/
 android/app/build/
+android/mtcore/build/
+android/*/build/
 android/app/.cxx/
 android/local.properties
 android/.kotlin/
