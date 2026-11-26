@@ -2,8 +2,9 @@
 
 Ngày: 2026-11-26 · Trạng thái: Proposed
 
-> **Ghi chú (cập nhật cùng ngày):** §1 (runtime nền `ONNX Runtime Mobile`) đã được xem lại trong
-> [`ADR-007`](ADR-007-on-device-runtime.md) và thay bằng baseline `whisper.cpp (ASR) + ORT Mobile (VAD, MT)`.
+> **Ghi chú (cập nhật cùng ngày):** §1 (runtime nền `ONNX Runtime Mobile`) đã được xem lại và sẽ được thay
+> bằng baseline `whisper.cpp (ASR) + ORT Mobile (VAD, MT)` trong ADR-007 (tạo ở bước OD-0 của
+> `docs/PLAN-ONDEVICE.md`).
 > Phần phân tầng thiết bị (§2–§5) và nguyên tắc "chọn tier bằng benchmark thật" vẫn giữ nguyên.
 > Số dung lượng model trong §2 là **ước lượng**; số đo từ artifact thật nằm ở `docs/PLAN-ONDEVICE.md` §2.
 
