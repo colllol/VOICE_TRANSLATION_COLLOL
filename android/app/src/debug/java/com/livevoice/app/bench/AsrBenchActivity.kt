@@ -1,0 +1,110 @@
+package com.livevoice.app.bench
+
+import android.app.Activity
+import android.os.Bundle
+import android.util.Log
+import com.livevoice.app.asr.WhisperAsr
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * Harness đo ASR on-device, chỉ có trong bản debug (xem src/debug/AndroidManifest.xml).
+ *
+ * Không có UI: chạy bằng adb, ghi JSON ra file rồi `adb pull` về máy dev.
+ *
+ *   adb shell am start -W -n com.livevoice.app/.bench.AsrBenchActivity \
+ *     --es model /sdcard/.../ggml-tiny-q5_1.bin \
+ *     --es wavdir /sdcard/.../wav --es language vi --ei threads 4 \
+ *     --es out /sdcard/.../asr_bench.json
+ *
+ * `--es model` nhận nhiều đường dẫn ngăn cách bằng dấu phẩy để so sánh trong một lần chạy.
+ */
+class AsrBenchActivity : Activity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val models = intent.getStringExtra("model")?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
+        val wavDir = intent.getStringExtra("wavdir")
+        val language = intent.getStringExtra("language") ?: ""
+        val threads = intent.getIntExtra("threads", 0)
+        val outPath = intent.getStringExtra("out")
+
+        if (models.isEmpty() || wavDir == null || outPath == null) {
+            Log.e(TAG, "thiếu tham số: model/wavdir/out là bắt buộc")
+            finish()
+            return
+        }
+
+        val executor = Executors.newSingleThreadExecutor()
+        executor.execute {
+            try {
+                val result = run(models, File(wavDir), language, threads)
+                File(outPath).writeText(result.toString(2))
+                Log.i(TAG, "RESULT $outPath")
+                Log.i(TAG, result.toString())
+            } catch (t: Throwable) {
+                Log.e(TAG, "bench lỗi: ${t.message}", t)
+            } finally {
+                runOnUiThread { finish() }
+            }
+        }
+    }
+
+    private fun run(models: List<String>, wavDir: File, language: String, threads: Int): JSONObject {
+        val wavs = wavDir.listFiles { f -> f.isFile && f.name.endsWith(".wav", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            ?: emptyList()
+
+        val threadCount = if (threads > 0) threads else WhisperAsr.defaultThreads()
+        val root = JSONObject()
+            .put("whisper_version", WhisperAsr.version)
+            .put("language", language)
+            .put("threads", threadCount)
+            .put("cpu_count", Runtime.getRuntime().availableProcessors())
+            .put("wav_count", wavs.size)
+
+        val runs = JSONArray()
+        for (modelPath in models) {
+            val file = File(modelPath)
+            val asr = WhisperAsr(modelPath)
+            val loadStart = System.nanoTime()
+            val loaded = asr.load()
+            val loadMs = (System.nanoTime() - loadStart) / 1_000_000
+            if (!loaded) {
+                runs.put(JSONObject().put("model", file.name).put("error", "load_failed"))
+                continue
+            }
+
+            for (wav in wavs) {
+                val entry = JSONObject()
+                    .put("model", file.name)
+                    .put("model_bytes", file.length())
+                    .put("load_ms", loadMs)
+                    .put("file", wav.name)
+                try {
+                    val pcm = WavReader.read(wav)
+                    val audioMs = pcm.size * 1000L / 16_000L
+                    val t0 = System.nanoTime()
+                    val text = asr.transcribe(pcm, language, threadCount)
+                    val asrMs = (System.nanoTime() - t0) / 1_000_000
+                    entry.put("audio_ms", audioMs)
+                        .put("asr_ms", asrMs)
+                        .put("rtf", if (audioMs > 0) (asrMs.toDouble() / audioMs) else 0.0)
+                        .put("text", text.trim())
+                } catch (e: Exception) {
+                    entry.put("error", e.message ?: e::class.java.simpleName)
+                }
+                runs.put(entry)
+            }
+            asr.close()
+        }
+        root.put("runs", runs)
+        return root
+    }
+
+    companion object {
+        private const val TAG = "ASR_BENCH"
+    }
+}

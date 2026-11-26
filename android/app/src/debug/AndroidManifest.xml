@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest của build type debug: chỉ tồn tại trong bản debug nên các activity
+  đo hiệu năng không lọt vào APK release.
+  exported=true là bắt buộc để `adb shell am start` gọi được từ ngoài app;
+  các activity này không có intent-filter nên không hiện trên launcher.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".bench.AsrBenchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    </application>
+</manifest>
