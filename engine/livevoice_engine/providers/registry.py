@@ -3,7 +3,7 @@
 Thứ tự ưu tiên khi `auto`:
   VAD: silero -> energy -> fake
   ASR: faster-whisper -> fake
-  MT : nllb -> fake
+  MT : opus-mt -> nllb -> fake
   TTS: google -> edge -> tone -> fake
 
 Mọi lần hạ cấp được ghi lại trong `registry.fallbacks` để `/health` báo cáo trung thực.
@@ -70,6 +70,21 @@ class ProviderRegistry:
 
     def _mt(self) -> Mt:
         want = self.settings.mt_provider
+        # OPUS-MT đứng đầu: nhỏ, nhanh (~0.25–0.4 s/câu) và chất lượng en↔vi tốt
+        # trên CPU không GPU. NLLB vẫn là phương án dự phòng cho cặp ngôn ngữ hiếm.
+        if want in {"auto", "opus", "opus-mt"}:
+            if not self.settings.allow_heavy:
+                self.fallbacks.append("opus-mt -> nllb/fake (LV_ALLOW_HEAVY=0)")
+            else:
+                try:
+                    from .opus_mt import OpusMt
+
+                    return OpusMt()
+                except Exception as exc:  # noqa: BLE001
+                    self.fallbacks.append(f"opus-mt -> nllb ({exc})")
+                    log.warning("opus-mt unavailable: %s", exc)
+                    if want in {"opus", "opus-mt"}:
+                        return UnavailableProvider("mt", str(exc))  # type: ignore[return-value]
         if want in {"auto", "nllb"}:
             if not self.settings.allow_heavy:
                 self.fallbacks.append("nllb -> fake (LV_ALLOW_HEAVY=0)")

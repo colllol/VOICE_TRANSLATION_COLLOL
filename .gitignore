@@ -52,3 +52,5 @@ Thumbs.db
 *.db-wal
 scratch/
 backups/*.bundle
+test/quality/bench_real.json
+tools/last_run.json

@@ -21,12 +21,23 @@ Nạp model: **~17.6 s** (một lần khi khởi động).
   (chậm hơn trên CPU) hoặc chấp nhận hạ cấp. **Ngân sách "chất lượng ≥ 80 %"
   CHƯA đạt với tiếng Việt ở model `base`** — đây là kết quả đo thật, cần xử lý.
 
-## NMT — NLLB-200 distilled-600M (CPU, num_beams=1)
+## NMT — OPUS-MT (Helsinki-NLP, Marian, CPU) — **MT mặc định**
+Đo bằng `test/quality/bench_real.py` (lazy load theo cặp ngôn ngữ).
+
+- Lần gọi đầu mỗi cặp = nạp model: en→vi **6254 ms**, vi→en **3997 ms** (chỉ một lần).
+- **Steady-state: 292–407 ms/câu** (en→vi 332–407 ms, vi→en 292–350 ms).
+- Chất lượng en↔vi tốt trên câu mẫu:
+  - `Hello, can you hear me clearly now?` → `Xin chào, anh nghe rõ chưa?`
+  - `Please send me the invoice before the end of this week.` → `Làm ơn gửi hóa đơn cho tôi trước khi kết thúc tuần này.`
+  - `Vui lòng gửi cho tôi hóa đơn trước cuối tuần này.` → `Send me a bill by the end of the week, please.`
+- **Nhanh hơn NLLB ~10–20× và chất lượng tương đương cho en↔vi** → chọn làm MT chính;
+  NLLB vẫn là dự phòng cho cặp ngôn ngữ hiếm (registry: `opus-mt -> nllb -> fake`).
+
+## NMT — NLLB-200 distilled-600M (CPU, num_beams=1) — dự phòng
 Nạp model: **~10.0 s**. Dịch từng câu: **trung bình ~2.7 s/câu** (min 1.6 s, max 6.1 s).
 
-- Chất lượng en→vi khá (câu mẫu dịch đúng nghĩa) nhưng **quá chậm cho < 1 s**.
-- Nguyên nhân: 600M param chạy float32 trên CPU 4 nhân. Cần ONNX/int8/quantize
-  hoặc model nhỏ hơn (`nllb-200-distilled-54M`) cho ngân sách latency thật.
+- Chất lượng en→vi khá nhưng **quá chậm cho < 1 s** → chỉ dùng khi cặp ngôn ngữ
+  không có model OPUS-MT. 600M param float32 trên CPU 4 nhân.
 
 ## TTS
 - **edge-tts (thật, có mạng)**: RTF ~0.22–0.25.
@@ -47,7 +58,8 @@ Nạp model: **~10.0 s**. Dịch từng câu: **trung bình ~2.7 s/câu** (min 1
 | ASR RTF | < 0.5 | ~0.26 (en+vi) | ✅ |
 | ASR chất lượng en | ≥ 80 % | ~100 % (3 câu) | ✅ |
 | ASR chất lượng vi (base) | ≥ 80 % | 1/3 sai nặng | ❌ |
-| NMT latency | < 300 ms | ~2700 ms | ❌ (CPU float32) |
+| NMT latency (OPUS-MT) | < 300 ms | 292–407 ms (steady-state) | ⚠️ gần đạt |
+| NMT latency (NLLB) | < 300 ms | ~2700 ms | ❌ (chỉ dự phòng) |
 | NMT chất lượng en→vi | ≥ 80 % | dịch đúng (mẫu) | ✅ (chưa chấm tự động) |
 | TTS | first-chunk < 300 ms | chưa đo first-chunk | ⚠️ |
 | VAD tốc độ | — | RTF ~0.02 | ✅ |

@@ -34,7 +34,7 @@ class Settings:
     host: str = field(default_factory=lambda: _env("LV_HOST", "0.0.0.0"))
     port: int = field(default_factory=lambda: _env_int("LV_PORT", 8765))
 
-    # Tên provider: fake | silero | energy | faster-whisper | nllb | google | tone
+    # Tên provider: fake | silero | energy | faster-whisper | opus | nllb | google | edge | tone
     vad_provider: str = field(default_factory=lambda: _env("LV_VAD", "auto"))
     asr_provider: str = field(default_factory=lambda: _env("LV_ASR", "auto"))
     mt_provider: str = field(default_factory=lambda: _env("LV_MT", "auto"))
