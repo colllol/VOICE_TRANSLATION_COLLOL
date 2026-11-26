@@ -123,11 +123,17 @@ Mỗi giai đoạn = **một commit riêng**, có bằng chứng trong message.
 - **Chưa được** gọi là "đã dịch" — đây mới là ASR.
 
 ### OD-3 — MT on-device
-- [ ] ORT Mobile AAR + `OpusMt.kt` (encoder → decoder loop có KV cache)
-- [ ] Tokenizer: đọc `tokenizer.json` (hoặc SentencePiece) — **kết quả Gate 0 G2 quyết định cách làm**
-- [ ] Ghim model + SHA-256 trong manifest nội bộ
-- **Nghiệm thu:** 5 câu cố định, so **chrF++ với provider `opus-mt` của engine trên cùng câu**
-  (parity, không phải "hay hơn"); đo p50/p95 ms
+- [x] ORT Mobile AAR + `MarianMt.kt` (encoder → decoder loop có KV cache) — trong `:mtcore`,
+      app nối qua `MtTranslator`
+- [x] Tokenizer: `tok.txt` phẳng sinh từ `tokenizer.json` (Unigram 53.739 mảnh) — Gate 0 G2
+      kết luận **SentencePiece `.spm` không dùng được** vì lệch không gian id 32.000 vs 53.739
+- [ ] Ghim model + SHA-256 trong manifest nội bộ (dồn sang OD-6, cùng chỗ với tải model)
+- **Nghiệm thu (một phần):** `tools/mt_parity_check.py` — 6 câu `test/quality/bench_real.json`,
+  chrF++ corpus **78,55** so với provider `opus-mt` của engine cũ, 3/6 câu trùng khít,
+  decode p50 **288,8 ms** · p95 **571,3 ms** · **28,9 ms/token** (desktop, ORT 1.22 CPU).
+  Test `:mtcore:test` chạy ORT thật: id tokenizer khớp Rust cả hai chiều, câu dịch khớp 7/7.
+- **Chưa xong:** chưa đo trên máy thật (chưa có thiết bị adb) — số on-device sẽ do
+  `MtBenchActivity` ghi, xem `docs/ONDEVICE-BENCH.md`.
 
 ### OD-4 — TTS
 - [ ] `AndroidTts.kt` dùng `TextToSpeech`, chọn locale `vi-VN` / `en-US`
