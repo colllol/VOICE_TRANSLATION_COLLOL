@@ -125,6 +125,7 @@ class NllbMt:
                     **encoded,
                     forced_bos_token_id=forced_bos,
                     max_new_tokens=self.max_new_tokens,
+                    max_length=None,   # tránh cảnh báo xung đột max_length mặc định 200
                     num_beams=self.num_beams,
                 )
             out = self._tokenizer.batch_decode(generated, skip_special_tokens=True)[0]

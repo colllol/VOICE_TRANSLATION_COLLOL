@@ -52,7 +52,12 @@ def _norm(lang: str) -> str:
 
 
 class OpusMt:
-    def __init__(self, model_prefix: str = "Helsinki-NLP/opus-mt", max_new_tokens: int = 256) -> None:
+    def __init__(
+        self,
+        model_prefix: str = "Helsinki-NLP/opus-mt",
+        max_new_tokens: int = 256,
+        num_beams: int = 1,
+    ) -> None:
         try:
             import torch  # noqa: F401
             from transformers import MarianMTModel, MarianTokenizer  # noqa: F401
@@ -60,6 +65,7 @@ class OpusMt:
             raise ProviderUnavailable("opus-mt", f"thiếu transformers/torch: {exc}") from exc
         self._prefix = model_prefix
         self._max_new_tokens = max_new_tokens
+        self._num_beams = num_beams
         self._cache: dict[tuple[str, str], tuple[object, object]] = {}
         self._lock = threading.Lock()
         self.name = "opus-mt"
@@ -106,7 +112,7 @@ class OpusMt:
                     **batch,
                     max_new_tokens=self._max_new_tokens,
                     max_length=None,   # tránh cảnh báo xung đột max_length mặc định 512
-                    num_beams=1,
+                    num_beams=self._num_beams,
                 )
             out = tok.batch_decode(generated, skip_special_tokens=True)[0]  # type: ignore[attr-defined]
         elapsed = int((time.perf_counter() - start) * 1000)
