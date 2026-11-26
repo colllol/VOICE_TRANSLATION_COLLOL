@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LiveVoice demo: engine chạy trong LAN bằng ws:// (không TLS) trên cổng 8765.
+  Android 9+ chặn cleartext mặc định, nên phải khai báo rõ ở đây.
+  Đây là cấu hình cho bản demo nội bộ — khi phát hành thật phải dùng wss://.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
