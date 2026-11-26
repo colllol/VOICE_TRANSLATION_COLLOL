@@ -26,6 +26,7 @@ Ghi kết quả vào ``test/quality/eval_quality.json``.
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import re
 import sys
@@ -197,13 +198,19 @@ def read_wav(path: str) -> bytes:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Chấm chất lượng ASR (WER) + MT (chrF++)")
     ap.add_argument("--with-nllb", action="store_true", help="chấm thêm NLLB-600M (chậm, tốn RAM)")
+    ap.add_argument("--asr-model", default="small", help="tier faster-whisper: tiny|base|small|medium (mặc định small = cấu hình engine)")
+    ap.add_argument("--asr-beam", type=int, default=1, help="beam_size của ASR (mặc định 1 = tham lam, nhanh nhất)")
+    ap.add_argument("--mt-beams", type=int, default=1, help="num_beams của OPUS-MT (mặc định 1; >1 chậm hơn nhưng chất lượng cao hơn)")
+    ap.add_argument("--mt", default="opus", choices=["opus", "nllb", "both"],
+                    help="provider MT cần chấm (mặc định opus = cấu hình engine; 'both' nạp lần lượt)")
+    ap.add_argument("--out", default="test/quality/eval_quality.json", help="đường dẫn JSON kết quả")
     args = ap.parse_args()
 
     case_map = {name: (lang, text) for name, lang, text in CASES}
 
-    print("== Nạp ASR (faster-whisper base, int8) ==")
+    print(f"== Nạp ASR (faster-whisper {args.asr_model}, int8, beam={args.asr_beam}) ==")
     t0 = time.perf_counter()
-    asr = FasterWhisperAsr(model="base", compute_type="int8")
+    asr = FasterWhisperAsr(model=args.asr_model, compute_type="int8", beam_size=args.asr_beam)
     print(f"  load: {(time.perf_counter() - t0) * 1000:.0f} ms")
 
     results: list[dict] = []
@@ -228,15 +235,25 @@ def main() -> int:
         print(f"         hyp: {res.text!r}")
 
     # ── Phase 2: chrF++ + adequacy round-trip (MT) ──
-    mts: dict[str, object] = {"opus-mt": OpusMt()}
-    if args.with_nllb:
-        from livevoice_engine.providers.nllb import NllbMt
-        print("\n== Nạp NLLB-200 distilled-600M ==")
-        t0 = time.perf_counter()
-        mts["nllb"] = NllbMt(model="facebook/nllb-200-distilled-600M")
-        print(f"  load: {(time.perf_counter() - t0) * 1000:.0f} ms")
+    # Nạp lần lượt từng provider rồi giải phóng: NLLB-600M ≈ 2,4 GB fp32, nạp
+    # cùng OPUS sẽ OOM trên máy 8 GB.
+    if args.mt == "both":
+        mt_names = ["opus-mt", "nllb"]
+    elif args.mt == "nllb":
+        mt_names = ["nllb"]
+    else:
+        mt_names = ["opus-mt"]
 
-    for mt_name, mt in mts.items():
+    for mt_name in mt_names:
+        if mt_name == "opus-mt":
+            mt: object = OpusMt(num_beams=args.mt_beams)
+        else:
+            from livevoice_engine.providers.nllb import NllbMt
+            print("\n== Nạp NLLB-200 distilled-600M ==")
+            t0 = time.perf_counter()
+            mt = NllbMt(model="facebook/nllb-200-distilled-600M", num_beams=args.mt_beams)
+            print(f"  load: {(time.perf_counter() - t0) * 1000:.0f} ms")
+
         print(f"\n== MT — chrF++ (tham chiếu) + adequacy (round-trip) — {mt_name} ==")
         for name, src_lang, src_text in CASES:
             tgt_lang = "vi" if src_lang == "en" else "en"
@@ -272,6 +289,10 @@ def main() -> int:
             print(f"         ref: {ref_text!r}")
             print(f"         back:{back.text!r}")
 
+        # Giải phóng model trước khi nạp provider kế tiếp (NLLB rất tốn RAM).
+        del mt
+        gc.collect()
+
     # ── Tóm tắt ──
     asr_rows = [r for r in results if "wer" in r]
     mt_rows = [r for r in results if "chrf_pp" in r]
@@ -281,7 +302,7 @@ def main() -> int:
         print(f"\n== Tóm tắt ASR ==")
         print(f"  WER trung bình: {avg_wer:.3f}  (ngưỡng ≤ {WER_PASS})")
         print(f"  Đạt: {wer_pass_count}/{len(asr_rows)}  ({wer_pass_count/len(asr_rows)*100:.0f}%)")
-    for mt_name in mts:
+    for mt_name in mt_names:
         mr = [r for r in mt_rows if r.get("mt") == mt_name]
         if mr:
             avg_chrf = sum(r["chrf_pp"] for r in mr) / len(mr)
@@ -296,7 +317,7 @@ def main() -> int:
                 print(f"  Adequacy (round-trip) trung bình: {avg_adq:.3f}  (ngưỡng ≥ {CHRF_PASS})")
                 print(f"  Đạt: {adq_pass_count}/{len(adq)}  ({adq_pass_count/len(adq)*100:.0f}%)")
 
-    out_path = _REPO_ROOT / "test" / "quality" / "eval_quality.json"
+    out_path = _REPO_ROOT / args.out
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nĐã ghi {out_path}")
