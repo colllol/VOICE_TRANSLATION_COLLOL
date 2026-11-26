@@ -64,7 +64,17 @@ Nạp model: **~10.0 s**. Dịch từng câu: **trung bình ~2.7 s/câu** (min 1
 | TTS | first-chunk < 300 ms | chưa đo first-chunk | ⚠️ |
 | VAD tốc độ | — | RTF ~0.02 | ✅ |
 
-**Hai điểm nghẽn đúng-sự-thật cần báo quản lý chung:**
-1. Tiếng Việt ASR với `base` không đạt chất lượng 80 % → tăng model hoặc chấp nhận giới hạn.
-2. NLLB-600M float32 trên CPU quá chậm (2.7 s/câu) → cả latency và chất lượng tiếng Việt
-   đều chưa đạt; cần quantize/onnx hoặc model nhỏ.
+## E2E thật qua WebSocket (loopback, engine đã nạp model — `tools/last_run.json`)
+| Lần chạy | Nguồn | asrMs | mtMs | ttsMs | Xử lý (asr+mt+tts) | Ngân sách |
+|---|---|---|---|---|---|---|
+| en_02 (lần 1, opus nạp lần đầu) | wav-in | 1183 | 3475 | 966 | ~5624 ms | 900 ms ❌ |
+| en_03 (đã nạp, steady-state) | wav-in | 928 | **396** | 772 | **2096 ms** | 900 ms ❌ |
+
+> `e2eMs` của engine = `audio_ms` (độ dài cụm nói) **+** thời gian xử lý. Khi so ngân sách
+> phải dùng **thời gian xử lý** = asrMs + mtMs + ttsMs, không phải `e2eMs` thô.
+
+**Ba điểm nghẽn đúng-sự-thật cần báo quản lý chung:**
+1. **ASR chất lượng tiếng Việt** với `base` không đạt 80 % → tăng model hoặc chấp nhận giới hạn.
+2. **NLLB-600M** float32 trên CPU quá chậm (2.7 s/câu) → đã thay bằng OPUS-MT (396 ms, nhanh ~7×).
+3. **Ngân sách xử lý < 1 s vẫn chưa đạt**: sau khi MT xuống 396 ms, nút cổ chai còn lại là
+   **ASR (~930 ms) + TTS (~770 ms)** — cần tier ASR nhỏ hơn / TTS streaming để cắt tiếp.

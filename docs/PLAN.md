@@ -26,14 +26,16 @@ Quy ước: `[x]` xong · `[~]` đang làm · `[ ]` chưa · `[!]` blocked
 - [x] P1.6 Test: unit provider + ws end-to-end với fake — **13 passed**
 - [x] P1.7 Commit P1 — `9a6511e`
 
-## Phase 2 — Engine thật (VAD/ASR/NMT/TTS)
-- [ ] P2.1 Silero VAD (ONNX, onnxruntime) + fallback energy-VAD
-- [ ] P2.2 Faster-Whisper ASR (CTranslate2, int8, tier tiny/base/small)
-- [ ] P2.3 NLLB-200 NMT (transformers, distilled-600M) + glossary
-- [ ] P2.4 TTS: Google Cloud TTS + fallback khi thiếu key
-- [ ] P2.5 Adaptive Controller (đo RTF, hạ/nâng tier, ngân sách < 1 s)
-- [ ] P2.6 Test: provider thật chạy trên fixture audio (skip khi thiếu model)
-- [ ] P2.7 Commit P2
+## Phase 2 — Engine thật (VAD/ASR/NMT/TTS) — *cập nhật 2026-11-26*
+- [x] P2.1 Silero VAD (ONNX, onnxruntime) + fallback energy-VAD — engine `/health` báo `silero-vad`
+- [x] P2.2 Faster-Whisper ASR (CTranslate2, int8, tier tiny/base/small) — `faster-whisper:base` int8
+- [x] P2.3 NMT: **OPUS-MT làm mặc định** (396 ms/câu, nhanh ~7× NLLB) + NLLB-600M dự phòng cho
+      cặp hiếm — registry `opus-mt -> nllb -> fake` (commit `aff75ba`)
+- [x] P2.4 TTS: Google Cloud TTS + fallback edge-tts khi thiếu key (fallback hoạt động, ghi `/health`)
+- [x] P2.5 Adaptive Controller (đo RTF, hạ/nâng tier, ngân sách < 1 s) — tier `balanced` quan sát được
+- [ ] P2.6 Test: provider thật chạy trên fixture audio — *đã có `bench_real.py` + heavy tests
+      (`LV_TEST_HEAVY=1`); còn thiếu chấm WER/adequacy tự động*
+- [ ] P2.7 Commit P2 — *đã commit riêng từng phần (`aff75ba` cho OPUS-MT); chưa có commit gộp P2*
 
 ## Phase 3 — Android: Setup App + Phòng Lab
 - [ ] P3.1 Gradle project + Compose + Material3 (minSdk 29, targetSdk 36)
