@@ -41,7 +41,16 @@ class AsrBenchActivity : Activity() {
         executor.execute {
             try {
                 val result = run(models, File(wavDir), language, threads)
-                File(outPath).writeText(result.toString(2))
+                // Ghi ra .part rồi rename: writeText tạo file ngay và ghi dần qua buffer,
+                // nên script bên ngoài thấy file "đã tồn tại" khi nội dung còn dở và pull
+                // về JSON bị cắt (1942 B). rename trên cùng filesystem là nguyên tử.
+                val out = File(outPath)
+                val part = File("$outPath.part")
+                part.writeText(result.toString(2))
+                if (!part.renameTo(out)) {
+                    out.delete()
+                    check(part.renameTo(out)) { "không rename được $part -> $out" }
+                }
                 Log.i(TAG, "RESULT $outPath")
                 Log.i(TAG, result.toString())
             } catch (t: Throwable) {
@@ -73,7 +82,15 @@ class AsrBenchActivity : Activity() {
             val loaded = asr.load()
             val loadMs = (System.nanoTime() - loadStart) / 1_000_000
             if (!loaded) {
-                runs.put(JSONObject().put("model", file.name).put("error", "load_failed"))
+                runs.put(
+                    JSONObject()
+                        .put("model", file.name)
+                        .put("error", "load_failed")
+                        .put("path", modelPath)
+                        .put("exists", file.isFile)
+                        .put("bytes", if (file.isFile) file.length() else 0L)
+                        .put("load_ms", loadMs)
+                )
                 continue
             }
 
@@ -83,11 +100,15 @@ class AsrBenchActivity : Activity() {
                     .put("model_bytes", file.length())
                     .put("load_ms", loadMs)
                     .put("file", wav.name)
+                // language=auto: lấy theo tiền tố tên file (en_ / vi_), để một lượt chạy
+                // đo được cả hai thứ tiếng mà không phải chạy hai lần.
+                val lang = if (language == "auto") languageForFile(wav.name) else language
+                entry.put("language", if (lang.isBlank()) "detect" else lang)
                 try {
                     val pcm = WavReader.read(wav)
                     val audioMs = pcm.size * 1000L / 16_000L
                     val t0 = System.nanoTime()
-                    val text = asr.transcribe(pcm, language, threadCount)
+                    val text = asr.transcribe(pcm, lang, threadCount)
                     val asrMs = (System.nanoTime() - t0) / 1_000_000
                     entry.put("audio_ms", audioMs)
                         .put("asr_ms", asrMs)
@@ -106,5 +127,12 @@ class AsrBenchActivity : Activity() {
 
     companion object {
         private const val TAG = "ASR_BENCH"
+
+        /** en_01.wav -> "en", vi_02.wav -> "vi", tên khác -> "" (để whisper tự nhận). */
+        private fun languageForFile(name: String): String = when {
+            name.startsWith("en_", ignoreCase = true) -> "en"
+            name.startsWith("vi_", ignoreCase = true) -> "vi"
+            else -> ""
+        }
     }
 }

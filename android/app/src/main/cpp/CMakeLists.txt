@@ -35,6 +35,15 @@ set(GGML_ALL_WARNINGS  OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL    OFF CACHE BOOL "" FORCE)
 set(GGML_CPU_KLEIDIAI  OFF CACHE BOOL "" FORCE)
 
+# Tối ưu hoá: AGP đặt CMAKE_BUILD_TYPE=Debug cho variant debug, và cờ
+# `cFlags` của AGP không đi tới CMAKE_C_FLAGS (đã kiểm trong CMakeCache: rỗng).
+# Các file nóng nhất của ggml là C (ggml.c, ggml-cpu.c, quants.c,
+# arch/arm/quants.c); để chúng ở -O0 làm RTF đo trên Redmi K70 là 23,6× thay vì
+# dưới 1×. Nên ép -O3 vào CẢ C và C++ ngay tại đây, trước add_subdirectory để
+# giá trị được kế thừa xuống mọi target con.
+set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS} -O3")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3")
+
 add_subdirectory("${WHISPER_CPP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/whisper.cpp" EXCLUDE_FROM_ALL)
 
 add_library(whisperjni SHARED whisper_jni.cpp)

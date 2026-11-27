@@ -1,0 +1,75 @@
+{
+  "whisper_version": "1.9.6",
+  "language": "auto",
+  "threads": 4,
+  "cpu_count": 8,
+  "wav_count": 6,
+  "runs": [
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 105,
+      "file": "en_01.wav",
+      "language": "en",
+      "audio_ms": 2904,
+      "asr_ms": 1765,
+      "rtf": 0.6077823691460055,
+      "text": "Hello, can you hear me clearly now?"
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 105,
+      "file": "en_02.wav",
+      "language": "en",
+      "audio_ms": 4152,
+      "asr_ms": 1833,
+      "rtf": 0.44147398843930635,
+      "text": "The meeting has been moved to three o'clock tomorrow afternoon."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 105,
+      "file": "en_03.wav",
+      "language": "en",
+      "audio_ms": 3720,
+      "asr_ms": 1837,
+      "rtf": 0.4938172043010753,
+      "text": "Please send me the invoice before the end of this week."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 105,
+      "file": "vi_01.wav",
+      "language": "vi",
+      "audio_ms": 3432,
+      "asr_ms": 1934,
+      "rtf": 0.5635198135198135,
+      "text": "Xin chào, bạn có nghe rõ tui nói không?"
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 105,
+      "file": "vi_02.wav",
+      "language": "vi",
+      "audio_ms": 3288,
+      "asr_ms": 1952,
+      "rtf": 0.5936739659367397,
+      "text": "Cục học đã được dựa săng 3 giờ chụm ai."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 105,
+      "file": "vi_03.wav",
+      "language": "vi",
+      "audio_ms": 3480,
+      "asr_ms": 1863,
+      "rtf": 0.5353448275862069,
+      "text": "Vui lòng gửi cho tôi hóa đơn trước cuối tượng này."
+    }
+  ]
+}

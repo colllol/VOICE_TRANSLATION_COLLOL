@@ -20,6 +20,9 @@ android {
             cmake {
                 // Không bật -fopenmp: NDK không kèm runtime OpenMP.
                 arguments += listOf("-DANDROID_STL=c++_shared")
+                // Cờ tối ưu được đặt trong cpp/CMakeLists.txt chứ không ở đây:
+                // `cFlags` của AGP không đi tới CMAKE_C_FLAGS (CMakeCache ghi rỗng),
+                // nên đặt tại đó là cách duy nhất chắc chắn phủ cả C lẫn C++.
                 cppFlags += listOf("-O3")
             }
         }
