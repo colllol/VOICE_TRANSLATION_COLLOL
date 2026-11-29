@@ -142,3 +142,90 @@ cũ trên **cùng câu**:
   chụp máy.") chứ không phải câu tiếng Việt sạch, nên nó đo cả lỗi ASR cũ, không riêng MT.
 
 Kết quả thô: `test/quality/mt_parity.json`.
+
+## 7. ASR on-device — `base` vs `small` (nguồn: **device**)
+
+Máy: `23113RKC6C` (`vermeer`), arm64-v8a, 8 nhân khả dụng (`cpu_count=8`), whisper.cpp **1.9.6**,
+`-O3`. Lượt đo `bash scripts/asr_bench.sh auto base small` — **cả hai model trong cùng một phiên**,
+cùng nhiệt độ, cùng `threads=4`, nên so sánh được trực tiếp. Số dưới đây là **device**, không
+trộn với bảng desktop ở mục 6.
+
+### 7.1 Tốc độ
+
+6 câu ngắn (2,9–4,2 s) + 1 câu dài 27,84 s (`vi_09_long` = `vi_03` lặp 8 lần, chỉ dùng để tách
+chi phí cố định khỏi chi phí theo giây):
+
+| Model | Dung lượng | Load | RTF ngắn (min–max) | RTF ngắn TB | RTF câu 27,84 s |
+|---|---|---|---|---|---|
+| `ggml-base-q5_1.bin` | 59,7 MB | 117 ms | 0,479–0,713 | **0,587** | **0,074** |
+| `ggml-small-q5_1.bin` | 190,1 MB | 303 ms | 1,957–2,769 | **2,437** | **0,313** |
+
+Chi phí cố định: `small` tốn ~8,0–8,7 s cho *mọi* file bất kể dài 2,9 s hay 27,8 s (RTF 2,77 ở
+câu 2,9 s nhưng chỉ 0,313 ở câu 27,8 s); `base` tốn ~2,0 s mỗi cửa sổ. Hệ quả cho thiết kế:
+**RTF của câu ngắn là con số đúng để đánh giá streaming**, còn RTF câu dài chỉ nói lên thông
+lượng khi đã gom đủ cửa sổ.
+
+Tái lập câu dài (lặp `vi_03` 8 lần, 3,48 s → 27,84 s), rồi đẩy lên máy như một fixture bình thường:
+
+```bash
+python - <<'EOF'
+import wave
+w = wave.open("test/fixtures/wav/vi_03.wav"); pcm = w.readframes(w.getnframes()); w.close()
+with wave.open("test/quality/vi_09_long.wav", "wb") as f:
+    f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000); f.writeframes(pcm * 8)
+EOF
+```
+
+### 7.2 Quét số luồng — 4 là điểm tốt nhất, không phải 8
+
+| threads | base: RTF ngắn TB | base: câu 27,84 s | small: RTF ngắn TB | small: câu 27,84 s |
+|---|---|---|---|---|
+| 2 | 0,94 | 0,12 | – | – |
+| **4** | **0,587** | **0,074** | **2,437** | **0,313** |
+| 6 | 0,64 | 0,09 | 2,24 | 0,41 |
+| 8 | 0,66 | 0,08 | – | – |
+
+Thêm luồng **làm chậm** `small` trên câu dài (0,313 → 0,41) và không cải thiện `base`: máy chỉ có
+4 nhân lớn, luồng thừa bị đẩy sang nhân nhỏ gây tranh chấp. `WhisperAsr.defaultThreads()` trả 4 —
+giữ nguyên, đừng "tối ưu" bằng cách nâng lên 8.
+
+### 7.3 Chất lượng — WER so với văn bản gốc của fixture
+
+Chấm bằng `test/fixtures/make_fixtures.py` (văn bản tham chiếu nằm ngay trong `CASES`), chuẩn
+hoá NFC + lowercase + bỏ dấu câu, Levenshtein ở mức từ:
+
+| File | Ngôn ngữ | base WER | small WER | small đọc ra |
+|---|---|---|---|---|
+| `en_01` | en | 0,000 | 0,000 | Hello, can you hear me clearly now? |
+| `en_02` | en | 0,000 | 0,091 | …moved to **3** o'clock… (số thay chữ "three") |
+| `en_03` | en | 0,000 | 0,000 | Please send me the invoice before the end of this week. |
+| `vi_01` | vi | 0,111 | **0,000** | Xin chào, bạn có nghe rõ tôi nói không? |
+| `vi_02` | vi | 0,700 | **0,300** | Cuộc **hợp** đã được **giờ** sang 3 giờ chiều mai. |
+| `vi_03` | vi | 0,182 | **0,091** | Vui lòng gửi cho tôi hóa đơn trước cuối tuần này. |
+| **corpus** | | **0,169** (10/59) | **0,085** (5/59) | |
+
+Đọc thẳng:
+
+- `small` **giảm một nửa WER** (16,9 % → 8,5 %) và sửa hẳn `vi_01`, `vi_03`.
+- `small` **không sửa được lỗi nặng nhất**: `vi_02` vẫn 30 %, sai đúng hai chỗ then chốt —
+  "họp"→"hợp", "dời"→"giờ". Câu này là câu mang thông tin (giờ + ngày), nên 30 % WER ở đây
+  tệ hơn 30 % ở câu xã giao.
+- Tiếng Anh: `base` đã hoàn hảo trên cả 3 câu; `small` lại đổi "three" thành "3" (thêm 1 lỗi
+  mà `base` không có) — đổi model không miễn phí.
+
+### 7.4 Kết luận cho OD-5
+
+1. **`small` không dùng được cho streaming trên máy này.** RTF 2,44 ở câu 3 s nghĩa là nói 3 s
+   phải đợi 8 s; đây là chi phí cố định của cửa sổ 30 s, cắt audio ngắn hơn cũng không cứu được.
+2. **`base` là model streaming duy nhất đạt RTF < 1** trên thiết bị này (0,587 ngắn, 0,074 dài).
+3. Vì vậy **hai đường**, không phải chọn một:
+   - *Live*: `base`, hiển thị ngay.
+   - *Chốt câu*: `small` chạy nền sau khi câu kết thúc rồi thay chữ — trễ ~8 s, chấp nhận được
+     cho bản ghi cuối, không chấp nhận được cho phụ đề trực tiếp.
+4. Ngưỡng "voice→text ≥ 95 %" **chưa đạt và không được công bố** cho tới khi có bộ test tiếng
+   Việt lớn hơn 3 câu; 8,5 % WER trên 59 từ không đủ để nói 95 % — khoảng tin cậy quá rộng.
+5. Tier theo máy: máy ≥ 8 nhân lớn / flagship có thể chạy `small` live nếu RTF đo được < 0,5;
+   máy tầm trung dùng `base`. Chưa có máy thứ hai để điền bảng tier — vẫn là giả thuyết.
+
+Kết quả thô: `test/quality/asr_ondevice_auto.json` (nguồn **device**).
+

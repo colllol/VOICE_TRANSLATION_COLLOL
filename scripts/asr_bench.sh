@@ -49,6 +49,7 @@ for w in "${WANT[@]}"; do
   case "$w" in
     tiny) f="$MODEL_DIR/ggml-tiny-q5_1.bin" ;;
     base) f="$MODEL_DIR/ggml-base-q5_1.bin" ;;
+    small) f="$MODEL_DIR/ggml-small-q5_1.bin" ;;
     *)    f="$MODEL_DIR/ggml-$w.bin" ;;
   esac
   [ -f "$f" ] || { echo "LỖI: không thấy $f" >&2; exit 1; }
@@ -68,7 +69,13 @@ for f in "${MODELS[@]}"; do
     continue
   fi
   echo "Đẩy $base ($(du -h "$f" | cut -f1)) ..."
-  adb push -q "$(winpath "$f")" "$TMP/models/$base"
+  # File lớn (>32 MB) hay làm rớt Wi-Fi ADB giữa đường; đẩy theo khối có retry.
+  local_size_mb=$(( local_size / 1024 / 1024 ))
+  if [ "$local_size_mb" -gt 32 ]; then
+    bash "$(dirname "$0")/adb_push_chunked.sh" "$f" "$TMP/models" 8
+  else
+    adb push -q "$(winpath "$f")" "$TMP/models/$base"
+  fi
   adb shell run-as "$PKG" cp "$TMP/models/$base" "$REMOTE_MODELS_DIR/"
 done
 
@@ -78,8 +85,13 @@ for f in "$ROOT"/test/fixtures/wav/*.wav; do
 done
 
 # Chỉ lấy TÊN FILE: MODELS là đường dẫn nguồn trên máy dev, không phải path trên máy.
-REMOTE_MODELS=$(printf '%s,' "${MODELS[@]##*/}")
-REMOTE_MODELS="$REMOTE_MODELS_DIR/${REMOTE_MODELS%,}"
+# Phải ghép thư mục cho TỪNG model: ghép một lần quanh cả danh sách thì model thứ 2
+# trở đi chỉ còn tên trần (không có thư mục) và harness báo load_failed/exists=false.
+REMOTE_MODELS=""
+for f in "${MODELS[@]}"; do
+  REMOTE_MODELS+="$REMOTE_MODELS_DIR/${f##*/},"
+done
+REMOTE_MODELS="${REMOTE_MODELS%,}"
 
 # Xoá output cũ: nếu còn file của lần chạy trước, vòng poll bên dưới thấy file
 # "đã tồn tại" và kéo về JSON cũ ngay trong khi bench mới còn đang chạy.
