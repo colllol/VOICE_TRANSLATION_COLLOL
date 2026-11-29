@@ -92,7 +92,7 @@ Giữ lại làm smoke test (model load được, không crash), đúng vai.
 
 | Mã | Phương án | Nâng cái gì | Chi phí | Trạng thái |
 |---|---|---|---|---|
-| **P0** | Đổi model VI sang `PhoWhisper-base q5_1` | WER 30,3 % → **10,0 %** | 1 file model, 0 dòng code | **đã làm** — device **7,72 %** |
+| **P0** | Đổi model VI sang `PhoWhisper-base q5_1` | WER 30,3 % → **10,0 %** | 1 file model, 0 dòng code | **đã làm** — device **10,16 %** |
 | **P1** | Định tuyến ngôn ngữ: EN dùng `whisper-base`, VI dùng PhoWhisper | giữ chất lượng EN, không mất gì | ~30 dòng + LID | **đã làm** — `AsrModels` + bench device |
 | **P2** | Bộ test chuẩn hoá (VIVOS + bộ nói tự nhiên) | biết mình đang ở đâu | script đã có | **đã có** |
 | **P3** | Hai đường: `base` live + `small`/PhoWhisper-small chốt câu nền | WER cuối thấp hơn nữa | RTF ~2,4 pass 2 | đã đo tốc độ |
@@ -119,9 +119,10 @@ phải có đường lùi: chạy cả hai, chọn theo xác suất, hoặc cho 
   chọn theo ngôn ngữ (`primaryFor("vi") = PhoWhisper-base-q5_1`, các ngôn ngữ khác
   `whisper-base-q5_1`), thuần Kotlin nên test được trên JVM. `AsrModelsTest` **10/10**.
 - `whisper_jni.cpp` đặt `no_timestamps = true` — đây là lỗi thật đã tìm ra: bật timestamp làm
-  model chèn token rác vào đầu mỗi câu trên audio cắt sát tiếng nói. Trước khi sửa, bench
-  on-device ra **19,92 %**; sau khi sửa **7,72 %** (40 câu VIVOS, 492 âm tiết). Xem
-  `docs/ONDEVICE-BENCH.md` §9.
+  model chèn token rác vào đầu mỗi câu trên audio cắt sát tiếng nói. Bằng chứng sạch là A/B
+  desktop cùng model/cùng 40 file, cùng thang chấm: **16,06 % → 9,96 %**. Trên máy, bản đã sửa
+  chấm **10,16 %** (50/492, thang giữ dấu), tức parity với desktop. Xem
+  `docs/ONDEVICE-BENCH.md` §9 — kể cả mục §9.3 về sự cố hai thang chấm.
 - Harness debug `runAuto` + `scripts/asr_bench.sh` đo được cả đường tự chọn model trên máy:
   EN → `ggml-base-q5_1.bin`, VI → `ggml-PhoWhisper-base-q5_1.bin`, không rơi về fallback.
 

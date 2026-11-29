@@ -213,6 +213,10 @@ hoá NFC + lowercase + bỏ dấu câu, Levenshtein ở mức từ:
 - Tiếng Anh: `base` đã hoàn hảo trên cả 3 câu; `small` lại đổi "three" thành "3" (thêm 1 lỗi
   mà `base` không có) — đổi model không miễn phí.
 
+Bộ 7 fixture này cũng là bằng chứng định tuyến trên máy: `test/quality/asr_route_auto.json`
+(7 runs) cho `en_*` → `ggml-base-q5_1.bin` và `vi_*` → `ggml-PhoWhisper-base-q5_1.bin`, mọi
+run `fallback: false`.
+
 ### 7.4 Kết luận cho OD-5
 
 1. **`small` không dùng được cho streaming trên máy này.** RTF 2,44 ở câu 3 s nghĩa là nói 3 s
@@ -278,12 +282,22 @@ FIXTURE_DIR=/d/Android/models/vi-real/vivosb OUT_NAME=asr_route_auto_vivos \
 Model chọn tự động theo ngôn ngữ (`model_selection=auto`), mọi file đều dùng
 `ggml-PhoWhisper-base-q5_1.bin`, `fallback=false`, load **84 ms**, `threads=4`.
 
-| Nguồn | Model | WER | Lỗi | Ghi chú |
+| Nguồn | Model | WER **giữ dấu** (công bố) | WER bỏ dấu (tham khảo) | Ghi chú |
 |---|---|---|---|---|
-| desktop (`whisper-cli -l vi -nt`) | `whisper-base-q5_1` | 30,28 % | 149/492 | baseline cũ |
-| desktop (`whisper-cli -l vi -nt`) | `PhoWhisper-base-q5_1` | 9,96 % | 49/492 | số §8 kế hoạch chất lượng |
-| **device** (harness, JNI cũ) | `PhoWhisper-base-q5_1` | 19,92 % | 98/492 | **40/40 file dư 1 token rác đầu câu** |
-| **device** (harness, JNI đã sửa) | `PhoWhisper-base-q5_1` | **7,72 %** | **38/492** | 24/40 file sai, toàn lỗi đồng âm |
+| desktop (`whisper-cli -l vi -nt`) | `whisper-base-q5_1` | 30,28 % (149/492) | 22,97 % (113/492) | baseline cũ |
+| desktop (`whisper-cli -l vi -nt`) | `PhoWhisper-base-q5_1` | 9,96 % (49/492) | 7,52 % (37/492) | khớp `asr_vivos_ab.json` |
+| **device** (harness, JNI đã sửa) | `PhoWhisper-base-q5_1` | **10,16 % (50/492)** | 7,72 % (38/492) | `no_timestamps=true` |
+| **device** (harness, JNI cũ) | `PhoWhisper-base-q5_1` | *không chấm lại được* | 19,92 % (98/492) | JSON cũ đã bị lượt bench sau ghi đè |
+
+Hai cột là **cùng một hypothesis**, chỉ khác cách chấm: cột giữ dấu coi `má` ≠ `ma`, cột
+bỏ dấu thì không. Chênh lệch giữa hai cột là **2,2–2,4 điểm** trên mọi nhánh, nên trộn hai
+thang là đủ để tạo ra một "cải tiến" giả. Vì vậy mọi số công bố dùng **cột giữ dấu**; cột
+bỏ dấu chỉ để so với báo cáo quốc tế vốn bỏ dấu.
+
+Dòng JNI cũ **không chấm lại được** vì `scripts/asr_bench.sh` xoá JSON cũ trước khi chạy và
+lượt bench sau dùng lại đúng `OUT_NAME` đó; số 19,92 % là số đã chấm trước khi mất artifact.
+Bằng chứng nhân quả thay thế nằm ở §9.1: A/B trên desktop, cùng model, cùng file, cùng thang,
+chỉ đổi cờ timestamp.
 
 Tốc độ cùng lượt chạy: RTF trung bình **0,677** (0,471–0,927), RTF toàn corpus **0,659**
 (128,9 s audio → 85,0 s ASR). Tức là chạy nhanh hơn thời gian thực ~1,5× trên 4 luồng.
@@ -300,6 +314,20 @@ Khoanh vùng bằng A/B **trên desktop**, chỉ đổi cờ timestamp, cùng mo
 | có timestamp (mặc định) | `gold trước hết bạn cần…` | `gametuy nhiên không ai…` | `by bảo thằng thắng quyết…` |
 | `-nt` (tắt timestamp) | `trước hết bạn cần…` | `tuy nhiên không ai…` | `bỏ thẳng thắn quyết…` |
 
+Chấm WER cả hai nhánh trên đúng 40 câu đó (492 âm tiết tham chiếu, cùng `whisper-cli`, cùng
+`ggml-PhoWhisper-base-q5_1.bin`, cùng thang giữ dấu ở §9.2):
+
+| Nhánh desktop | WER giữ dấu | WER bỏ dấu |
+|---|---|---|
+| có timestamp (mặc định) | **16,06 %** (79/492) | 14,43 % (71/492) |
+| `-nt` (tắt timestamp) | **9,96 %** (49/492) | 7,52 % (37/492) |
+
+Cơ chế lộ rõ khi so từng file: **40/40 file cho transcript khác nhau**, và trong **24 file** nhánh
+bật timestamp **dài hơn** nhánh `-nt` đúng một token — **không file nào ngắn hơn**. Token thêm vào
+là từ tiếng Anh hoặc mảnh âm tiết vô nghĩa: `gold` (6 lần), `a` (6), `on` (3), `by` (2), `blue` (2),
+`o`, `han`, `udi`, `3`, `hanha`. Đây là dấu hiệu model dùng chỗ của mốc thời gian đầu tiên để nhả
+token ảo giác, và đôi khi nuốt luôn âm tiết đầu (`ón hình ảnh…` thay vì `hình ảnh…`).
+
 Vậy lỗi **không** thuộc model, không thuộc audio, không thuộc `WavReader`: `whisper_jni.cpp`
 đặt `no_timestamps = false` trong khi lệnh desktop dùng để công bố số lại bật `-nt`. Bật
 timestamp buộc model sinh token mốc thời gian, và trên audio VIVOS cắt sát tiếng nói nó nhả
@@ -307,17 +335,54 @@ token rác thay cho mốc đầu tiên, đồng thời nuốt âm tiết đầu.
 
 Sửa: `android/app/src/main/cpp/whisper_jni.cpp` đặt `wparams.no_timestamps = true`. Đường ASR
 của app chỉ cần chữ, không cần mốc thời gian, nên đây là cấu hình đúng chứ không phải mẹo
-vá số đo.
+vá số đo. Trên cùng một thang, cờ này gây **+6,1 điểm WER** (9,96 % → 16,06 %, tức 49 → 79 âm
+tiết sai trên 492) — lớn hơn nhiều khoảng cách device–desktop còn lại (10,16 % vs 9,96 %),
+nên không thể coi là khác biệt nhiễu.
 
-### 9.2 Đọc số 7,72 %
+Hai nhánh transcript thô được lưu trong repo để chấm lại được:
+`test/quality/asr_ts_ab/{with_ts,no_ts}.txt`, mỗi file 40 dòng `tên|transcript`.
 
-1. **Thấp hơn desktop 9,96 %** không có nghĩa máy tốt hơn máy tính. Hai bên khác `threads`
-   (4 vs 8) và khác đường đọc wav; chênh 2,24 điểm trên 492 âm tiết là ~11 âm tiết, nằm trong
-   biên dao động của một bộ 40 câu. Chỉ nên đọc là "parity", không phải "on-device tốt hơn".
+### 9.1b Cách chấm lại tất cả các số trên
+
+```bash
+python scripts/wer_score.py --refs D:/Android/models/vi-real/vivosb/refs.jsonl \
+  --device-json test/quality/asr_route_auto_vivos.json \
+  --ab-json test/quality/asr_vivos_ab.json \
+  --text test/quality/asr_ts_ab/with_ts.txt \
+  --text test/quality/asr_ts_ab/no_ts.txt
+```
+
+In ra cả hai thang cho từng nguồn; mọi số trong mục này lấy ở cột `strict`.
+
+### 9.2 Đọc số 10,16 %
+
+1. **Chênh desktop 9,96 % đúng 0,2 điểm** (50 vs 49 âm tiết sai trên 492). Đây là **parity**:
+   hai bên khác `threads` (4 vs 8) và khác đường đọc wav, nhưng chất lượng model giữ nguyên
+   khi xuống máy. Không được đọc thành "on-device tốt hơn desktop".
 2. 24/40 file còn sai, nhưng **toàn bộ là lỗi đồng âm hoặc một âm tiết**: "hại dùng tục" ↔
    "hài dung tục", "sào sát" ↔ "xao xác", "lệnh khần" ↔ "lăn tăn". Không còn hiện tượng mất
    chữ hàng loạt hay ảo giác cả câu.
 3. Đây vẫn là **giọng đọc sạch, có transcript chuẩn**. Chưa đo được gì cho hội thoại tự nhiên,
-   có ồn, nhiều người nói — không được lấy 7,72 % để công bố cho các tình huống đó.
+   có ồn, nhiều người nói — không được lấy 10,16 % để công bố cho các tình huống đó.
+4. **Mọi số WER trong tài liệu này chấm bằng thang giữ dấu**, không phải thang bỏ dấu. Hai
+   thang lệch nhau 2,2–2,4 điểm trên cùng dữ liệu; chấm lại bằng
+   `python scripts/wer_score.py --refs <refs.jsonl> --device-json <json>` để kiểm.
+
+### 9.3 Một thang đo duy nhất — sự cố 7,72 % so với 9,96 %
+
+Lượt chấm đầu tiên của tôi cho ra **7,72 %** và tôi đã suýt công bố "device tốt hơn desktop".
+Sai. Cùng 40 file, cùng model, cùng hypothesis: chấm lại bằng `scripts/vivos_ab.py` (giữ dấu)
+cho **9,96 %**, còn hàm chấm tay của lượt đó đã bỏ toàn bộ dấu tiếng Việt (`đ→d`, NFD rồi bỏ
+`Mn`) nên coi "má" và "ma" là một. Bằng chứng: rescore `asr_vivos_ab.json` bằng hàm bỏ dấu ra
+đúng 7,52 %, tức hai hàm chỉ khác nhau ở cách chấm, không phải ở model.
+
+Đã xử lý:
+
+- `scripts/wer_score.py` (mới) là **nguồn chấm duy nhất**, mặc định `strict` (giữ dấu), có
+  `lenient` chỉ để tham khảo; chấm được cả JSON device, JSON `vivos_ab` và file text A/B.
+- §9 và `docs/QUALITY-UPGRADE-PLAN.md` đã sửa về thang giữ dấu; số 7,72 % chỉ còn xuất hiện
+  ở cột tham khảo.
+- Commit `e457257` vẫn ghi 7,72 % trong message — **không sửa lịch sử**; đính chính bằng
+  commit sau, ghi rõ số đúng.
 
 Kết quả thô: `test/quality/asr_route_auto_vivos.json` (nguồn **device**, 40 runs).

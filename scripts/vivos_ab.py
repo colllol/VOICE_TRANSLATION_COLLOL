@@ -58,6 +58,12 @@ def fetch(n, cache_dir):
 
 
 def norm(s):
+    """Thang chấm chuẩn (strict): NFC, lowercase, bỏ dấu câu, GIỮ dấu thanh.
+
+    Đây là thang dùng để công bố. `scripts/wer_score.py` giữ bản sao của hàm
+    này; nếu sửa, sửa cả hai để số trong tài liệu và số trong test khớp nhau.
+    Bỏ dấu (đ→d) sẽ hạ WER ~2,3 điểm trên cùng dữ liệu — đừng trộn.
+    """
     s = unicodedata.normalize("NFC", s or "").lower()
     s = re.sub(r"[^\w\s]", " ", s, flags=re.UNICODE)
     return re.sub(r"\s+", " ", s).strip().split()
