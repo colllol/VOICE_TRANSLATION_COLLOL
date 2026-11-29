@@ -15,17 +15,34 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.livevoice.app.asr.PcmFrames
+import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.local.OnDevicePipeline
+import com.livevoice.app.mt.MtTranslator
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
- * Foreground service (type=microphone):
+ * Foreground service (type=microphone). Hai chế độ, chọn bằng [EXTRA_MODE]:
+ *
+ * **`ws` (mặc định)** — đường cũ, giữ nguyên hành vi:
  * - AudioRecord 16 kHz mono PCM16 → frame 320 sample (640 byte) → gửi `audio.frame`.
  * - WsClient giữ phiên WS, nhận `tts.chunk` → AudioPlayer phát ra loa tuần tự.
+ *
+ * **`local`** — đường on-device, không có socket nào:
+ * - cùng micro, cùng frame 20 ms, nhưng PCM đi vào [UtteranceSegmenter] → [OnDevicePipeline]
+ *   (whisper.cpp + Marian ONNX) → chữ hiện lên HUD.
+ * - **Không có TTS**: máy chỉ trả chữ, không đọc lên. Đây là giới hạn thật của bản này,
+ *   không phải thiếu cấu hình.
  *
  * lane mapping (theo CONTRACT, lane=in: tiếng B → tai A):
  * - direction IN  : mic → lane "in"  (demo/loopback: mic nghe tiếng B)
  * - direction OUT : mic → lane "out" (tiếng A → B)
  * - direction BOTH: mic → lane "out" (tiếng A gửi đi; lane "in" cần playback-capture
  *   của app VoIP, chưa trong phạm vi P4 — đã ghi rõ).
+ *
+ * Chế độ `local` bỏ qua lane: không có gì để gửi đi.
  */
 class TranslationService : Service() {
 
@@ -33,6 +50,11 @@ class TranslationService : Service() {
     private var player: AudioPlayer? = null
     private var captureThread: Thread? = null
     @Volatile private var capturing = false
+
+    private var pipeline: OnDevicePipeline? = null
+
+    /** Hàng đợi câu chờ nhận dạng. Có biên vì whisper chậm hơn thời gian thực trên máy yếu. */
+    private var worker: ThreadPoolExecutor? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,13 +72,10 @@ class TranslationService : Service() {
     }
 
     private fun startSession(intent: Intent) {
-        val host = intent.getStringExtra(EXTRA_HOST) ?: "10.0.2.2"
-        val port = intent.getIntExtra(EXTRA_PORT, 8765)
+        val mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_WS
         val sourceLang = intent.getStringExtra(EXTRA_SRC) ?: "en"
         val targetLang = intent.getStringExtra(EXTRA_TGT) ?: "vi"
         val direction = Direction.fromWire(intent.getStringExtra(EXTRA_DIR) ?: "in")
-        val lane = if (direction == Direction.IN) "in" else "out"
-        val sessionId = intent.getStringExtra(EXTRA_SID) ?: java.util.UUID.randomUUID().toString()
 
         // Fail-closed: thiếu quyền micro → báo lỗi, không crash.
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
@@ -68,6 +87,24 @@ class TranslationService : Service() {
         }
 
         startForegroundCompat()
+        SessionBus.update {
+            it.copy(conn = ConnState.CONNECTING, errorMsg = null, hud = HudState(), metrics = MetricsView())
+        }
+
+        if (mode == MODE_LOCAL) {
+            startLocalSession(sourceLang, targetLang)
+        } else {
+            startWsSession(intent, sourceLang, targetLang, direction)
+        }
+    }
+
+    // ---------------------------------------------------------------- WS ----
+
+    private fun startWsSession(intent: Intent, sourceLang: String, targetLang: String, direction: Direction) {
+        val host = intent.getStringExtra(EXTRA_HOST) ?: "10.0.2.2"
+        val port = intent.getIntExtra(EXTRA_PORT, 8765)
+        val lane = if (direction == Direction.IN) "in" else "out"
+        val sessionId = intent.getStringExtra(EXTRA_SID) ?: java.util.UUID.randomUUID().toString()
 
         val player = AudioPlayer().also { it.start() }
         SessionBus.player = player
@@ -76,15 +113,153 @@ class TranslationService : Service() {
         val ws = WsClient(host, port, sessionId, sourceLang, targetLang, direction).also { it.start() }
         this.ws = ws
 
-        SessionBus.update {
-            it.copy(conn = ConnState.CONNECTING, errorMsg = null, hud = HudState(), metrics = MetricsView())
-        }
-
         capturing = true
-        captureThread = Thread({ captureLoop(lane, ws) }, "lv-audio-capture").apply { start() }
+        captureThread = Thread({ captureLoopWs(lane, ws) }, "lv-audio-capture").apply { start() }
     }
 
-    private fun captureLoop(lane: String, ws: WsClient) {
+    // ------------------------------------------------------------- LOCAL ----
+
+    private fun startLocalSession(sourceLang: String, targetLang: String) {
+        val asrDir = OnDevicePipeline.asrDir(filesDir)
+        val mtRoot = MtTranslator.rootDir(filesDir)
+        val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang)
+        val report = pipeline.load()
+
+        if (!report.asrOk) {
+            // Nói rõ thiếu gì, ở đâu — "không nạp được model" là câu vô dụng khi cần sửa.
+            SessionBus.setError(
+                "Thiếu model nhận dạng cho '$sourceLang' trong ${asrDir.absolutePath}. " +
+                    "Chép ggml-*.bin vào thư mục đó rồi thử lại."
+            )
+            pipeline.close()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        this.pipeline = pipeline
+
+        worker = ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(MAX_PENDING_UTTERANCES),
+            { r -> Thread(r, "lv-local-asr").apply { isDaemon = true } },
+        )
+
+        SessionBus.update {
+            it.copy(
+                conn = ConnState.READY,
+                engine = EngineInfo(
+                    asr = report.asrModelId,
+                    nmt = if (report.mtOk) "marian-$sourceLang-$targetLang" else "",
+                    tts = "", // không có TTS on-device — để trống thay vì ghi tên model không tồn tại
+                    vad = "energy-frame",
+                    budgetMs = 0,
+                ),
+                errorMsg = when {
+                    !report.mtOk -> "Thiếu model dịch $sourceLang-$targetLang " +
+                        "(${report.mtMissing.joinToString(", ")}). Chỉ hiện chữ nhận dạng, chưa dịch."
+                    report.asrFallback -> "Không có model riêng cho '$sourceLang' — " +
+                        "đang dùng ${report.asrModelId}, chất lượng thấp hơn."
+                    else -> null
+                },
+            )
+        }
+        if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
+
+        capturing = true
+        captureThread = Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
+    }
+
+    private fun captureLoopLocal(sourceLang: String) {
+        val record = openRecord() ?: return
+        val segmenter = UtteranceSegmenter()
+        val frame = ByteArray(BYTES_PER_FRAME)
+        val floats = FloatArray(SAMPLES_PER_FRAME)
+
+        record.startRecording()
+        Log.i(TAG, "bắt đầu thu local: ${SAMPLE_RATE}Hz mono, model cho '$sourceLang'")
+
+        var frames = 0
+        while (capturing) {
+            val read = record.read(frame, 0, BYTES_PER_FRAME)
+            if (read <= 0) {
+                if (read == AudioRecord.ERROR_INVALID_OPERATION) break
+                continue
+            }
+            val n = if (read < BYTES_PER_FRAME) read else BYTES_PER_FRAME
+            val samples = n / 2
+            PcmFrames.pcm16ToFloat(frame, n, floats)
+            val vad = PcmFrames.hasSpeech(frame, n)
+            frames++
+            val utterance = segmenter.accept(
+                if (samples == SAMPLES_PER_FRAME) floats else floats.copyOf(samples),
+                vad,
+            )
+            if (utterance != null) submitUtterance(utterance)
+        }
+
+        // Dừng thu giữa câu: vẫn chấm câu đang dở thay vì nuốt mất.
+        segmenter.flush()?.let { submitUtterance(it) }
+
+        runCatching { record.stop() }
+        record.release()
+        Log.i(TAG, "kết thúc thu local (frames=$frames, bỏ ${segmenter.droppedCount} đoạn ngắn)")
+    }
+
+    /**
+     * Đẩy câu vào hàng đợi xử lý.
+     *
+     * Hàng đợi có biên: nếu ASR chậm hơn thời gian thực, chờ vô hạn chỉ làm độ trễ tăng dần
+     * đến mức bản dịch hiện ra sau khi người ta đã bỏ đi. Bỏ câu **cũ nhất** và ghi log —
+     * mất một câu cũ dễ chịu hơn phát một tràng câu trễ 30 giây.
+     */
+    private fun submitUtterance(utterance: FloatArray) {
+        val ex = worker ?: return
+        if (ex.queue.size >= MAX_PENDING_UTTERANCES) {
+            ex.queue.poll()?.let {
+                droppedUtterances++
+                Log.w(TAG, "hàng đợi đầy — bỏ câu cũ (tổng $droppedUtterances)")
+            }
+        }
+        ex.execute { runUtterance(utterance) }
+    }
+
+    private var droppedUtterances = 0
+
+    private fun runUtterance(utterance: FloatArray) {
+        val p = pipeline ?: return
+        val out = try {
+            p.process(utterance)
+        } catch (t: Throwable) {
+            Log.e(TAG, "xử lý câu lỗi: ${t.message}", t)
+            null
+        } ?: return
+        if (out.sourceText.isEmpty()) return
+
+        val audioMs = utterance.size * 1000 / SAMPLE_RATE
+        val computeMs = out.asrMs + out.mtMs
+        SessionBus.update { s ->
+            s.copy(
+                hud = s.hud.copy(
+                    sourceText = out.sourceText,
+                    translatedText = out.translated ?: "",
+                ),
+                metrics = s.metrics.copy(
+                    asrMs = out.asrMs.toInt(),
+                    mtMs = out.mtMs.toInt(),
+                    ttsMs = 0,
+                    e2eMs = computeMs.toInt(),
+                    // RTF < 1 nghĩa là nhanh hơn thời gian thực; đo trên chính câu vừa xử lý.
+                    rtf = if (audioMs > 0) computeMs.toFloat() / audioMs else 0f,
+                ),
+            )
+        }
+        Log.i(TAG, "câu ${audioMs}ms → asr ${out.asrMs}ms, mt ${out.mtMs}ms: \"${out.sourceText}\"")
+    }
+
+    // ----------------------------------------------------------- CAPTURE ----
+
+    /** Mở AudioRecord 16 kHz mono, hoặc báo lỗi và trả null. */
+    private fun openRecord(): AudioRecord? {
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -92,10 +267,10 @@ class TranslationService : Service() {
         )
         if (minBuf <= 0) {
             SessionBus.setError("AudioRecord không hỗ trợ cấu hình 16 kHz mono.")
-            return
+            return null
         }
         val bufferLen = maxOf(minBuf, BYTES_PER_FRAME * 4)
-        @Suppress("MissingPermission") // đã check ở trên
+        @Suppress("MissingPermission") // đã check ở startSession
         val record = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 AudioRecord.Builder()
@@ -120,15 +295,19 @@ class TranslationService : Service() {
             }
         } catch (t: Throwable) {
             SessionBus.setError("Không mở được micro: ${t.message}")
-            return
+            return null
         }
 
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             SessionBus.setError("AudioRecord không khởi tạo được (state=${record.state}).")
             record.release()
-            return
+            return null
         }
+        return record
+    }
 
+    private fun captureLoopWs(lane: String, ws: WsClient) {
+        val record = openRecord() ?: return
         val frame = ByteArray(BYTES_PER_FRAME)
         record.startRecording()
         Log.i(TAG, "bắt đầu thu: lane=$lane, ${SAMPLE_RATE}Hz mono")
@@ -142,7 +321,7 @@ class TranslationService : Service() {
             }
             val n = if (read < BYTES_PER_FRAME) read else BYTES_PER_FRAME
             val pcm = if (n == BYTES_PER_FRAME) frame else frame.copyOf(n)
-            val vad = computeVad(pcm)
+            val vad = PcmFrames.hasSpeech(pcm, n)
             val tMs = SystemClock.elapsedRealtime()
             ws.sendFrame(pcm, lane, seq, tMs, vad)
             seq++
@@ -153,19 +332,7 @@ class TranslationService : Service() {
         Log.i(TAG, "kết thúc thu (seq=$seq)")
     }
 
-    /** VAD đơn giản: biên độ đỉnh vượt ngưỡng → có tiếng nói. */
-    private fun computeVad(pcm: ByteArray): Boolean {
-        var peak: Short = 0
-        var i = 0
-        while (i + 1 < pcm.size) {
-            val lo = pcm[i].toInt() and 0xFF
-            val hi = pcm[i + 1].toInt()
-            val s = ((hi shl 8) or lo).toShort()
-            if (s > peak) peak = s
-            i += 2
-        }
-        return peak > VAD_THRESHOLD
-    }
+    // ---------------------------------------------------------- LIFECYCLE ----
 
     private fun stopSession() {
         capturing = false
@@ -174,6 +341,17 @@ class TranslationService : Service() {
         ws?.stop(); ws = null
         player?.stop(); player = null
         SessionBus.player = null
+
+        worker?.let { ex ->
+            ex.shutdown()
+            // Chờ tối đa 2 s để câu cuối cùng kịp hiện lên, rồi cắt.
+            runCatching { ex.awaitTermination(2, TimeUnit.SECONDS) }
+            ex.shutdownNow()
+        }
+        worker = null
+        pipeline?.close()
+        pipeline = null
+
         SessionBus.setConn(ConnState.DISCONNECTED)
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
@@ -209,7 +387,9 @@ class TranslationService : Service() {
         private const val TAG = "LiveVoice/Svc"
         private const val CHANNEL_ID = "lv_translation"
         private const val NOTIF_ID = 4242
-        private const val VAD_THRESHOLD: Short = 1500
+
+        /** Số câu tối đa chờ trong hàng đợi trước khi bỏ câu cũ nhất. */
+        private const val MAX_PENDING_UTTERANCES = 3
 
         const val ACTION_START = "com.livevoice.START"
         const val ACTION_STOP = "com.livevoice.STOP"
@@ -219,5 +399,10 @@ class TranslationService : Service() {
         const val EXTRA_TGT = "tgt"
         const val EXTRA_DIR = "dir"
         const val EXTRA_SID = "sid"
+        const val EXTRA_MODE = "mode"
+
+        /** `ws` = qua server LAN (mặc định, giữ tương thích); `local` = hoàn toàn trên máy. */
+        const val MODE_WS = "ws"
+        const val MODE_LOCAL = "local"
     }
 }

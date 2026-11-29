@@ -386,3 +386,78 @@ cho **9,96 %**, còn hàm chấm tay của lượt đó đã bỏ toàn bộ d�
   commit sau, ghi rõ số đúng.
 
 Kết quả thô: `test/quality/asr_route_auto_vivos.json` (nguồn **device**, 40 runs).
+
+## 10. Đường on-device chạy trọn trong app — cắt câu + ASR + MT `[LV-P0/P1]`
+
+§7–§9 đo **từng model** trên cả file WAV. Người dùng không nói cả file: họ nói từng câu, có
+khoảng lặng ở giữa. Mục này đo **chuỗi thật** mà `TranslationService` chạy khi
+`EXTRA_MODE = "local"`:
+
+```
+PCM16 640 B/frame (20 ms) → PcmFrames.hasSpeech → UtteranceSegmenter → WhisperAsr → MtTranslator
+```
+
+Harness: `app/src/debug/java/com/livevoice/app/bench/LocalBenchActivity.kt` (chỉ có trong bản
+debug). Nó **không** phải bản sao logic: VAD và đổi mẫu gọi chính `PcmFrames` mà service gọi,
+nên con số dưới đây là của đường chạy thật, chỉ thiếu `AudioRecord`.
+
+### 10.1 Kết quả — 40 câu VIVOS, máy 23113RKC6C
+
+Nguồn: `test/quality/local_vi40.json`. Chấm bằng `scripts/wer_score.py --pipeline-json`.
+
+| Đường chạy | strict (công bố) | lenient |
+|---|---|---|
+| ASR nguyên cả file (§9, `--device-json`) | 10,16 % (50/492) | 7,72 % (38/492) |
+| **Cắt câu + ASR trong app (`--pipeline-json`)** | **10,37 % (51/492)** | 7,93 % (39/492) |
+
+Chênh **1 âm tiết trên 492** ⇒ bước cắt câu gần như không mất gì. Đây là con số đúng để công
+bố cho đường on-device, không phải 10,16 % (con số đó là ASR thuần, chưa qua VAD).
+
+| Chỉ số | Giá trị |
+|---|---|
+| File / câu | 40 / 40 (mỗi file ra đúng **1** câu) |
+| Câu bị bỏ vì ngắn hơn `minSpeech` | **0** |
+| Lỗi | 0 |
+| Tổng audio | 128,92 s |
+| ASR | 82,89 s (RTF **0,643**) |
+| MT (Marian ONNX) | 7,52 s (5,8 % thời lượng audio) |
+| Độ dài câu (trung vị) | 3,12 s |
+| ASR mỗi câu (trung vị) | 2,07 s |
+| MT mỗi câu (trung vị) | 0,16 s |
+
+Một câu 3,1 s → 2,07 s nhận dạng → 0,16 s dịch ≈ **2,2 s tới khi có chữ**. Với hội thoại
+thì chậm; đây là `base` chạy 4 thread. Đây là lý do P3 (hai đường) vẫn cần, không phải tối ưu
+vặt.
+
+### 10.2 Kiểm chứng EN→VI (3 câu, cùng máy)
+
+`test/quality/local_en_vi.json`, model `whisper-base-q5_1`, MT `opus/en-vi`:
+
+| Nói | Nhận được | Dịch |
+|---|---|---|
+| Hello, can you hear me clearly now? | *Hello, can you hear me clearly now?* | Xin chào, anh nghe thấy tôi nói chưa? |
+| The meeting has been moved to three o'clock tomorrow afternoon. | *The meeting has been moved to three o'clock tomorrow afternoon.* | Cuộc họp đã được chuyển đến 3 giờ trưa. |
+| Please send me the invoice before the end of this week. | *Please send me the invoice before the end of this week.* | Hãy gửi hóa đơn cho tôi trước khi kết thúc tuần này. |
+
+ASR đúng 3/3. MT câu 2 **sai** ("tomorrow afternoon" → "3 giờ trưa", mất "ngày mai"); câu 1 và
+3 đúng nghĩa. Đây là chất lượng MT của `en-vi` hiện có, không phải lỗi đường truyền — đúng
+tinh thần OD-3: MT on-device đạt 78,55 chrF++ trên bộ chuẩn, và sai kiểu này là phần còn thiếu.
+
+### 10.3 Cái gì **chưa** chứng minh được ở đây
+
+- **Chưa có `AudioRecord`**: harness đọc WAV từ bộ nhớ trong của app, không mở micro. Đường
+  thu mic thật vẫn chưa có bằng chứng end-to-end (xem §11).
+- **Chưa có TTS**: đường local trả **chữ**, không đọc thành tiếng. Không được mô tả khác đi.
+- **MT chưa chấm được điểm chất lượng ở đây**: VIVOS không có bản dịch tham chiếu. Điểm MT
+  vẫn lấy từ OD-3 (78,55 chrF++, host).
+
+Lệnh chạy lại:
+
+```bash
+adb shell am start -W -n com.livevoice.app/.bench.LocalBenchActivity \
+  --es wavdir /data/user/0/com.livevoice.app/files/benchwav/vi40 \
+  --es src vi --es tgt en --es out local_vi40.json
+adb shell run-as com.livevoice.app cat files/local_vi40.json > test/quality/local_vi40.json
+python scripts/wer_score.py --refs .../vivosb/refs.jsonl \
+  --pipeline-json test/quality/local_vi40.json --device-json test/quality/asr_route_auto_vivos.json
+```

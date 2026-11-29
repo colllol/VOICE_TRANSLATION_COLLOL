@@ -1,0 +1,74 @@
+{
+  "src": "en",
+  "tgt": "vi",
+  "model_dir": "\/data\/user\/0\/com.livevoice.app\/files\/models\/whisper",
+  "mt_root": "\/data\/user\/0\/com.livevoice.app\/files\/models\/opus",
+  "wav_count": 3,
+  "frame_bytes": 640,
+  "load": {
+    "asr_ok": true,
+    "asr_model": "whisper-base-q5_1",
+    "asr_fallback": false,
+    "mt_ok": true,
+    "mt_missing": []
+  },
+  "runs": [
+    {
+      "file": "en_01.wav",
+      "audio_ms": 2904,
+      "frames": 146,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2440,
+          "text": "Hello, can you hear me clearly now?",
+          "translated": "Xin chào, anh nghe thấy tôi nói chưa?",
+          "asr_ms": 1760,
+          "mt_ms": 1019,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 1760,
+      "mt_ms_total": 1019
+    },
+    {
+      "file": "en_02.wav",
+      "audio_ms": 4152,
+      "frames": 208,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3740,
+          "text": "The meeting has been moved to three o'clock tomorrow afternoon.",
+          "translated": "Cuộc họp đã được chuyển đến 3 giờ trưa.",
+          "asr_ms": 1802,
+          "mt_ms": 132,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 1802,
+      "mt_ms_total": 132
+    },
+    {
+      "file": "en_03.wav",
+      "audio_ms": 3720,
+      "frames": 186,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3080,
+          "text": "Please send me the invoice before the end of this week.",
+          "translated": "Hãy gửi hóa đơn cho tôi trước khi kết thúc tuần này.",
+          "asr_ms": 1811,
+          "mt_ms": 170,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 1811,
+      "mt_ms_total": 170
+    }
+  ]
+}

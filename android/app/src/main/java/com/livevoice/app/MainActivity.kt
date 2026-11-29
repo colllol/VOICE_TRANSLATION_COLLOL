@@ -43,12 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
+import com.livevoice.app.asr.AsrModels
+import com.livevoice.app.local.OnDevicePipeline
+import com.livevoice.app.mt.MtTranslator
 
 class MainActivity : ComponentActivity() {
 
@@ -93,16 +97,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startServiceWith(cfg: SessionConfig) {
-        val intent = Intent(this, TranslationService::class.java).apply {
-            action = TranslationService.ACTION_START
-            putExtra(TranslationService.EXTRA_HOST, cfg.host.trim())
-            putExtra(TranslationService.EXTRA_PORT, cfg.port.toIntOrNull() ?: 8765)
-            putExtra(TranslationService.EXTRA_SRC, cfg.sourceLang)
-            putExtra(TranslationService.EXTRA_TGT, cfg.targetLang)
-            putExtra(TranslationService.EXTRA_DIR, cfg.direction.wire)
+            val intent = Intent(this, TranslationService::class.java).apply {
+                action = TranslationService.ACTION_START
+                putExtra(TranslationService.EXTRA_MODE, cfg.mode)
+                putExtra(TranslationService.EXTRA_HOST, cfg.host.trim())
+                putExtra(TranslationService.EXTRA_PORT, cfg.port.toIntOrNull() ?: 8765)
+                putExtra(TranslationService.EXTRA_SRC, cfg.sourceLang)
+                putExtra(TranslationService.EXTRA_TGT, cfg.targetLang)
+                putExtra(TranslationService.EXTRA_DIR, cfg.direction.wire)
+            }
+            ContextCompat.startForegroundService(this, intent)
         }
-        ContextCompat.startForegroundService(this, intent)
-    }
 
     private fun stopService() {
         val intent = Intent(this, TranslationService::class.java).apply {
@@ -118,6 +123,8 @@ data class SessionConfig(
     val sourceLang: String,
     val targetLang: String,
     val direction: Direction,
+    /** [TranslationService.MODE_LOCAL] hoặc [TranslationService.MODE_WS]. */
+    val mode: String,
 )
 
 private val LANGS = listOf(
@@ -153,12 +160,13 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
     val ui by SessionBus.state.collectAsStateWithLifecycle()
 
     var host by remember { mutableStateOf("192.168.1.10") }
-    var port by remember { mutableStateOf("8765") }
-    var srcLang by remember { mutableStateOf("en") }
-    var tgtLang by remember { mutableStateOf("vi") }
-    var direction by remember { mutableStateOf(Direction.IN) }
+        var port by remember { mutableStateOf("8765") }
+        var srcLang by remember { mutableStateOf("en") }
+        var tgtLang by remember { mutableStateOf("vi") }
+        var direction by remember { mutableStateOf(Direction.IN) }
+        var mode by remember { mutableStateOf(TranslationService.MODE_LOCAL) }
 
-    val running = ui.conn == ConnState.CONNECTING || ui.conn == ConnState.READY
+        val running = ui.conn == ConnState.CONNECTING || ui.conn == ConnState.READY
 
     Scaffold { pad ->
         Column(
@@ -175,22 +183,50 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
                 fontSize = 13.sp, color = Color(0xFF616161),
             )
 
+            // ---- Chạy ở đâu ----
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Chạy ở đâu", fontWeight = FontWeight.SemiBold)
+                    DirectionOption(
+                        "Trên máy này — không cần server",
+                        mode == TranslationService.MODE_LOCAL, !running,
+                    ) { mode = TranslationService.MODE_LOCAL }
+                    DirectionOption(
+                        "Qua server LAN (cần PC chạy engine)",
+                        mode == TranslationService.MODE_WS, !running,
+                    ) { mode = TranslationService.MODE_WS }
+                    if (mode == TranslationService.MODE_LOCAL) {
+                        Text(
+                            "Đường on-device chỉ trả chữ trên màn hình. Chưa có TTS on-device " +
+                                "nên máy KHÔNG đọc bản dịch thành tiếng.",
+                            fontSize = 12.sp, color = Color(0xFF6D4C41),
+                        )
+                    }
+                }
+            }
+
             // ---- Cấu hình engine ----
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Engine (máy của A)", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = host, onValueChange = { host = it },
-                            label = { Text("Host / IP") }, singleLine = true,
-                            modifier = Modifier.weight(2f), enabled = !running,
-                        )
-                        OutlinedTextField(
-                            value = port, onValueChange = { port = it.filter(Char::isDigit) },
-                            label = { Text("Cổng") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f), enabled = !running,
-                        )
+                    Text(
+                        if (mode == TranslationService.MODE_LOCAL) "Ngôn ngữ (chạy trên máy)"
+                        else "Engine (máy của A)",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (mode == TranslationService.MODE_WS) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = host, onValueChange = { host = it },
+                                label = { Text("Host / IP") }, singleLine = true,
+                                modifier = Modifier.weight(2f), enabled = !running,
+                            )
+                            OutlinedTextField(
+                                value = port, onValueChange = { port = it.filter(Char::isDigit) },
+                                label = { Text("Cổng") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f), enabled = !running,
+                            )
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LangDropdown("Ngôn ngữ nguồn", srcLang, LANGS, !running) { srcLang = it }
@@ -199,20 +235,24 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
                 }
             }
 
-            // ---- Chiều dịch ----
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Chiều dịch", fontWeight = FontWeight.SemiBold)
-                    DirectionOption("A nghe B (dịch sang tiếng của A)", direction == Direction.IN, !running) {
-                        direction = Direction.IN
-                    }
-                    DirectionOption("B nghe A (dịch sang tiếng của B)", direction == Direction.OUT, !running) {
-                        direction = Direction.OUT
-                    }
-                    DirectionOption("Hai chiều", direction == Direction.BOTH, !running) {
-                        direction = Direction.BOTH
+            // ---- Chiều dịch (chỉ có nghĩa khi qua server) ----
+            if (mode == TranslationService.MODE_WS) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Chiều dịch", fontWeight = FontWeight.SemiBold)
+                        DirectionOption("A nghe B (dịch sang tiếng của A)", direction == Direction.IN, !running) {
+                            direction = Direction.IN
+                        }
+                        DirectionOption("B nghe A (dịch sang tiếng của B)", direction == Direction.OUT, !running) {
+                            direction = Direction.OUT
+                        }
+                        DirectionOption("Hai chiều", direction == Direction.BOTH, !running) {
+                            direction = Direction.BOTH
+                        }
                     }
                 }
+            } else {
+                ModelStatusCard(srcLang, tgtLang)
             }
 
             // ---- Nút điều khiển ----
@@ -220,7 +260,7 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
                 Button(
                     onClick = {
                         onStart(
-                            SessionConfig(host, port, srcLang, tgtLang, direction)
+                            SessionConfig(host, port, srcLang, tgtLang, direction, mode)
                         )
                     },
                     enabled = !running,
@@ -295,7 +335,9 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
             Text(
-                "Ghi chú: chưa có emulator/thiết bị để chạy runtime; app này mới build OK.",
+                "Chế độ on-device chỉ dùng file model trong bộ nhớ riêng của app " +
+                    "(/data/data/com.livevoice.app/files/models/). Không có model thì app báo " +
+                    "thiếu file chứ không tự chuyển sang server.",
                 fontSize = 11.sp, color = Color(0xFF9E9E9E),
             )
         }
@@ -343,6 +385,61 @@ private fun androidx.compose.foundation.layout.RowScope.LangDropdown(
                     text = { Text(name) },
                     onClick = { onPick(code); expanded = false },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Bảng model có/thiếu, đọc thẳng từ bộ nhớ app mỗi lần màn hình được vẽ lại.
+ *
+ * Mục đích không phải trang trí: người dùng bấm "Bắt đầu" rồi mới biết thiếu file là
+ * trải nghiệm tệ, và tệ hơn nữa là app im lặng chạy tiếp mà không có model. Ở đây nói
+ * trước, kèm đường dẫn chép file.
+ */
+@Composable
+private fun ModelStatusCard(srcLang: String, tgtLang: String) {
+    val ctx = LocalContext.current
+    val filesDir = ctx.filesDir
+    val asrDir = OnDevicePipeline.asrDir(filesDir)
+    val mtRoot = MtTranslator.rootDir(filesDir)
+
+    val asr = remember(srcLang, filesDir) { AsrModels.resolve(asrDir, srcLang) }
+    val pairs = remember(tgtLang, filesDir) { MtTranslator.availablePairs(filesDir) }
+    val pair = "$srcLang-$tgtLang"
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Model trên máy", fontWeight = FontWeight.SemiBold)
+            Text(
+                if (asr != null) "✓ ASR: ${asr.model.id}" else "✗ ASR: thiếu model cho '$srcLang'",
+                fontSize = 13.sp,
+                color = if (asr != null) Color(0xFF2E7D32) else Color(0xFFC62828),
+            )
+            if (asr == null) {
+                Text(
+                    "Chép ggml-*.bin vào: ${asrDir.absolutePath}",
+                    fontSize = 11.sp, color = Color(0xFF616161),
+                )
+            } else if (asr.fallback) {
+                Text(
+                    "Không có model riêng cho '$srcLang' — dùng model đa ngữ, chất lượng thấp hơn.",
+                    fontSize = 12.sp, color = Color(0xFFE65100),
+                )
+            }
+            Text(
+                if (pair in pairs) "✓ Dịch: $pair" else "✗ Dịch: thiếu model $pair",
+                fontSize = 13.sp,
+                color = if (pair in pairs) Color(0xFF2E7D32) else Color(0xFFC62828),
+            )
+            if (pair !in pairs) {
+                Text(
+                    "Chép 3 file (tok.txt + 2 file .onnx) vào: ${mtRoot.absolutePath}/$pair",
+                    fontSize = 11.sp, color = Color(0xFF616161),
+                )
+                if (pairs.isNotEmpty()) {
+                    Text("Cặp đang có: ${pairs.joinToString(", ")}", fontSize = 11.sp)
+                }
             }
         }
     }

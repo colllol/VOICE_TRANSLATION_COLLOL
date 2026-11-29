@@ -15,6 +15,7 @@ Ba nguồn chấm được:
     --device-json  JSON của `scripts/asr_bench.sh` (khoá runs[].file / .text)
     --ab-json      JSON của `scripts/vivos_ab.py` (per_file[].ref/.hyp)
     --text         file "tên|transcript" mỗi dòng (A/B desktop tự do)
+    --pipeline-json artifact LocalBenchActivity: frame → VAD → cắt câu → ASR trên máy
 
 Dùng:
     python scripts/wer_score.py --refs D:/Android/models/vi-real/vivosb/refs.jsonl \
@@ -84,6 +85,23 @@ def pairs_from_device_json(path, refs):
     return out
 
 
+def pairs_from_pipeline_json(path, refs):
+    """Artifact của LocalBenchActivity: runs[] = {file, utterances[].text}.
+
+    Đây là đường on-device **thật** (frame 640 B → VAD → cắt câu → ASR), khác
+    `--device-json` vốn chỉ đo riêng ASR trên cả file. Một file có thể ra nhiều
+    câu nên nối bằng dấu cách trước khi chấm, đúng như người dùng sẽ đọc.
+    """
+    runs = json.load(open(path, encoding="utf-8"))["runs"]
+    out = []
+    for r in runs:
+        key = os.path.splitext(os.path.basename(r["file"]))[0]
+        text = " ".join(u.get("text") or "" for u in r.get("utterances") or [])
+        if key in refs:
+            out.append((refs[key], text))
+    return out
+
+
 def pairs_from_ab_json(path):
     """vivos_ab.py ghi per_file[] = {model, files: [{ref, hyp}]}"""
     d = json.load(open(path, encoding="utf-8"))
@@ -126,6 +144,8 @@ def main():
     ap.add_argument("--device-json", action="append", default=[])
     ap.add_argument("--ab-json", action="append", default=[])
     ap.add_argument("--text", action="append", default=[])
+    ap.add_argument("--pipeline-json", action="append", default=[],
+                    help="artifact LocalBenchActivity (cắt câu + ASR + MT trên máy)")
     ap.add_argument("--text-dir", default=".", help="thư mục chứa file --text")
     args = ap.parse_args()
 
@@ -135,6 +155,8 @@ def main():
 
     for p in args.device_json:
         report(f"device {os.path.basename(p)}", pairs_from_device_json(p, refs))
+    for p in args.pipeline_json:
+        report(f"pipeline {os.path.basename(p)}", pairs_from_pipeline_json(p, refs))
     for p in args.ab_json:
         for tag, pairs in pairs_from_ab_json(p):
             report(f"desktop {tag}", pairs)
