@@ -71,4 +71,29 @@ class PcmFramesTest {
         assertEquals(2000f / 32768f, out[1], 0.0001f)
         assertEquals(0f, out[2], 0.0001f) // mẫu thứ ba không được ghi
     }
+
+    @Test
+    fun doc_theo_offset_khong_phai_luon_tu_dau_mang() {
+        // Bộ đệm thu 2 frame: frame 0 im lặng, frame 1 có tiếng.
+        val buf = ByteArray(1280)
+        val speech = ByteArray(640)
+        pcm16(8000, -8000).copyInto(speech)
+        speech.copyInto(buf, 640)
+
+        assertFalse(PcmFrames.hasSpeech(buf, 640, 0))
+        assertTrue(PcmFrames.hasSpeech(buf, 640, 640))
+        assertEquals(8000, PcmFrames.framePeak(buf, 640, 1))
+
+        val out = FloatArray(320)
+        PcmFrames.pcm16ToFloat(buf, 640, out, 640)
+        assertEquals(8000f / 32768f, out[0], 0.0001f)
+        assertEquals(-8000f / 32768f, out[1], 0.0001f)
+    }
+
+    @Test
+    fun offset_qua_cuoi_mang_khong_crash() {
+        val buf = pcm16(100, 200)
+        assertEquals(0, PcmFrames.peak(buf, 640, 4))
+        assertFalse(PcmFrames.hasSpeech(buf, 640, 4))
+    }
 }

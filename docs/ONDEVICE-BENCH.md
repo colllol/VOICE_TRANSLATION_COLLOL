@@ -461,3 +461,67 @@ adb shell run-as com.livevoice.app cat files/local_vi40.json > test/quality/loca
 python scripts/wer_score.py --refs .../vivosb/refs.jsonl \
   --pipeline-json test/quality/local_vi40.json --device-json test/quality/asr_route_auto_vivos.json
 ```
+
+## 11. Thu tiếng thật qua micro (loa → không khí → mic)
+
+§10 vẫn đọc WAV từ bộ nhớ. Chỗ dễ hỏng nhất của Android — `AudioRecord` với nguồn thu bị
+chặn, AEC của MIUI nuốt tiếng loa, sample rate lệch — **không** suy ra được từ việc đọc file
+chạy đúng. Mục này chứng minh đường thu chạy thật.
+
+Harness: `app/src/debug/java/com/livevoice/app/bench/MicLoopBenchActivity.kt`. Nó phát WAV ra
+loa bằng `AudioTrack` ở âm lượng tối đa, **đồng thời** thu bằng `AudioRecord` đúng cấu hình
+service dùng (16 kHz mono PCM16, nguồn `MIC`), rồi chạy phần còn lại trên **bản ghi được**:
+
+```
+AudioTrack (loa) ──không khí──> AudioRecord (MIC) → PcmFrames → UtteranceSegmenter → ASR → MT
+```
+
+Nguồn `MIC` chứ không phải `VOICE_COMMUNICATION`: nguồn sau bật khử vọng và sẽ coi chính
+tiếng loa là "vọng cần khử", xoá sạch đầu vào. Phát ở thread riêng, vì phát chung vòng lặp
+với thu thì mỗi lần `write` chặn làm thời gian thu dài gấp ~2,8 lần thời gian phát.
+
+### 11.1 Kết quả — 40 câu VIVOS, loa ngoài, phòng làm việc
+
+Nguồn: `test/quality/micloop_vi40.json`, chấm `--pipeline-json` bằng cùng thang strict.
+
+| Đường chạy | strict (công bố) | lenient |
+|---|---|---|
+| Cắt câu trên file, không qua loa (§10) | 10,37 % (51/492) | 7,93 % (39/492) |
+| **Loa → không khí → micro (mục này)** | **12,40 % (61/492)** | 9,96 % (49/492) |
+
+Đi qua loa và micro mất thêm **10 âm tiết / 492 (+2,0 điểm)**. Đó là chi phí thật của đường
+âm học: loa điện thoại cắt tần số thấp, phòng có nhiễu nền, và micro thu cả tiếng phòng.
+Không phải lỗi code — cùng model, cùng file, chỉ khác đầu vào.
+
+| Chỉ số | Giá trị |
+|---|---|
+| File / câu | 40 / 40 (mỗi file đúng 1 câu) |
+| Câu bị bỏ vì ngắn hơn `minSpeech` | **1** |
+| Lỗi | 0 |
+| Tỉ lệ frame được coi là có tiếng | **67,7 %** |
+| Thời gian thu / thời gian phát | 1,37× (dư khoảng lặng cuối) |
+| Tổng thời gian chạy | 182,5 s cho 128,9 s audio |
+| ASR mỗi câu (trung vị) | 1 858 ms |
+| MT mỗi câu (trung vị) | 157 ms |
+
+ASR trung vị **1,86 s** cho câu **3,84 s** ⇒ RTF **0,48**. Nhanh hơn §10 (0,643) vì bản ghi
+qua loa ngắn hơn một chút và một câu bị bỏ.
+
+### 11.2 Cái gì vẫn **chưa** chứng minh
+
+- **Chưa nói bằng giọng người thật vào micro.** Tiếng vẫn bắt nguồn từ file WAV, chỉ đi qua
+  không khí. Điều này chứng minh **đường thu và đồng bộ thời gian** chạy, không chứng minh
+  chất lượng với người nói thật trong phòng thật.
+- **Chưa có TTS.** Đường local trả chữ, không đọc thành tiếng.
+- **Chưa có bộ dữ liệu nói tự nhiên** (§P2): 40 câu VIVOS đều là giọng đọc sạch có transcript.
+
+Lệnh chạy lại:
+
+```bash
+adb shell am start -W -n com.livevoice.app/.bench.MicLoopBenchActivity \
+  --es wavdir /data/user/0/com.livevoice.app/files/benchwav/vi40 \
+  --es src vi --es tgt en --es out micloop_vi40.json
+adb shell run-as com.livevoice.app cat files/micloop_vi40.json > test/quality/micloop_vi40.json
+python scripts/wer_score.py --refs .../vivosb/refs.jsonl --pipeline-json test/quality/micloop_vi40.json
+```
+
