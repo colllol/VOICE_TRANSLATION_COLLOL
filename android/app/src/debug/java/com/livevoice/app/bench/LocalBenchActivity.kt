@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.util.Log
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
 import org.json.JSONArray
@@ -96,7 +97,9 @@ class LocalBenchActivity : Activity() {
             .put("wav_count", wavs.size)
             .put("frame_bytes", FRAME_BYTES)
 
-        val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt)
+        // Đọc file thì glossary gần như không dùng (bản đọc file vốn sạch), nhưng vẫn nạp để
+        // hai harness đi cùng một đường code.
+        val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt, GlossaryStore.load(filesDir))
         val report = pipeline.load()
         root.put(
             "load",

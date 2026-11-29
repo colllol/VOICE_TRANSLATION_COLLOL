@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
 import java.util.concurrent.ArrayBlockingQueue
@@ -122,7 +123,14 @@ class TranslationService : Service() {
     private fun startLocalSession(sourceLang: String, targetLang: String) {
         val asrDir = OnDevicePipeline.asrDir(filesDir)
         val mtRoot = MtTranslator.rootDir(filesDir)
-        val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang)
+        // Tạo file mẫu trước khi đọc: người dùng mở app lần đầu đã thấy cú pháp trong
+        // files/glossary.txt thay vì phải đọc tài liệu.
+        GlossaryStore.ensureTemplate(filesDir)
+        val glossary = GlossaryStore.load(filesDir)
+        if (glossary.size > 0) {
+            Log.i(TAG, "glossary: ${glossary.size} mục từ (bỏ ${glossary.rejected})")
+        }
+        val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang, glossary)
         val report = pipeline.load()
 
         if (!report.asrOk) {
@@ -254,6 +262,11 @@ class TranslationService : Service() {
             )
         }
         Log.i(TAG, "câu ${audioMs}ms → asr ${out.asrMs}ms, mt ${out.mtMs}ms: \"${out.sourceText}\"")
+        // Ghi bản thô khi glossary có sửa: cần đối chiếu được "model nghe gì" với "đã sửa gì",
+        // nếu không thì một mục từ sai sẽ sửa câu đúng mà không ai biết.
+        if (out.glossaryFixes > 0) {
+            Log.i(TAG, "glossary sửa ${out.glossaryFixes} chỗ — thô: \"${out.rawText}\"")
+        }
     }
 
     // ----------------------------------------------------------- CAPTURE ----

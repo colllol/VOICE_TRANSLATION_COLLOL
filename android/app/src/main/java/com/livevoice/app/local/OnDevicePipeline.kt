@@ -28,6 +28,8 @@ class OnDevicePipeline(
     private val mtRoot: File,
     private val sourceLang: String,
     private val targetLang: String,
+    /** Danh sách từ dán trước để sửa hậu kỳ bản nhận diện. Rỗng thì không làm gì. */
+    private val glossary: Glossary = Glossary.EMPTY,
 ) : Closeable {
 
     /** Kết quả một câu. `translated == null` nghĩa là MT không chạy được, không phải "rỗng". */
@@ -39,6 +41,10 @@ class OnDevicePipeline(
         val modelId: String,
         val asrFallback: Boolean,
         val mtAvailable: Boolean,
+        /** Bản nhận diện thô, trước khi glossary sửa. Bằng [sourceText] khi không sửa gì. */
+        val rawText: String = sourceText,
+        /** Số chỗ glossary đã sửa. 0 nghĩa là không sửa gì. */
+        val glossaryFixes: Int = 0,
     )
 
     /** Trạng thái nạp, dùng để báo lỗi rõ ràng thay vì im lặng chạy sai. */
@@ -104,12 +110,17 @@ class OnDevicePipeline(
         if (pcm.isEmpty()) return null
 
         val t0 = System.nanoTime()
-        val text = engine.transcribe(pcm, sourceLang, WhisperAsr.defaultThreads()).trim()
+        val raw = engine.transcribe(pcm, sourceLang, WhisperAsr.defaultThreads()).trim()
         val asrMs = (System.nanoTime() - t0) / 1_000_000
-        if (text.isEmpty()) {
+        if (raw.isEmpty()) {
             val r = report
             return Outcome("", null, asrMs, 0, r?.asrModelId ?: "", r?.asrFallback ?: false, mt != null)
         }
+
+        // Sửa hậu kỳ **trước** MT: dịch một câu đã sửa thì bản dịch cũng đúng theo, còn sửa sau
+        // thì phải sửa lại cả bản dịch và không còn đối chiếu được với audio.
+        val fixed = glossary.apply(raw)
+        val text = fixed.text
 
         val translator = mt
         var translated: String? = null
@@ -134,6 +145,8 @@ class OnDevicePipeline(
             modelId = r?.asrModelId ?: "",
             asrFallback = r?.asrFallback ?: false,
             mtAvailable = translator != null,
+            rawText = raw,
+            glossaryFixes = fixed.fixes.size,
         )
     }
 

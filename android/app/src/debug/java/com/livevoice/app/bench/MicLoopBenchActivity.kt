@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
 import org.json.JSONArray
@@ -75,7 +76,10 @@ class MicLoopBenchActivity : Activity() {
                     .put("tail_ms", tailMs)
                     .put("stream_volume", am.getStreamVolume(AudioManager.STREAM_MUSIC))
 
-                val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt)
+                // Nạp glossary giống hệt service: nếu harness không nạp thì số đo được là của
+                // một pipeline khác với pipeline người dùng chạy.
+                val glossary = GlossaryStore.load(filesDir)
+                val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt, glossary)
                 val report = pipeline.load()
                 root.put("load", JSONObject().put("asr_ok", report.asrOk)
                     .put("asr_model", report.asrModelId).put("mt_ok", report.mtOk))
