@@ -4,21 +4,32 @@ Vì sao phải tách nửa: glossary là thứ người dùng biết trước (t
 phải được dựng từ nguồn **không phải** tập đang chấm. Nếu lấy chính lỗi ASR của 40 câu rồi
 sửa lại đúng 40 câu đó thì con số đo được là vô nghĩa.
 
-Cách dựng:
-1. Lấy refs của các file trong nửa held-in.
-2. Ứng viên = cụm 1–3 âm tiết xuất hiện **ít** trong nửa đó (≤ 2 lần) — tức là từ hiếm,
-   đúng loại người dùng sẽ khai trước (tên riêng, thuật ngữ chuyên ngành). Từ phổ thông
-   ("của", "là", "những") bị loại vì xuất hiện nhiều.
-3. Biến thể gần âm sinh bằng **quy tắc chính tả tiếng Việt**, không lấy từ lỗi của model:
-   hỏi/ngã, tr/ch, s/x, d/gi/r, âm cuối c/t, n/ng, i/y. Mỗi biến thể đổi **một** chỗ — đổi
-   nhiều chỗ cùng lúc tạo ra chuỗi vô nghĩa mà model cũng không nói ra.
-4. Khử trùng, giới hạn số biến thể mỗi mục.
+Hai chế độ:
 
-Dùng: python scripts/glossary_gen.py --refs <refs.jsonl> --holdin 0-19 --out <glossary.txt>
+``--mode rules``
+    Ứng viên = âm tiết hiếm trong nửa dev (≤ ``--max-freq`` lần) — đúng loại từ người dùng
+    sẽ khai trước (tên riêng, thuật ngữ chuyên ngành). Biến thể sinh bằng **quy tắc chính tả
+    tiếng Việt**: hỏi/ngã, tr/ch, s/x, d/gi/r, âm cuối c/t, n/ng, i/y. Mỗi biến thể đổi
+    **một** chỗ.
+    **Chỉ giữ biến thể chưa từng xuất hiện trong nửa dev.** Bảng quy tắc là đối xứng nên
+    không tự biết đâu là cách viết đúng: "khôn" (1 lần) sinh ra "không" (4 lần) và glossary
+    sửa mọi "không" thành "khôn". Một biến thể đã xuất hiện trong văn bản tham chiếu là từ
+    thật, sửa nó là phá câu — bản đầu thiếu chốt này và WER tăng 10,37 % -> 12,80 %.
+
+``--mode dev-errors``
+    Dựng từ chính lỗi của model trên nửa dev: so khớp từ giữa ref và hyp của v000–v019,
+    lấy cặp (hyp -> ref). Đây là cận trên của cái một glossary do người dùng tuyển sẽ làm
+    được, vì nó biết đúng những từ model hay nghe nhầm. Vẫn lọc: cụm sai phải **không**
+    xuất hiện trong ref nửa dev, nếu không thì thay nó ở mọi chỗ sẽ phá các câu khác.
+
+Dùng:
+    python scripts/glossary_gen.py --refs <refs.jsonl> --holdin 0-19 --mode rules --out <f>
+    python scripts/glossary_gen.py --refs <refs.jsonl> --holdin 0-19 --mode dev-errors \
+        --hyp-json <bench.json> --out <f>
 """
 
 import argparse
-import itertools
+import difflib
 import json
 import re
 import sys
@@ -94,10 +105,71 @@ def variants_for_term(syllables, cap):
     return seen[:cap]
 
 
+def dev_vocab(rows):
+    """Tần suất mọi âm tiết trong nửa dev — dùng để biết một biến thể có phải từ thật không."""
+    vocab = {}
+    for r in rows:
+        for s in re.split(r"[.,!?;:…\"()\-]", r["ref"]):
+            for tok in s.lower().split():
+                if SYLLABLE.match(tok):
+                    vocab[tok] = vocab.get(tok, 0) + 1
+    return vocab
+
+
+def edit_distance(a, b):
+    """Levenshtein trên chuỗi ký tự — đủ để chặn cặp lệch xa."""
+    if a == b:
+        return 0
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def build_dev_errors(rows, hyp, vocab, args):
+    """Cặp (cụm sai -> cụm đúng) từ lỗi model trên nửa dev."""
+    pairs = {}
+    for r in rows:
+        key = r["file"].replace(".wav", "")
+        if key not in hyp:
+            continue
+        ref = r["ref"].lower().split()
+        h = (hyp[key].get("text") or "").lower().split()
+        if not h:
+            continue
+        sm = difflib.SequenceMatcher(a=ref, b=h, autojunk=False)
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag != "replace" or i2 - i1 > 3 or j2 - j1 > 3:
+                continue
+            right, wrong = " ".join(ref[i1:i2]), " ".join(h[j1:j2])
+            if not right or not wrong or right == wrong:
+                continue
+            # Lỗi đồng âm thật: cùng số âm tiết và gần nhau về chữ. Cặp lệch xa là rác căn
+            # chỉnh ("tuy nhiên" <-> "hiển nhiên"), đem vào glossary chỉ phá câu.
+            if len(right.split()) != len(wrong.split()):
+                continue
+            if edit_distance(right, wrong) > 3:
+                continue
+            # cụm sai phải KHÔNG phải từ thật trong văn bản tham chiếu
+            if any(t in vocab for t in wrong.split()):
+                continue
+            if not all(SYLLABLE.match(t) for t in (right + " " + wrong).split()):
+                continue
+            pairs[(wrong, right)] = pairs.get((wrong, right), 0) + 1
+
+    items = sorted(pairs.items(), key=lambda kv: (-kv[1], -len(kv[0][0].split())))
+    return [(right, [wrong]) for (wrong, right), _ in items[: args.max_entries]]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--refs", required=True)
     ap.add_argument("--holdin", default="0-19", help="khoảng index file dùng để dựng (vd 0-19)")
+    ap.add_argument("--mode", default="rules", choices=["rules", "dev-errors"])
+    ap.add_argument("--hyp-json", default="", help="bench json của nửa dev, cho --mode dev-errors")
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-freq", type=int, default=2, help="cụm xuất hiện ≤ n lần được coi là từ hiếm")
     ap.add_argument("--max-variants", type=int, default=10)
@@ -150,22 +222,48 @@ def main():
         if len(chosen) >= args.max_entries:
             break
 
-    lines = [
-        "# Sinh tự động từ nửa held-in (v%03d–v%03d) của bộ tham chiếu." % (lo, hi),
-        "# Biến thể gần âm do quy tắc chính tả (hỏi/ngã, tr/ch, s/x, d/gi/r, c/t, n/ng, i/y),",
-        "# KHÔNG lấy từ lỗi của model trên tập đang chấm.",
-    ]
+    vocab = dev_vocab(rows)
+
+    if args.mode == "dev-errors":
+        if not args.hyp_json:
+            print("--mode dev-errors cần --hyp-json", file=sys.stderr)
+            return 2
+        d = json.load(open(args.hyp_json, encoding="utf-8"))
+        hyp = {}
+        for run in d["runs"]:
+            key = run["file"].replace(".wav", "")
+            hyp[key] = run["utterances"][0] if run.get("utterances") else {}
+        built = build_dev_errors(rows, hyp, vocab, args)
+        header = [
+            "# Sinh từ lỗi model trên nửa dev (v%03d–v%03d) — không phải tập đang chấm." % (lo, hi),
+            "# Mỗi dòng: cụm đúng = cụm sai model đã nghe ra trên nửa dev.",
+            "# Lọc: cụm sai không được là từ thật trong văn bản tham chiếu.",
+        ]
+    else:
+        # Chỉ giữ biến thể chưa từng thấy trong nửa dev: biến thể đã thấy là từ thật, thay
+        # nó ở mọi chỗ sẽ phá các câu đúng.
+        built = []
+        for gram in chosen:
+            vs = [v for v in variants_for_term(gram.split(), args.max_variants * 6)
+                  if not any(t in vocab for t in v.split())]
+            if vs:
+                built.append((gram, vs[: args.max_variants]))
+            if len(built) >= args.max_entries:
+                break
+        header = [
+            "# Sinh tự động từ nửa dev (v%03d–v%03d) của bộ tham chiếu." % (lo, hi),
+            "# Biến thể gần âm do quy tắc chính tả (hỏi/ngã, tr/ch, s/x, d/gi/r, c/t, n/ng, i/y),",
+            "# chỉ giữ biến thể chưa từng xuất hiện trong nửa dev (đã thấy = từ thật).",
+        ]
+
+    lines = list(header)
     entries = 0
-    for gram in chosen:
-        syls = gram.split()
-        vs = variants_for_term(syls, args.max_variants)
-        if not vs:
-            continue
-        lines.append("%s = %s" % (gram, ", ".join([gram] + vs)))
+    for right, wrongs in built:
+        lines.append("%s = %s" % (right, ", ".join([right] + [w for w in wrongs if w != right])))
         entries += 1
 
     open(args.out, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
-    print(f"{entries} mục từ -> {args.out} ({sum(len(l.split(',')) for l in lines[3:])} biến thể)")
+    print(f"{entries} mục từ -> {args.out} (mode {args.mode})")
     return 0
 
 

@@ -1,7 +1,8 @@
 # Đo hiệu năng on-device — cách chạy và cách đọc số
 
-> Cập nhật: 2026-11-26 · Nhánh `voice-plugin-v2`
-> Trạng thái: **đã có số MT trên máy thật** (Redmi K70 / SM8550). ASR trên máy: đang đo.
+> Cập nhật: 2026-11-29 · Nhánh `voice-plugin-v2`
+> Trạng thái: đã có số MT + ASR + chuỗi đầy đủ trên máy thật (Redmi K70 / SM8550),
+> kèm A/B model ASR (§12) và ba biến thể glossary (§13).
 > Mọi con số trong tài liệu này ghi rõ nguồn: `desktop` (máy dev, ORT 1.31) hay
 > `device` (điện thoại thật). Không trộn hai nguồn.
 
@@ -525,3 +526,71 @@ adb shell run-as com.livevoice.app cat files/micloop_vi40.json > test/quality/mi
 python scripts/wer_score.py --refs .../vivosb/refs.jsonl --pipeline-json test/quality/micloop_vi40.json
 ```
 
+
+## 12. Đổi model ASR có đáng không — A/B `base` vs `small` (nguồn: **device**) `[LV-P3]`
+
+Cùng 40 file VIVOS, cùng máy 23113RKC6C, cùng harness `LocalBenchActivity` (cắt câu + ASR +
+MT), chỉ đổi file model. Chấm bằng `scripts/wer_score.py --pipeline-json`.
+
+| Model | strict, cả 40 câu | strict, held-out v020–v039 | RTF trung vị | ASR trung vị |
+|---|---|---|---|---|
+| `PhoWhisper-base-q5_1` (mặc định) | 10,37 % (51/492) | 9,50 % (23/242) | **0,66** | 2 071 ms |
+| `PhoWhisper-small-f16` | **7,11 %** (35/492) | **4,96 %** (12/242) | 3,07 | 9 646 ms |
+
+Nguồn: `test/quality/local_vi40.json`, `test/quality/local_vi40_small.json`.
+
+`small` cắt được **47,8 %** số âm tiết sai trên nửa held-out (23 → 12). Nhưng RTF trung vị
+**3,07** (max 4,23): một câu 3,1 s cần **9,6 s** mới ra chữ. Đó không phải phiên dịch thời gian
+thực, đó là phiên dịch sau khi nói xong. Vì vậy:
+
+- `base` vẫn là **mặc định**; lý do đã ghi trong comment `AsrModels.kt` kèm số đo, để lần sau
+  không ai đổi mặc định theo cảm giác "model to hơn thì tốt hơn".
+- `small` chỉ hợp lý cho chế độ *chất lượng cao, chấp nhận chờ* — chưa làm, chưa hứa.
+
+Nghịch lý cần nói rõ: máy này (SM8550) chạy `base` nhanh hơn thời gian thực nhưng vẫn trễ
+~2,2 s/câu vì ASR chỉ chạy **sau khi** câu kết thúc. Muốn < 1 s phải đổi kiến trúc (streaming
+ASR), không phải đổi model.
+
+## 13. Glossary — ba biến thể, và cái bẫy overfit `[LV-P4]`
+
+Glossary là công cụ sửa hậu kỳ: người dùng khai trước cách viết đúng của tên riêng/thuật ngữ,
+bộ lọc thay các biến thể gần âm. Câu hỏi của mục này: **nó có cải thiện WER không**, đo trên
+dữ liệu không dùng để sinh luật.
+
+Cách chấm: luôn chấm trên nửa **held-out v020–v039** (242 âm tiết). Nửa v000–v019 chỉ dùng để
+sinh luật, không bao giờ dùng để báo cáo.
+
+| Cấu hình glossary | strict held-out | so với không có glossary |
+|---|---|---|
+| Không glossary (mốc) | 9,50 % (23/242) | — |
+| Bản đầu: luật đối xứng, không lọc biến thể | 12,40 % (30/242) | **+2,90 điểm (tệ hơn)** |
+| Luật v2: chỉ giữ biến thể chưa từng thấy trong nửa dev | 9,92 % (24/242) | +0,42 điểm (tệ hơn) |
+| Sinh từ lỗi model trên nửa dev (10 mục) | 9,50 % (23/242) | 0,00 |
+
+### 13.1 Vì sao bản đầu làm chất lượng giảm
+
+Bảng luật đối xứng kiểu `quản = quản, quảng` sửa **mọi** chỗ có "quảng" — kể cả câu mà "quảng"
+mới là từ đúng. Biến thể nằm trong văn bản tham chiếu nghĩa là nó **là từ thật**; thay nó là
+phá câu. Số đo: 9,50 % → 12,40 %, tức thêm 7 âm tiết sai. Luật v2 lọc đúng chỗ này (chỉ giữ
+biến thể chưa xuất hiện trong nửa dev) nên hết phá câu, nhưng cũng gần như không còn tác dụng:
+106 mục từ, **2 lượt sửa** trên 40 câu, trong đó 1 đúng (`chẻ → trẻ`, ở v019 — câu dev) và 1
+sai (`quản → quảng`, ở v028).
+
+### 13.2 Cái bẫy: học từ lỗi rồi chấm trên chính dữ liệu đó
+
+Bản "học từ lỗi dev" cho **10,37 % → 7,72 %** nếu chấm cả 40 câu — nhìn như cải thiện 2,65
+điểm. Nhưng chấm đúng nửa held-out thì **9,50 % → 9,50 %**, không đổi một âm tiết. Toàn bộ
+phần "cải thiện" đến từ 20 câu đã dùng để sinh luật. Đây là overfit thuần, không phải cải tiến.
+
+Kết luận cho P4: **không công bố glossary là cải tiến chất lượng.** Nó giữ nguyên vai trò ban
+đầu — cho người dùng khai tên riêng/thuật ngữ mà model không thể đoán — và vẫn là tuỳ chọn:
+chỉ áp dụng khi `files/glossary.txt` có mục từ thật (file mẫu toàn chú thích ⇒ `size = 0` ⇒
+không sửa gì). Muốn glossary thành cải tiến đo được thì phải có tập đánh giá riêng chứa tên
+riêng, không phải VIVOS tin tức.
+
+Lệnh sinh lại cả ba biến thể:
+
+```bash
+python scripts/glossary_gen.py --refs .../vivosb/refs.jsonl --holdin 0-19   --mode rules --out test/quality/glossary_holdin_rules.txt
+python scripts/glossary_gen.py --refs .../vivosb/refs.jsonl --holdin 0-19   --mode dev-errors --hyp-json test/quality/local_vi40.json   --out test/quality/glossary_dev.txt
+```

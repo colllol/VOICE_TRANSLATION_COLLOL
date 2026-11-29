@@ -81,7 +81,7 @@ def pairs_from_device_json(path, refs):
     out = []
     for r in runs:
         key = os.path.splitext(os.path.basename(r["file"]))[0]
-        out.append((refs[key], r.get("text") or ""))
+        out.append((key, refs[key], r.get("text") or ""))
     return out
 
 
@@ -98,7 +98,7 @@ def pairs_from_pipeline_json(path, refs):
         key = os.path.splitext(os.path.basename(r["file"]))[0]
         text = " ".join(u.get("text") or "" for u in r.get("utterances") or [])
         if key in refs:
-            out.append((refs[key], text))
+            out.append((key, refs[key], text))
     return out
 
 
@@ -107,7 +107,8 @@ def pairs_from_ab_json(path):
     d = json.load(open(path, encoding="utf-8"))
     out = []
     for block in d["per_file"]:
-        out.append((block["model"], [(f["ref"], f["hyp"]) for f in block["files"]]))
+        # A/B desktop không mang tên file, nên khoá rỗng: --files không lọc được ở đây.
+        out.append((block["model"], [(None, f["ref"], f["hyp"]) for f in block["files"]]))
     return out
 
 
@@ -124,13 +125,37 @@ def pairs_from_text(path):
     return out
 
 
+def keep(key, spec):
+    """--files: "v020-v039, v005" — lọc theo tên file để chấm đúng tập held-out.
+
+    Cần thiết vì glossary sinh từ nửa held-in: chấm trên cả 40 câu là tự cho điểm
+    chính mình. Lọc ở đây để mọi con số đều ra từ cùng một script.
+    """
+    if not spec:
+        return True
+    if key is None:
+        return True
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part[1:]:
+            a, b = part.split("-", 1)
+            if a <= key <= b:
+                return True
+        elif key == part or key.startswith(part):
+            return True
+    return False
+
+
 def score(pairs, norm):
-    err = sum(lev(norm(r), norm(h)) for r, h in pairs)
-    den = sum(len(norm(r)) for r, h in pairs)
+    err = sum(lev(norm(r), norm(h)) for _, r, h in pairs)
+    den = sum(len(norm(r)) for _, r, h in pairs)
     return err, den
 
 
-def report(label, pairs):
+def report(label, pairs, spec=None):
+    pairs = [t for t in pairs if keep(t[0], spec)]
     cells = []
     for name, norm in NORMS.items():
         err, den = score(pairs, norm)
@@ -147,24 +172,28 @@ def main():
     ap.add_argument("--pipeline-json", action="append", default=[],
                     help="artifact LocalBenchActivity (cắt câu + ASR + MT trên máy)")
     ap.add_argument("--text-dir", default=".", help="thư mục chứa file --text")
+    ap.add_argument("--files", default="",
+                    help='chỉ chấm các file này, vd "v020-v039" (glossary sinh từ held-in)')
     args = ap.parse_args()
 
     refs = load_refs(args.refs)
     print(f"tham chiếu: {len(refs)} câu, {sum(len(norm_strict(v)) for v in refs.values())} âm tiết")
     print(f"{'nguồn':38s} strict = công bố, lenient = tham khảo\n" + "-" * 92)
 
+    if args.files:
+        print(f"lọc: chỉ chấm {args.files}")
     for p in args.device_json:
-        report(f"device {os.path.basename(p)}", pairs_from_device_json(p, refs))
+        report(f"device {os.path.basename(p)}", pairs_from_device_json(p, refs), args.files)
     for p in args.pipeline_json:
-        report(f"pipeline {os.path.basename(p)}", pairs_from_pipeline_json(p, refs))
+        report(f"pipeline {os.path.basename(p)}", pairs_from_pipeline_json(p, refs), args.files)
     for p in args.ab_json:
         for tag, pairs in pairs_from_ab_json(p):
-            report(f"desktop {tag}", pairs)
+            report(f"desktop {tag}", pairs, args.files)
     for p in args.text:
         path = p if os.path.exists(p) else os.path.join(args.text_dir, p)
         d = pairs_from_text(path)
-        pairs = [(refs[k], d.get(k, "")) for k in sorted(d) if k in refs]
-        report(f"text {os.path.basename(path)} ({len(pairs)} câu)", pairs)
+        pairs = [(k, refs[k], d.get(k, "")) for k in sorted(d) if k in refs]
+        report(f"text {os.path.basename(path)} ({len(pairs)} câu)", pairs, args.files)
     return 0
 
 
