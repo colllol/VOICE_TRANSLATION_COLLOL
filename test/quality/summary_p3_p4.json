@@ -1,0 +1,32 @@
+{
+  "measured_on": "23113RKC6C (SM8550), Android 16, adb 192.168.0.51:41615",
+  "scored_with": "scripts/wer_score.py --pipeline-json (strict, giữ dấu)",
+  "p3_asr_model_ab": {
+    "base-q5_1": {
+      "all40_strict": "10.37% (51/492)",
+      "heldout_strict": "9.50% (23/242)",
+      "rtf_median": 0.66,
+      "asr_ms_median": 2071,
+      "file": "local_vi40.json"
+    },
+    "small-f16": {
+      "all40_strict": "7.11% (35/492)",
+      "heldout_strict": "4.96% (12/242)",
+      "rtf_median": 3.07,
+      "asr_ms_median": 9646,
+      "file": "local_vi40_small.json"
+    },
+    "decision": "giữ base làm mặc định vì small RTF 3.07 > 1"
+  },
+  "p4_glossary": {
+    "baseline_no_glossary_heldout": "9.50% (23/242)",
+    "v1_symmetric_rules_heldout": "12.40% (30/242)",
+    "v2_filtered_rules_heldout": "9.92% (24/242)",
+    "v2_fixes": 2,
+    "v2_correct": 1,
+    "v2_wrong": 1,
+    "dev_errors_heldout": "9.50% (23/242)",
+    "dev_errors_all40": "7.72% (38/492) -> overfit, không công bố",
+    "decision": "glossary giữ vai trò tuỳ chọn khai tên riêng; không công bố là cải tiến chất lượng"
+  }
+}

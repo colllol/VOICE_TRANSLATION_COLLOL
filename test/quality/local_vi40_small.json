@@ -1,0 +1,858 @@
+{
+  "src": "vi",
+  "tgt": "en",
+  "model_dir": "\/data\/user\/0\/com.livevoice.app\/files\/models\/whisper",
+  "mt_root": "\/data\/user\/0\/com.livevoice.app\/files\/models\/opus",
+  "wav_count": 40,
+  "frame_bytes": 640,
+  "asr_model_requested": "phowhisper-small-f16",
+  "load": {
+    "asr_ok": true,
+    "asr_model": "phowhisper-small-f16",
+    "asr_fallback": false,
+    "mt_ok": true,
+    "mt_missing": []
+  },
+  "runs": [
+    {
+      "file": "v000.wav",
+      "audio_ms": 3343,
+      "frames": 168,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3220,
+          "text": "trước hết bạn cần tìm hiểu thông tin quy hoạch khu đất.",
+          "raw": "trước hết bạn cần tìm hiểu thông tin quy hoạch khu đất.",
+          "glossary_fixes": 0,
+          "translated": "First you need to understand the land planning information.",
+          "asr_ms": 8822,
+          "mt_ms": 1156,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 8822,
+      "mt_ms_total": 1156
+    },
+    {
+      "file": "v001.wav",
+      "audio_ms": 4093,
+      "frames": 205,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3673,
+          "text": "hình ảnh quảng cáo điều thuốc điện tử được công ty.",
+          "raw": "hình ảnh quảng cáo điều thuốc điện tử được công ty.",
+          "glossary_fixes": 0,
+          "translated": "The electronic drug commercial is a company.",
+          "asr_ms": 9156,
+          "mt_ms": 175,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9156,
+      "mt_ms_total": 175
+    },
+    {
+      "file": "v002.wav",
+      "audio_ms": 3999,
+      "frames": 200,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3999,
+          "text": "vị bác sĩ hiền lành ấy có những lý thuyết trồng cây thật thú vị.",
+          "raw": "vị bác sĩ hiền lành ấy có những lý thuyết trồng cây thật thú vị.",
+          "glossary_fixes": 0,
+          "translated": "The gentle doctor had interesting plant theory.",
+          "asr_ms": 9367,
+          "mt_ms": 117,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9367,
+      "mt_ms_total": 117
+    },
+    {
+      "file": "v003.wav",
+      "audio_ms": 2905,
+      "frames": 146,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2905,
+          "text": "tuy nhiên không ai muốn xuất hiện bên cạnh một người như vậy.",
+          "raw": "tuy nhiên không ai muốn xuất hiện bên cạnh một người như vậy.",
+          "glossary_fixes": 0,
+          "translated": "However, no one would want to appear beside such a person.",
+          "asr_ms": 9292,
+          "mt_ms": 177,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9292,
+      "mt_ms_total": 177
+    },
+    {
+      "file": "v004.wav",
+      "audio_ms": 2936,
+      "frames": 147,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2936,
+          "text": "bảo thẳng thắn quýt nó bắt con gà sống lâu mà thịt.",
+          "raw": "bảo thẳng thắn quýt nó bắt con gà sống lâu mà thịt.",
+          "glossary_fixes": 0,
+          "translated": "He's got a long life for a chicken.",
+          "asr_ms": 9486,
+          "mt_ms": 155,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9486,
+      "mt_ms_total": 155
+    },
+    {
+      "file": "v005.wav",
+      "audio_ms": 3249,
+      "frames": 163,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3249,
+          "text": "cuối cùng chẳng ai chịu nổi cái tên ham vui của tôi.",
+          "raw": "cuối cùng chẳng ai chịu nổi cái tên ham vui của tôi.",
+          "glossary_fixes": 0,
+          "translated": "No one can stand my funny name at last.",
+          "asr_ms": 9458,
+          "mt_ms": 143,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9458,
+      "mt_ms_total": 143
+    },
+    {
+      "file": "v006.wav",
+      "audio_ms": 2874,
+      "frames": 144,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2874,
+          "text": "nhưng nhiều du khách vẫn thấy thất vọng khi lên đến nơi.",
+          "raw": "nhưng nhiều du khách vẫn thấy thất vọng khi lên đến nơi.",
+          "glossary_fixes": 0,
+          "translated": "But many visitors still feel disappointed when they reach their destination.",
+          "asr_ms": 9362,
+          "mt_ms": 167,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9362,
+      "mt_ms_total": 167
+    },
+    {
+      "file": "v007.wav",
+      "audio_ms": 2624,
+      "frames": 132,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2624,
+          "text": "hàng chân mày đen và sắt không lẫn vào đâu được.",
+          "raw": "hàng chân mày đen và sắt không lẫn vào đâu được.",
+          "glossary_fixes": 0,
+          "translated": "Your feet are black and iron is not mixed.",
+          "asr_ms": 9483,
+          "mt_ms": 141,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9483,
+      "mt_ms_total": 141
+    },
+    {
+      "file": "v008.wav",
+      "audio_ms": 3436,
+      "frames": 172,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3116,
+          "text": "muốn công nhận ngay pha bóng ấy thì phải sửa luật.",
+          "raw": "muốn công nhận ngay pha bóng ấy thì phải sửa luật.",
+          "glossary_fixes": 0,
+          "translated": "To admit that the ball is straight, you have to correct the law.",
+          "asr_ms": 9488,
+          "mt_ms": 207,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9488,
+      "mt_ms_total": 207
+    },
+    {
+      "file": "v009.wav",
+      "audio_ms": 3030,
+      "frames": 152,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3030,
+          "text": "được hết khối công việc ấy là một nỗ lực rất lớn.",
+          "raw": "được hết khối công việc ấy là một nỗ lực rất lớn.",
+          "glossary_fixes": 0,
+          "translated": "It was a huge effort to accomplish all that work.",
+          "asr_ms": 9510,
+          "mt_ms": 155,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9510,
+      "mt_ms_total": 155
+    },
+    {
+      "file": "v010.wav",
+      "audio_ms": 2999,
+      "frames": 150,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2999,
+          "text": "trên mặt ai cũng có khăn tay khẩu trang che miệng.",
+          "raw": "trên mặt ai cũng có khăn tay khẩu trang che miệng.",
+          "glossary_fixes": 0,
+          "translated": "On everyone's face there's a hand towel covering their mouth.",
+          "asr_ms": 9513,
+          "mt_ms": 209,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9513,
+      "mt_ms_total": 209
+    },
+    {
+      "file": "v011.wav",
+      "audio_ms": 2780,
+      "frames": 140,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2780,
+          "text": "cả ngày trời không nắng gió lặng nên thưa vắng du khách.",
+          "raw": "cả ngày trời không nắng gió lặng nên thưa vắng du khách.",
+          "glossary_fixes": 0,
+          "translated": "It's been a long day since the sun has quieted, so I'm not here for tourists.",
+          "asr_ms": 9359,
+          "mt_ms": 314,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9359,
+      "mt_ms_total": 314
+    },
+    {
+      "file": "v012.wav",
+      "audio_ms": 3249,
+      "frames": 163,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3169,
+          "text": "không nên chỉ dựa vào bài viết của bạn để thuyết minh thêm.",
+          "raw": "không nên chỉ dựa vào bài viết của bạn để thuyết minh thêm.",
+          "glossary_fixes": 0,
+          "translated": "should not be based solely on your article to further prove.",
+          "asr_ms": 9645,
+          "mt_ms": 181,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9645,
+      "mt_ms_total": 181
+    },
+    {
+      "file": "v013.wav",
+      "audio_ms": 3499,
+      "frames": 175,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3499,
+          "text": "ngồi nghe tiếng biển và thư thả đếm từng giọt đèn rơi.",
+          "raw": "ngồi nghe tiếng biển và thư thả đếm từng giọt đèn rơi.",
+          "glossary_fixes": 0,
+          "translated": "sit and listen to the sea and relax, count each drop of light.",
+          "asr_ms": 9658,
+          "mt_ms": 208,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9658,
+      "mt_ms_total": 208
+    },
+    {
+      "file": "v014.wav",
+      "audio_ms": 3936,
+      "frames": 197,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3876,
+          "text": "người đàn ông trên giường thịnh lịnh rên lên một tiếng rồi mở mắt.",
+          "raw": "người đàn ông trên giường thịnh lịnh rên lên một tiếng rồi mở mắt.",
+          "glossary_fixes": 0,
+          "translated": "The man in bed cried out for an hour and opened his eyes.",
+          "asr_ms": 9733,
+          "mt_ms": 195,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9733,
+      "mt_ms_total": 195
+    },
+    {
+      "file": "v015.wav",
+      "audio_ms": 2936,
+      "frames": 147,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2936,
+          "text": "phóng sự ảnh những màn biểu diễn ngoạn mục trên bầu trời.",
+          "raw": "phóng sự ảnh những màn biểu diễn ngoạn mục trên bầu trời.",
+          "glossary_fixes": 0,
+          "translated": "I'm going to run a picture of spectacular performances in the sky.",
+          "asr_ms": 9647,
+          "mt_ms": 222,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9647,
+      "mt_ms_total": 222
+    },
+    {
+      "file": "v016.wav",
+      "audio_ms": 4530,
+      "frames": 227,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 4350,
+          "text": "lần đầu tiên một nhân viên người việt thách thức việc tác nghiệp của tôi.",
+          "raw": "lần đầu tiên một nhân viên người việt thách thức việc tác nghiệp của tôi.",
+          "glossary_fixes": 0,
+          "translated": "The first time a young man's staff challenged my work.",
+          "asr_ms": 9891,
+          "mt_ms": 184,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9891,
+      "mt_ms_total": 184
+    },
+    {
+      "file": "v017.wav",
+      "audio_ms": 3280,
+      "frames": 165,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3260,
+          "text": "hoa vượng vẫn nở trời trong tiếng ve sào sắc khôn nguôi.",
+          "raw": "hoa vượng vẫn nở trời trong tiếng ve sào sắc khôn nguôi.",
+          "glossary_fixes": 0,
+          "translated": "The trees of the sky still bloom in the sound of the captivating pole.",
+          "asr_ms": 9777,
+          "mt_ms": 248,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9777,
+      "mt_ms_total": 248
+    },
+    {
+      "file": "v018.wav",
+      "audio_ms": 3749,
+      "frames": 188,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3680,
+          "text": "kiểu hài dung tục vẫn cứ lần khân ở một số tụ điểm.",
+          "raw": "kiểu hài dung tục vẫn cứ lần khân ở một số tụ điểm.",
+          "glossary_fixes": 0,
+          "translated": "The old, dirty comedy keeps hanging in some spots.",
+          "asr_ms": 9469,
+          "mt_ms": 155,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9469,
+      "mt_ms_total": 155
+    },
+    {
+      "file": "v019.wav",
+      "audio_ms": 3186,
+      "frames": 160,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3186,
+          "text": "unk kiểu vết thương mà trẻ thường mang theo có thể là gì.",
+          "raw": "unk kiểu vết thương mà trẻ thường mang theo có thể là gì.",
+          "glossary_fixes": 0,
+          "translated": "What kind of injury a child usually carries could be.",
+          "asr_ms": 9630,
+          "mt_ms": 158,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9630,
+      "mt_ms_total": 158
+    },
+    {
+      "file": "v020.wav",
+      "audio_ms": 2905,
+      "frames": 146,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2905,
+          "text": "tất nhiên hóa đơn tiền nước cũng kèm theo luôn khoản tiền.",
+          "raw": "tất nhiên hóa đơn tiền nước cũng kèm theo luôn khoản tiền.",
+          "glossary_fixes": 0,
+          "translated": "Of course the water bill came with the money.",
+          "asr_ms": 9577,
+          "mt_ms": 146,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9577,
+      "mt_ms_total": 146
+    },
+    {
+      "file": "v021.wav",
+      "audio_ms": 3468,
+      "frames": 174,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3468,
+          "text": "xin với mẹ cho đi cai tập trung sau một năm bạn trở về nhà.",
+          "raw": "xin với mẹ cho đi cai tập trung sau một năm bạn trở về nhà.",
+          "glossary_fixes": 0,
+          "translated": "Mom, please send your mom to rehab after one year you're home.",
+          "asr_ms": 9655,
+          "mt_ms": 224,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9655,
+      "mt_ms_total": 224
+    },
+    {
+      "file": "v022.wav",
+      "audio_ms": 2811,
+      "frames": 141,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2811,
+          "text": "tuy nhiên hợp đồng này chỉ có giá trị trong những ngày bình thường.",
+          "raw": "tuy nhiên hợp đồng này chỉ có giá trị trong những ngày bình thường.",
+          "glossary_fixes": 0,
+          "translated": "However, this contract is of no consequence in ordinary days.",
+          "asr_ms": 9845,
+          "mt_ms": 169,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9845,
+      "mt_ms_total": 169
+    },
+    {
+      "file": "v023.wav",
+      "audio_ms": 2468,
+      "frames": 124,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2468,
+          "text": "kiểm tra trung tâm này công an đã bắt giữ tới.",
+          "raw": "kiểm tra trung tâm này công an đã bắt giữ tới.",
+          "glossary_fixes": 0,
+          "translated": "Check this center the police arrested coming.",
+          "asr_ms": 9677,
+          "mt_ms": 119,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9677,
+      "mt_ms_total": 119
+    },
+    {
+      "file": "v024.wav",
+      "audio_ms": 3155,
+      "frames": 158,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3155,
+          "text": "lúc đó chị tưởng làm như vậy cũng là má vui.",
+          "raw": "lúc đó chị tưởng làm như vậy cũng là má vui.",
+          "glossary_fixes": 0,
+          "translated": "I thought it was fun to do that.",
+          "asr_ms": 9434,
+          "mt_ms": 134,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9434,
+      "mt_ms_total": 134
+    },
+    {
+      "file": "v025.wav",
+      "audio_ms": 2343,
+      "frames": 118,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2343,
+          "text": "càng ngày mình càng nghĩ nhiều về công việc giảng dạy.",
+          "raw": "càng ngày mình càng nghĩ nhiều về công việc giảng dạy.",
+          "glossary_fixes": 0,
+          "translated": "I’ve been thinking more and more about teaching.",
+          "asr_ms": 9370,
+          "mt_ms": 157,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9370,
+      "mt_ms_total": 157
+    },
+    {
+      "file": "v026.wav",
+      "audio_ms": 3499,
+      "frames": 175,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3499,
+          "text": "mời tham dự cuộc thi viết ngắn một giờ không điện.",
+          "raw": "mời tham dự cuộc thi viết ngắn một giờ không điện.",
+          "glossary_fixes": 0,
+          "translated": "Please attend the short one hour Powerless contest.",
+          "asr_ms": 9753,
+          "mt_ms": 139,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9753,
+      "mt_ms_total": 139
+    },
+    {
+      "file": "v027.wav",
+      "audio_ms": 3124,
+      "frames": 157,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3124,
+          "text": "anh nhơn bảo tôi về trước còn anh đi theo cô gái.",
+          "raw": "anh nhơn bảo tôi về trước còn anh đi theo cô gái.",
+          "glossary_fixes": 0,
+          "translated": "You told me to go first and you followed the girl.",
+          "asr_ms": 9667,
+          "mt_ms": 168,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9667,
+      "mt_ms_total": 168
+    },
+    {
+      "file": "v028.wav",
+      "audio_ms": 3374,
+      "frames": 169,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2774,
+          "text": "quản lý nhà nước về giao thông vận tải đô thị.",
+          "raw": "quản lý nhà nước về giao thông vận tải đô thị.",
+          "glossary_fixes": 0,
+          "translated": "Government manager for urban transportation.",
+          "asr_ms": 9679,
+          "mt_ms": 90,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9679,
+      "mt_ms_total": 90
+    },
+    {
+      "file": "v029.wav",
+      "audio_ms": 2436,
+      "frames": 122,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2436,
+          "text": "bạn không bao giờ ra ngoài mà không dùng kem lót.",
+          "raw": "bạn không bao giờ ra ngoài mà không dùng kem lót.",
+          "glossary_fixes": 0,
+          "translated": "You never go out without your sundae.",
+          "asr_ms": 9611,
+          "mt_ms": 141,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9611,
+      "mt_ms_total": 141
+    },
+    {
+      "file": "v030.wav",
+      "audio_ms": 2561,
+      "frames": 129,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2521,
+          "text": "vấn đề đặt ra ở đây là làm thế nào để.",
+          "raw": "vấn đề đặt ra ở đây là làm thế nào để.",
+          "glossary_fixes": 0,
+          "translated": "The problem here is how to.",
+          "asr_ms": 9726,
+          "mt_ms": 105,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9726,
+      "mt_ms_total": 105
+    },
+    {
+      "file": "v031.wav",
+      "audio_ms": 2343,
+      "frames": 118,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2343,
+          "text": "chúng bạn đọc có thật nhiều thời gian thư giãn thoải mái.",
+          "raw": "chúng bạn đọc có thật nhiều thời gian thư giãn thoải mái.",
+          "glossary_fixes": 0,
+          "translated": "You know, you read it, you have lots of time to relax.",
+          "asr_ms": 9906,
+          "mt_ms": 200,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9906,
+      "mt_ms_total": 200
+    },
+    {
+      "file": "v032.wav",
+      "audio_ms": 3499,
+      "frames": 175,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3199,
+          "text": "tối qua người ta đến bắt tôi giữa đêm hôm khuya khoắt.",
+          "raw": "tối qua người ta đến bắt tôi giữa đêm hôm khuya khoắt.",
+          "glossary_fixes": 0,
+          "translated": "They came to get me last night at night.",
+          "asr_ms": 9502,
+          "mt_ms": 144,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9502,
+      "mt_ms_total": 144
+    },
+    {
+      "file": "v033.wav",
+      "audio_ms": 2811,
+      "frames": 141,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2811,
+          "text": "ngày nay chúng tôi đã tịch thu được khá nhiều gà chết.",
+          "raw": "ngày nay chúng tôi đã tịch thu được khá nhiều gà chết.",
+          "glossary_fixes": 0,
+          "translated": "We've confiscated a lot of dead chickens today.",
+          "asr_ms": 9846,
+          "mt_ms": 152,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9846,
+      "mt_ms_total": 152
+    },
+    {
+      "file": "v034.wav",
+      "audio_ms": 3624,
+      "frames": 182,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3624,
+          "text": "người ăn xin thưa bà ngày thường thì bà cho gì cũng được.",
+          "raw": "người ăn xin thưa bà ngày thường thì bà cho gì cũng được.",
+          "glossary_fixes": 0,
+          "translated": "You can give me anything, lady.",
+          "asr_ms": 9884,
+          "mt_ms": 118,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9884,
+      "mt_ms_total": 118
+    },
+    {
+      "file": "v035.wav",
+      "audio_ms": 2593,
+      "frames": 130,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2593,
+          "text": "và giáo dục con người trở thành việc luyện trí nhớ.",
+          "raw": "và giáo dục con người trở thành việc luyện trí nhớ.",
+          "glossary_fixes": 0,
+          "translated": "And human education becomes memory training.",
+          "asr_ms": 9802,
+          "mt_ms": 103,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9802,
+      "mt_ms_total": 103
+    },
+    {
+      "file": "v036.wav",
+      "audio_ms": 2749,
+      "frames": 138,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 2749,
+          "text": "tiên là một tấm âm bản sau đó mới đến dương bản.",
+          "raw": "tiên là một tấm âm bản sau đó mới đến dương bản.",
+          "glossary_fixes": 0,
+          "translated": "First is a negative form and then it's positive.",
+          "asr_ms": 9866,
+          "mt_ms": 171,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9866,
+      "mt_ms_total": 171
+    },
+    {
+      "file": "v037.wav",
+      "audio_ms": 3999,
+      "frames": 200,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 3879,
+          "text": "sau đó họ lên la sang chơi rồi đánh cắp đứa bé.",
+          "raw": "sau đó họ lên la sang chơi rồi đánh cắp đứa bé.",
+          "glossary_fixes": 0,
+          "translated": "Then they yell and play and steal the baby.",
+          "asr_ms": 9841,
+          "mt_ms": 143,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 9841,
+      "mt_ms_total": 143
+    },
+    {
+      "file": "v038.wav",
+      "audio_ms": 4436,
+      "frames": 222,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 4436,
+          "text": "vài lần triển lãm tranh tượng không lời như thế hẳn sẽ nhận ra.",
+          "raw": "vài lần triển lãm tranh tượng không lời như thế hẳn sẽ nhận ra.",
+          "glossary_fixes": 0,
+          "translated": "A few of these nonverbal art exhibitions would have noticed.",
+          "asr_ms": 10066,
+          "mt_ms": 190,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 10066,
+      "mt_ms_total": 190
+    },
+    {
+      "file": "v039.wav",
+      "audio_ms": 4093,
+      "frames": 205,
+      "dropped_short": 0,
+      "utterances": [
+        {
+          "audio_ms": 4073,
+          "text": "những sản phẩm giúp nở ngực và tan mở cấp tốc ảnh hưởng đến yến trinh.",
+          "raw": "những sản phẩm giúp nở ngực và tan mở cấp tốc ảnh hưởng đến yến trinh.",
+          "glossary_fixes": 0,
+          "translated": "The products that help to hatch and break quickly affect the banquet.",
+          "asr_ms": 10115,
+          "mt_ms": 184,
+          "mt_available": true
+        }
+      ],
+      "utterance_count": 1,
+      "asr_ms_total": 10115,
+      "mt_ms_total": 184
+    }
+  ]
+}

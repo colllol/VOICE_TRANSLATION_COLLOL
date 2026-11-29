@@ -1,0 +1,13 @@
+# Sinh từ lỗi model trên nửa dev (v000–v019) — không phải tập đang chấm.
+# Mỗi dòng: cụm đúng = cụm sai model đã nghe ra trên nửa dev.
+# Lọc: cụm sai không được là từ thật trong văn bản tham chiếu.
+thình lình = thình lình, thịnh linh
+hài dung = hài dung, hại dùng
+lềnh khênh = lềnh khênh, lệnh khần
+ham = ham, hầm
+sex = sex, sách
+sửa = sửa, sữa
+lạnh = lạnh, lặn
+thả = thả, thái
+phượng = phượng, vượng
+trẻ = trẻ, chẻ
