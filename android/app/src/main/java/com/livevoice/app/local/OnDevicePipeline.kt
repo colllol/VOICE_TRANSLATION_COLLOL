@@ -30,6 +30,13 @@ class OnDevicePipeline(
     private val targetLang: String,
     /** Danh sách từ dán trước để sửa hậu kỳ bản nhận diện. Rỗng thì không làm gì. */
     private val glossary: Glossary = Glossary.EMPTY,
+    /**
+     * Chỉ định đúng một model ASR, bỏ qua quy tắc chọn theo ngôn ngữ. Dùng cho bench A/B.
+     *
+     * File thiếu/sai kích thước thì ASR **không nạp** và report nói rõ — không lùi về model
+     * mặc định, vì lúc đó nhãn "đang đo model X" là sai.
+     */
+    private val asrModelId: String? = null,
 ) : Closeable {
 
     /** Kết quả một câu. `translated == null` nghĩa là MT không chạy được, không phải "rỗng". */
@@ -67,14 +74,29 @@ class OnDevicePipeline(
     fun load(): LoadReport {
         report?.let { return it }
 
-        val resolved = AsrModels.resolve(modelsDir, sourceLang)
+        val resolved = if (asrModelId == null) {
+            AsrModels.resolve(modelsDir, sourceLang)
+        } else {
+            val model = AsrModels.byId(asrModelId)
+            if (model == null) {
+                Log.e(TAG, "model ASR '$asrModelId' không có trong danh mục")
+                null
+            } else {
+                AsrModels.resolveExact(modelsDir, model)?.also {
+                    Log.i(TAG, "dùng đúng model chỉ định: ${it.model.id}")
+                } ?: run {
+                    Log.e(TAG, "thiếu ${model.fileName} (cần ${model.bytes} byte) trong ${modelsDir.absolutePath}")
+                    null
+                }
+            }
+        }
         var asrOk = false
         if (resolved != null) {
             val engine = WhisperAsr(resolved.path)
             asrOk = engine.load()
             if (asrOk) asr = engine else engine.close()
         } else {
-            Log.e(TAG, "không có model ASR cho '$sourceLang' trong ${modelsDir.absolutePath}")
+            Log.e(TAG, "không có model ASR cho '$sourceLang'${asrModelId?.let { " (chỉ định: $it)" } ?: ""} trong ${modelsDir.absolutePath}")
         }
 
         val translator = MtTranslator(mtRoot, sourceLang, targetLang)

@@ -51,6 +51,7 @@ class MicLoopBenchActivity : Activity() {
         val tgt = intent.getStringExtra("tgt") ?: "en"
         val outName = intent.getStringExtra("out") ?: "micloop.json"
         val tailMs = intent.getIntExtra("tail_ms", 1200)
+        val asrModel = intent.getStringExtra("asr_model")
         val modelDir = OnDevicePipeline.asrDir(filesDir)
         val mtRoot = MtTranslator.rootDir(filesDir)
 
@@ -79,9 +80,11 @@ class MicLoopBenchActivity : Activity() {
                 // Nạp glossary giống hệt service: nếu harness không nạp thì số đo được là của
                 // một pipeline khác với pipeline người dùng chạy.
                 val glossary = GlossaryStore.load(filesDir)
-                val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt, glossary)
+                val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt, glossary, asrModel)
                 val report = pipeline.load()
                 root.put("load", JSONObject().put("asr_ok", report.asrOk)
+                    .put("asr_model", report.asrModelId)
+                    .put("asr_fallback", report.asrFallback)
                     .put("asr_model", report.asrModelId).put("mt_ok", report.mtOk))
 
                 val runs = JSONArray()
@@ -106,6 +109,8 @@ class MicLoopBenchActivity : Activity() {
                                 val o = pipeline.process(u) ?: continue
                                 texts.put(JSONObject().put("audio_ms", u.size * 1000L / SAMPLE_RATE)
                                     .put("text", o.sourceText)
+                                    .put("raw", o.rawText)
+                                    .put("glossary_fixes", o.glossaryFixes)
                                     .put("translated", o.translated ?: JSONObject.NULL)
                                     .put("asr_ms", o.asrMs).put("mt_ms", o.mtMs))
                             }

@@ -62,6 +62,23 @@ object AsrModels {
         sha256 = "fb9388ae89e3d2dcc3a15c464f9f4c9304bcfc6fb78d00c97ad4fd0a9f899065",
     )
 
+    /**
+     * PhoWhisper **small** f16 — không phải model mặc định, chỉ dùng khi bench so sánh có
+     * chỉ định rõ. Lý do không đặt làm mặc định: 487 MB (gấp 8 lần bản base q5_1), và chưa có
+     * số đo chất lượng/độ trễ của nó trên máy thật. Đặt làm mặc định khi chưa đo là đánh đổi
+     * bộ nhớ của người dùng lấy một giả thuyết.
+     *
+     * Không lượng hoá: file gốc từ `dongxiat/ggml-PhoWhisper-small` là f16. Lượng hoá q5_1
+     * cần `whisper-quantize` của whisper.cpp, máy này chưa có bản build.
+     */
+    val PHOWHISPER_SMALL_F16 = AsrModel(
+        id = "phowhisper-small-f16",
+        fileName = "ggml-PhoWhisper-small.bin",
+        languages = setOf(LANG_VI),
+        bytes = 487_601_984L,
+        sha256 = "db8de368e822fce5dcdce7c0c4c80c4b554c27655516dea5ec8c093e22f58785",
+    )
+
     /** Model đa ngữ: mặc định cho tiếng Anh, cho tự nhận diện, và là đường lùi của tiếng Việt. */
     val WHISPER_BASE_Q5_1 = AsrModel(
         id = "whisper-base-q5_1",
@@ -71,7 +88,26 @@ object AsrModels {
         sha256 = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
     )
 
-    val all: List<AsrModel> = listOf(PHOWHISPER_BASE_Q5_1, WHISPER_BASE_Q5_1)
+    val all: List<AsrModel> = listOf(PHOWHISPER_BASE_Q5_1, WHISPER_BASE_Q5_1, PHOWHISPER_SMALL_F16)
+
+    /** Tìm theo id. `null` khi id lạ — **không** lặng lẽ lùi về model khác. */
+    fun byId(id: String): AsrModel? = all.firstOrNull { it.id == id }
+
+    /**
+     * Nạp đúng model được chỉ định, bỏ qua quy tắc chọn theo ngôn ngữ.
+     *
+     * Dùng cho bench A/B và cho người dùng chủ động chọn model. Trả `null` khi file thiếu/sai
+     * kích thước — **không** lùi về model mặc định, vì lúc đó con số đo được là của model khác
+     * mà nhãn vẫn ghi model đã chỉ định.
+     */
+    fun resolveExact(dir: File, model: AsrModel): ResolvedAsrModel? {
+        val file = File(dir, model.fileName)
+        return if (file.isFile && file.length() == model.bytes) {
+            ResolvedAsrModel(model, file, fallback = false)
+        } else {
+            null
+        }
+    }
 
     /**
      * Chuẩn hoá mã ngôn ngữ về dạng 2 chữ thường: "vi-VN" -> "vi", "EN_us" -> "en".

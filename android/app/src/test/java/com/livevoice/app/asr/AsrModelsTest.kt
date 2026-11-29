@@ -115,4 +115,35 @@ class AsrModelsTest {
         assertFalse(AsrModels.verifySha256(File(dir, "ggml-la.bin")))
         assertFalse(AsrModels.verifySha256(File(dir, "khong-ton-tai.bin")))
     }
+
+    @Test
+    fun `byId tìm đúng và trả null với id lạ`() {
+        assertEquals(AsrModels.PHOWHISPER_SMALL_F16, AsrModels.byId("phowhisper-small-f16"))
+        assertNull(AsrModels.byId("phowhisper-small-f16 "))
+        assertNull(AsrModels.byId("whisper-large"))
+    }
+
+    @Test
+    fun `resolveExact nạp đúng model chỉ định, không lùi về mặc định`() {
+        val dir = tempDir()
+        // Chỉ có model nhỏ (mặc định cho tiếng Việt), không có bản small được chỉ định.
+        sparseModel(dir, AsrModels.PHOWHISPER_BASE_Q5_1)
+
+        assertNull(
+            "thiếu file thì phải trả null, không được lặng lẽ dùng base",
+            AsrModels.resolveExact(dir, AsrModels.PHOWHISPER_SMALL_F16),
+        )
+
+        sparseModel(dir, AsrModels.PHOWHISPER_SMALL_F16)
+        val got = AsrModels.resolveExact(dir, AsrModels.PHOWHISPER_SMALL_F16)
+        assertEquals(AsrModels.PHOWHISPER_SMALL_F16, got?.model)
+        assertFalse(got!!.fallback)
+    }
+
+    @Test
+    fun `resolveExact từ chối file sai kích thước`() {
+        val dir = tempDir()
+        sparseModel(dir, AsrModels.PHOWHISPER_SMALL_F16, size = 1000L)
+        assertNull(AsrModels.resolveExact(dir, AsrModels.PHOWHISPER_SMALL_F16))
+    }
 }

@@ -45,6 +45,8 @@ class LocalBenchActivity : Activity() {
             ?: OnDevicePipeline.asrDir(filesDir)
         val mtRoot = intent.getStringExtra("mtroot")?.let(::File)
             ?: MtTranslator.rootDir(filesDir)
+        // Bench A/B cần chỉ định đúng model; không chỉ định thì dùng quy tắc chọn theo ngôn ngữ.
+        val asrModel = intent.getStringExtra("asr_model")
 
         if (wavDir == null || outPath == null) {
             Log.e(TAG, "thiếu tham số: wavdir/out là bắt buộc")
@@ -55,7 +57,7 @@ class LocalBenchActivity : Activity() {
         val executor = Executors.newSingleThreadExecutor()
         executor.execute {
             try {
-                val result = run(File(wavDir), src, tgt, modelDir, mtRoot)
+                val result = run(File(wavDir), src, tgt, modelDir, mtRoot, asrModel)
                 // Ghi .part rồi rename — cùng lý do như AsrBenchActivity: tránh pull về file dở.
                 val requested = File(outPath)
                 // Thư mục ngoài do `adb shell` tạo thuộc UID shell ⇒ app không ghi được
@@ -84,6 +86,7 @@ class LocalBenchActivity : Activity() {
         tgt: String,
         modelDir: File,
         mtRoot: File,
+        asrModel: String?,
     ): JSONObject {
         val wavs = wavDir.listFiles { f -> f.isFile && f.name.endsWith(".wav", ignoreCase = true) }
             ?.sortedBy { it.name }
@@ -96,10 +99,11 @@ class LocalBenchActivity : Activity() {
             .put("mt_root", mtRoot.absolutePath)
             .put("wav_count", wavs.size)
             .put("frame_bytes", FRAME_BYTES)
+            .put("asr_model_requested", asrModel ?: "auto")
 
         // Đọc file thì glossary gần như không dùng (bản đọc file vốn sạch), nhưng vẫn nạp để
         // hai harness đi cùng một đường code.
-        val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt, GlossaryStore.load(filesDir))
+        val pipeline = OnDevicePipeline(modelDir, mtRoot, src, tgt, GlossaryStore.load(filesDir), asrModel)
         val report = pipeline.load()
         root.put(
             "load",
@@ -134,6 +138,10 @@ class LocalBenchActivity : Activity() {
                         JSONObject()
                             .put("audio_ms", u.size * 1000L / SAMPLE_RATE)
                             .put("text", outcome.sourceText)
+                            // Bản thô + số chỗ đã sửa: không có hai khoá này thì không đo được
+                            // glossary có tác dụng hay chỉ phá câu vốn đúng.
+                            .put("raw", outcome.rawText)
+                            .put("glossary_fixes", outcome.glossaryFixes)
                             .put("translated", outcome.translated ?: JSONObject.NULL)
                             .put("asr_ms", outcome.asrMs)
                             .put("mt_ms", outcome.mtMs)
