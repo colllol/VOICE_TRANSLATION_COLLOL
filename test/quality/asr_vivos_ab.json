@@ -1,0 +1,512 @@
+{
+  "dir": "D:\\Android\\models\\vi-real\\vivosb",
+  "utterances": 40,
+  "models": {
+    "whisper-base-q5_1": {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "wer_corpus": 0.3028,
+      "errors": 149,
+      "ref_words": 492
+    },
+    "phowhisper-base-q5_1": {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "wer_corpus": 0.0996,
+      "errors": 49,
+      "ref_words": 492
+    }
+  },
+  "per_file": [
+    {
+      "model": "whisper-base-q5_1",
+      "files": [
+        {
+          "file": "v000.wav",
+          "ref": "Trước hết, bạn cần tìm hiểu thông tin quy hoạch khu đất.",
+          "hyp": "Chước hết bạn cần tìm hiểu thông tin cuy hạt khu đất.",
+          "wer": 0.25
+        },
+        {
+          "file": "v001.wav",
+          "ref": "Hình ảnh quảng cáo điếu thuốc điện tử được công ty t.",
+          "hyp": "Hình án còn cao đứa thuốc, định tử đưa công ty.",
+          "wer": 0.5833
+        },
+        {
+          "file": "v002.wav",
+          "ref": "Vị bác sĩ hiền lành ấy có những lý thuyết trồng cây thật thú vị.",
+          "hyp": "vị bác sĩ hình làn ấy có những lý thiết trong cây thật thú vị.",
+          "wer": 0.2667
+        },
+        {
+          "file": "v003.wav",
+          "ref": "Hiển nhiên không ai muốn xuất hiện bên cạnh một người như vậy.",
+          "hyp": "nhưng không ai muốn xuất hiện bên cạnh một người như vậy.",
+          "wer": 0.1538
+        },
+        {
+          "file": "v004.wav",
+          "ref": "Bảo thằng quyết nó bắt con gà sống nâu mà thịt",
+          "hyp": "Bảo thân thắng quyết nợ bắt con gà sống nâu mà thịp.",
+          "wer": 0.3636
+        },
+        {
+          "file": "v005.wav",
+          "ref": "Nhưng cuối cùng chẳng ai chịu nổi cái tính ham vui của tôi.",
+          "hyp": "Cũng chẳng ai chịu nội cải tín hăm vui của tôi.",
+          "wer": 0.5385
+        },
+        {
+          "file": "v006.wav",
+          "ref": "Nhưng nhiều du khách thấy thất vọng khi lên đến nơi.",
+          "hyp": "nhưng nhiều dù khác vẫn thấy tất phòng khi lên đến nơi.",
+          "wer": 0.4545
+        },
+        {
+          "file": "v007.wav",
+          "ref": "Hàng chân mày đen và sex không lẫn vào đâu được.",
+          "hyp": "Hẳn chân máy đen và sách không lẫn vào đau được.",
+          "wer": 0.3636
+        },
+        {
+          "file": "v008.wav",
+          "ref": "Muốn công nhận ngay pha bóng ấy thì phải sửa luật.",
+          "hyp": "muốn công nhận ngay pháp bòng ấy thì phải sửa luật.",
+          "wer": 0.1818
+        },
+        {
+          "file": "v009.wav",
+          "ref": "Làm được hết khối công việc ấy là một nỗ lực rất lớn.",
+          "hyp": "Được hết khối công việc ấy làm một nổi lực vất lớn.",
+          "wer": 0.3077
+        },
+        {
+          "file": "v010.wav",
+          "ref": "Trên mặt ai cũng có khăn tay, khẩu trang che miệng.",
+          "hyp": "trên mặt ai cũng có khăn tay khẩu trang trên miệng.",
+          "wer": 0.0909
+        },
+        {
+          "file": "v011.wav",
+          "ref": "Cả ngày trời không nắng, gió lạnh nên thưa vắng du khách.",
+          "hyp": "và ngày trời không nắng gió lạnh nên tưa vắng du khách.",
+          "wer": 0.1667
+        },
+        {
+          "file": "v012.wav",
+          "ref": "Không nên chỉ dựa vào bài viết của bạn để thuyết minh thêm.",
+          "hyp": "Không nên chỉ dựa vào bài viết của bạn để thích minh thêm.",
+          "wer": 0.0769
+        },
+        {
+          "file": "v013.wav",
+          "ref": "Ngồi nghe tiếng biển và thư thả đếm từng giọt đen rơi.",
+          "hyp": "Người ngay tiếng biển và thư thả đến từ dọt đen rơi.",
+          "wer": 0.4167
+        },
+        {
+          "file": "v014.wav",
+          "ref": "Người đàn ông trên giường thình lình rên lên một tiếng rồi mở mắt.",
+          "hyp": "Người đàn ông trên dường Thinh Linh rellen một tiếng rồi mỡ mắt.",
+          "wer": 0.4286
+        },
+        {
+          "file": "v015.wav",
+          "ref": "Phóng sự ảnh Những màn biểu diễn ngoạn mục trên bầu trời",
+          "hyp": "Phóng sự anh những man biểu diễn ngoạn bụt trên bầu trời.",
+          "wer": 0.25
+        },
+        {
+          "file": "v016.wav",
+          "ref": "Lần đầu tiên một nhân viên người Việt thách thức việc tác nghiệp của tôi",
+          "hyp": "Lần đầu tiên một nên vên người Việt thất thức, việc tác nghiệp của tôi.",
+          "wer": 0.2
+        },
+        {
+          "file": "v017.wav",
+          "ref": "Hoa phượng vẫn nở đỏ trời trong tiếng ve xao xác khôn nguôi.",
+          "hyp": "Họ vụng vẫn nở trời trong tiếng phê xảo xác khô nguồn.",
+          "wer": 0.5385
+        },
+        {
+          "file": "v018.wav",
+          "ref": "Kiểu hài dung tục vẫn cứ lềnh khênh ở một số tụ điểm.",
+          "hyp": "Kéo 2 dung tục vận cứu lên khăn ở một số tụi điểm.",
+          "wer": 0.5385
+        },
+        {
+          "file": "v019.wav",
+          "ref": "Những kiểu vết thương mà trẻ thường mang theo có thể là gì?",
+          "hyp": "Từ kiểu biết thương mà trẻ thương mang theo có thể là gì.",
+          "wer": 0.2308
+        },
+        {
+          "file": "v020.wav",
+          "ref": "Tất nhiên hóa đơn tiền nước cũng kèm luôn khoản tiền",
+          "hyp": "tất nhiên hã đơn tiền nước cũng kèm theo luôn khoản tiền.",
+          "wer": 0.1818
+        },
+        {
+          "file": "v021.wav",
+          "ref": "Xin với mẹ cho đi cai tập trung. Sau một năm bạn trở về nhà.",
+          "hyp": "Xin với mẹ cho đi cây tập trung sau một năm bản trở về nhà.",
+          "wer": 0.1333
+        },
+        {
+          "file": "v022.wav",
+          "ref": "Tuy nhiên, hợp đồng này chỉ có giá trị trong những ngày bình thường.",
+          "hyp": "nhưng hợp đồng này chỉ có da trị trong những ngày bình thường.",
+          "wer": 0.2143
+        },
+        {
+          "file": "v023.wav",
+          "ref": "Kiểm tra trung tâm này, công an đã bắt giữ tới.",
+          "hyp": "để cho chung tâm này công an đã bắt dữ tới.",
+          "wer": 0.3636
+        },
+        {
+          "file": "v024.wav",
+          "ref": "Lúc đó chị tưởng làm như vậy cũng làm má vui.",
+          "hyp": "Đúc đó chỉ tưởng làm như vậy cũng làm má vui.",
+          "wer": 0.1818
+        },
+        {
+          "file": "v025.wav",
+          "ref": "Càng ngày mình càng nghĩ nhiều về công việc giảng dạy.",
+          "hyp": "Cá ngay mình càng nghĩ nhiều về công việc giảm giại.",
+          "wer": 0.3636
+        },
+        {
+          "file": "v026.wav",
+          "ref": "Mời tham dự cuộc thi viết ngắn 1h không điện",
+          "hyp": "18 dự cuộc thi biết ngắn một giờ không điện.",
+          "wer": 0.5
+        },
+        {
+          "file": "v027.wav",
+          "ref": "Anh Nhơn bảo tôi về trước, còn anh đi theo cô gái.",
+          "hyp": "Anh nhớ bảo tôi về trước còn anh đi theo cô gái.",
+          "wer": 0.0833
+        },
+        {
+          "file": "v028.wav",
+          "ref": "Quản lý nhà nước về giao thông vận tải đô thị",
+          "hyp": "Còn lấy nhận nước về do thông bận tại đô thị.",
+          "wer": 0.5455
+        },
+        {
+          "file": "v029.wav",
+          "ref": "Bạn không bao giờ ra ngoài mà không dùng kem lót.",
+          "hyp": "Bạn không bao giờ ra ngoài mà không dùng kim lót?",
+          "wer": 0.0909
+        },
+        {
+          "file": "v030.wav",
+          "ref": "Vấn đề đặt ra ở đây là làm thế nào để.",
+          "hyp": "Bấn đề được ra ở đây là làm thế nào đấy?",
+          "wer": 0.2727
+        },
+        {
+          "file": "v031.wav",
+          "ref": "Chúc bạn đọc có thật nhiều thời gian thư giãn thoải mái.",
+          "hyp": "Đúng bạn đọc có thật nhiều thời gian thứ gián thoải mái.",
+          "wer": 0.25
+        },
+        {
+          "file": "v032.wav",
+          "ref": "Tối qua người ta đến bắt tôi giữa đêm hôm khuya khoắt.",
+          "hyp": "Tối quan người ta đến bắp tối giữa đêm hôm thưa khách.",
+          "wer": 0.4167
+        },
+        {
+          "file": "v033.wav",
+          "ref": "Mấy ngày nay chúng tôi đã tịch thu được khá nhiều gà chết.",
+          "hyp": "Này nay chúng tôi đã tịch thu được khán nhiều gà chết.",
+          "wer": 0.2308
+        },
+        {
+          "file": "v034.wav",
+          "ref": "Người ăn xin: Thưa bà, ngày thường thì bà cho gì cũng được.",
+          "hyp": "người ăn sinh thưa bà ngày thường thì bà cho gì cũng được.",
+          "wer": 0.0769
+        },
+        {
+          "file": "v035.wav",
+          "ref": "Và giáo dục con người trở thành việc luyện trí nhớ.",
+          "hyp": "và giá dục con người trở thành việc luận chi nhớ.",
+          "wer": 0.2727
+        },
+        {
+          "file": "v036.wav",
+          "ref": "Đầu tiên là một tấm âm bản, sau đó mới đến dương bản.",
+          "hyp": "Tên là 1 tầm ấm bản sau đó mới đến dương bán.",
+          "wer": 0.4615
+        },
+        {
+          "file": "v037.wav",
+          "ref": "Sau đó, họ lân la sang chơi rồi đánh cắp đứa bé.",
+          "hyp": "Sau đó họ lên là sang chơi rồi đánh cấp đứa bé.",
+          "wer": 0.25
+        },
+        {
+          "file": "v038.wav",
+          "ref": "Vài lần triển lãm tranh tượng không lời như thế, hắn sẽ nhận ra.",
+          "hyp": "vài lần chuyển làm chân tượng không lời như thế, hẳn sẽ nhận ra.",
+          "wer": 0.2857
+        },
+        {
+          "file": "v039.wav",
+          "ref": "Những sản phẩm giúp nở ngực và tan mỡ cấp tốc. Ảnh Yến Trinh",
+          "hyp": "những sản phẩm giúp nở ngược và tan mở cấp tâm anh hền đến iến trên.",
+          "wer": 0.5714
+        }
+      ]
+    },
+    {
+      "model": "phowhisper-base-q5_1",
+      "files": [
+        {
+          "file": "v000.wav",
+          "ref": "Trước hết, bạn cần tìm hiểu thông tin quy hoạch khu đất.",
+          "hyp": "trước hết bạn cần tìm hiểu thông tin quy hoạch khu đất.",
+          "wer": 0.0
+        },
+        {
+          "file": "v001.wav",
+          "ref": "Hình ảnh quảng cáo điếu thuốc điện tử được công ty t.",
+          "hyp": "hình ảnh quảng cáo điếu thuốc điện tử được công ty.",
+          "wer": 0.0833
+        },
+        {
+          "file": "v002.wav",
+          "ref": "Vị bác sĩ hiền lành ấy có những lý thuyết trồng cây thật thú vị.",
+          "hyp": "vị bác sĩ hiền lành ấy có những lý thuyết trồng cây thật thú vị.",
+          "wer": 0.0
+        },
+        {
+          "file": "v003.wav",
+          "ref": "Hiển nhiên không ai muốn xuất hiện bên cạnh một người như vậy.",
+          "hyp": "tuy nhiên không ai muốn xuất hiện bên cạnh một người như vậy.",
+          "wer": 0.0769
+        },
+        {
+          "file": "v004.wav",
+          "ref": "Bảo thằng quyết nó bắt con gà sống nâu mà thịt",
+          "hyp": "bỏ thẳng thắn quyết nó bắt con gà sống nâu mà thịt.",
+          "wer": 0.2727
+        },
+        {
+          "file": "v005.wav",
+          "ref": "Nhưng cuối cùng chẳng ai chịu nổi cái tính ham vui của tôi.",
+          "hyp": "cuối cùng chẳng ai chịu nổi cái tính hầm vui của tôi.",
+          "wer": 0.1538
+        },
+        {
+          "file": "v006.wav",
+          "ref": "Nhưng nhiều du khách thấy thất vọng khi lên đến nơi.",
+          "hyp": "nhưng nhiều du khách vẫn thấy thất vọng khi lên đến nơi.",
+          "wer": 0.0909
+        },
+        {
+          "file": "v007.wav",
+          "ref": "Hàng chân mày đen và sex không lẫn vào đâu được.",
+          "hyp": "hàng trên mày đen và sách không lẫn vào đâu được.",
+          "wer": 0.1818
+        },
+        {
+          "file": "v008.wav",
+          "ref": "Muốn công nhận ngay pha bóng ấy thì phải sửa luật.",
+          "hyp": "muốn công nhận ngay pha bóng ấy thì phải sữa luật.",
+          "wer": 0.0909
+        },
+        {
+          "file": "v009.wav",
+          "ref": "Làm được hết khối công việc ấy là một nỗ lực rất lớn.",
+          "hyp": "được hết khối công việc ấy là một nỗ lực rất lớn.",
+          "wer": 0.0769
+        },
+        {
+          "file": "v010.wav",
+          "ref": "Trên mặt ai cũng có khăn tay, khẩu trang che miệng.",
+          "hyp": "trên mặt ai cũng có khăn tay khẩu trang che miệng.",
+          "wer": 0.0
+        },
+        {
+          "file": "v011.wav",
+          "ref": "Cả ngày trời không nắng, gió lạnh nên thưa vắng du khách.",
+          "hyp": "cả ngày trời không nắng gió lặn nên thưa vắng du khách.",
+          "wer": 0.0833
+        },
+        {
+          "file": "v012.wav",
+          "ref": "Không nên chỉ dựa vào bài viết của bạn để thuyết minh thêm.",
+          "hyp": "không nên chỉ dựa vào bài viết của bạn để thuyết minh thêm.",
+          "wer": 0.0
+        },
+        {
+          "file": "v013.wav",
+          "ref": "Ngồi nghe tiếng biển và thư thả đếm từng giọt đen rơi.",
+          "hyp": "ngồi nghe tiếng biển và thư thái đếm từng giọt đen rơi.",
+          "wer": 0.0833
+        },
+        {
+          "file": "v014.wav",
+          "ref": "Người đàn ông trên giường thình lình rên lên một tiếng rồi mở mắt.",
+          "hyp": "người đàn ông trên giường thịnh linh rên lên một tiếng rồi mở mắt.",
+          "wer": 0.1429
+        },
+        {
+          "file": "v015.wav",
+          "ref": "Phóng sự ảnh Những màn biểu diễn ngoạn mục trên bầu trời",
+          "hyp": "phóng sự ảnh những màn biểu diễn ngoạn mục trên bầu trời.",
+          "wer": 0.0
+        },
+        {
+          "file": "v016.wav",
+          "ref": "Lần đầu tiên một nhân viên người Việt thách thức việc tác nghiệp của tôi",
+          "hyp": "lần đầu tiên một nhân viên người việt thách thức việc tác nghiệp của tôi.",
+          "wer": 0.0
+        },
+        {
+          "file": "v017.wav",
+          "ref": "Hoa phượng vẫn nở đỏ trời trong tiếng ve xao xác khôn nguôi.",
+          "hyp": "hoa vượng vẫn nở trời trong tiếng ve sào sát khôn nguôi.",
+          "wer": 0.3077
+        },
+        {
+          "file": "v018.wav",
+          "ref": "Kiểu hài dung tục vẫn cứ lềnh khênh ở một số tụ điểm.",
+          "hyp": "kiểu hại dùng tục vẫn cứ lệnh khần ở một số tủ điểm.",
+          "wer": 0.3846
+        },
+        {
+          "file": "v019.wav",
+          "ref": "Những kiểu vết thương mà trẻ thường mang theo có thể là gì?",
+          "hyp": "kiểu vết thương mà chẻ thường mang theo có thể là gì.",
+          "wer": 0.1538
+        },
+        {
+          "file": "v020.wav",
+          "ref": "Tất nhiên hóa đơn tiền nước cũng kèm luôn khoản tiền",
+          "hyp": "tất nhiên hoa đơn tiền nước cũng kèm theo luôn khoản tiền.",
+          "wer": 0.1818
+        },
+        {
+          "file": "v021.wav",
+          "ref": "Xin với mẹ cho đi cai tập trung. Sau một năm bạn trở về nhà.",
+          "hyp": "xin với mẹ cho đi cai tập trung sau một năm bạn trở về nhà.",
+          "wer": 0.0
+        },
+        {
+          "file": "v022.wav",
+          "ref": "Tuy nhiên, hợp đồng này chỉ có giá trị trong những ngày bình thường.",
+          "hyp": "tuy nhiên hợp đồng này chỉ có giá trị trong những ngày bình thường.",
+          "wer": 0.0
+        },
+        {
+          "file": "v023.wav",
+          "ref": "Kiểm tra trung tâm này, công an đã bắt giữ tới.",
+          "hyp": "những cha trung tâm này công an đã bắt giữ tới.",
+          "wer": 0.1818
+        },
+        {
+          "file": "v024.wav",
+          "ref": "Lúc đó chị tưởng làm như vậy cũng làm má vui.",
+          "hyp": "lúc đó chị tưởng làm như vậy cũng làm mã vui.",
+          "wer": 0.0909
+        },
+        {
+          "file": "v025.wav",
+          "ref": "Càng ngày mình càng nghĩ nhiều về công việc giảng dạy.",
+          "hyp": "càng ngày mình càng nghĩ nhiều về công việc giảng dạy.",
+          "wer": 0.0
+        },
+        {
+          "file": "v026.wav",
+          "ref": "Mời tham dự cuộc thi viết ngắn 1h không điện",
+          "hyp": "mời tham dự cuộc thi viết ngắn một giờ không điện.",
+          "wer": 0.2
+        },
+        {
+          "file": "v027.wav",
+          "ref": "Anh Nhơn bảo tôi về trước, còn anh đi theo cô gái.",
+          "hyp": "anh nhớ bảo tôi về trước còn anh đi theo cô gái.",
+          "wer": 0.0833
+        },
+        {
+          "file": "v028.wav",
+          "ref": "Quản lý nhà nước về giao thông vận tải đô thị",
+          "hyp": "quản lý nhà nước về giao thông vận tải đô thị.",
+          "wer": 0.0
+        },
+        {
+          "file": "v029.wav",
+          "ref": "Bạn không bao giờ ra ngoài mà không dùng kem lót.",
+          "hyp": "bạn không bao giờ ra ngoài mà không dùng kem lót.",
+          "wer": 0.0
+        },
+        {
+          "file": "v030.wav",
+          "ref": "Vấn đề đặt ra ở đây là làm thế nào để.",
+          "hyp": "vấn đề đặt ra ở đây là làm thế nào để.",
+          "wer": 0.0
+        },
+        {
+          "file": "v031.wav",
+          "ref": "Chúc bạn đọc có thật nhiều thời gian thư giãn thoải mái.",
+          "hyp": "các bạn đọc có thật nhiều thời gian thư giãn thoải mái.",
+          "wer": 0.0833
+        },
+        {
+          "file": "v032.wav",
+          "ref": "Tối qua người ta đến bắt tôi giữa đêm hôm khuya khoắt.",
+          "hyp": "tối qua người ta đến bắt tôi rửa đêm hôm khuya khắt.",
+          "wer": 0.1667
+        },
+        {
+          "file": "v033.wav",
+          "ref": "Mấy ngày nay chúng tôi đã tịch thu được khá nhiều gà chết.",
+          "hyp": "ngày nay chúng tôi đã tịch thu được khá nhiều gà chết.",
+          "wer": 0.0769
+        },
+        {
+          "file": "v034.wav",
+          "ref": "Người ăn xin: Thưa bà, ngày thường thì bà cho gì cũng được.",
+          "hyp": "người ăn xin thưa bà ngày thường thì bà cho gì cũng được.",
+          "wer": 0.0
+        },
+        {
+          "file": "v035.wav",
+          "ref": "Và giáo dục con người trở thành việc luyện trí nhớ.",
+          "hyp": "và giáo dục con người trở thành việc luyện trí nhớ.",
+          "wer": 0.0
+        },
+        {
+          "file": "v036.wav",
+          "ref": "Đầu tiên là một tấm âm bản, sau đó mới đến dương bản.",
+          "hyp": "đây là một tấm âm bản sau đó mới đến giương bản.",
+          "wer": 0.2308
+        },
+        {
+          "file": "v037.wav",
+          "ref": "Sau đó, họ lân la sang chơi rồi đánh cắp đứa bé.",
+          "hyp": "sau đó họ lên la sàn chơi rồi đánh cắp đứa bé.",
+          "wer": 0.1667
+        },
+        {
+          "file": "v038.wav",
+          "ref": "Vài lần triển lãm tranh tượng không lời như thế, hắn sẽ nhận ra.",
+          "hyp": "vài lần triển lãm trăn tượng không lời như thế hắn sẽ nhận ra.",
+          "wer": 0.0714
+        },
+        {
+          "file": "v039.wav",
+          "ref": "Những sản phẩm giúp nở ngực và tan mỡ cấp tốc. Ảnh Yến Trinh",
+          "hyp": "những sản phẩm giúp nở ngực và tan mở cấp tấp ảnh hưởng đến yến trinh.",
+          "wer": 0.2857
+        }
+      ]
+    }
+  ]
+}

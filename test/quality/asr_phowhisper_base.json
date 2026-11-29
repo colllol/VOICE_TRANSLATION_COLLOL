@@ -1,0 +1,86 @@
+{
+  "whisper_version": "1.9.6",
+  "language": "vi",
+  "threads": 4,
+  "cpu_count": 8,
+  "wav_count": 7,
+  "runs": [
+    {
+      "model": "ggml-PhoWhisper-base.bin",
+      "model_bytes": 147951482,
+      "load_ms": 143,
+      "file": "en_01.wav",
+      "language": "vi",
+      "audio_ms": 2904,
+      "asr_ms": 2182,
+      "rtf": 0.7513774104683195,
+      "text": "ứ hello can i hee mịch lia ly não."
+    },
+    {
+      "model": "ggml-PhoWhisper-base.bin",
+      "model_bytes": 147951482,
+      "load_ms": 143,
+      "file": "en_02.wav",
+      "language": "vi",
+      "audio_ms": 4152,
+      "asr_ms": 2320,
+      "rtf": 0.558766859344894,
+      "text": "blue moon tung tăng trưởng thành khá lớn trước khi tới mỹ đình hát việt nam."
+    },
+    {
+      "model": "ggml-PhoWhisper-base.bin",
+      "model_bytes": 147951482,
+      "load_ms": 143,
+      "file": "en_03.wav",
+      "language": "vi",
+      "audio_ms": 3720,
+      "asr_ms": 2252,
+      "rtf": 0.6053763440860215,
+      "text": "blueleague xen mi đi en vội spurs phối đi en tấm thực tượng."
+    },
+    {
+      "model": "ggml-PhoWhisper-base.bin",
+      "model_bytes": 147951482,
+      "load_ms": 143,
+      "file": "vi_01.wav",
+      "language": "vi",
+      "audio_ms": 3432,
+      "asr_ms": 6008,
+      "rtf": 1.7505827505827505,
+      "text": "ón thân chào bạn có nghe rõ tôi nói không."
+    },
+    {
+      "model": "ggml-PhoWhisper-base.bin",
+      "model_bytes": 147951482,
+      "load_ms": 143,
+      "file": "vi_02.wav",
+      "language": "vi",
+      "audio_ms": 3288,
+      "asr_ms": 2496,
+      "rtf": 0.7591240875912408,
+      "text": "blue moon ngồi thôi."
+    },
+    {
+      "model": "ggml-PhoWhisper-base.bin",
+      "model_bytes": 147951482,
+      "load_ms": 143,
+      "file": "vi_03.wav",
+      "language": "vi",
+      "audio_ms": 3480,
+      "asr_ms": 2971,
+      "rtf": 0.853735632183908,
+      "text": "blue thảm tải từ trên sân khấu trước khi tới trận đấu."
+    },
+    {
+      "model": "ggml-PhoWhisper-base.bin",
+      "model_bytes": 147951482,
+      "load_ms": 143,
+      "file": "vi_09_long.wav",
+      "language": "vi",
+      "audio_ms": 27840,
+      "asr_ms": 7166,
+      "rtf": 0.2573994252873563,
+      "text": "forbes lúc đầu tiên lúc đầu tiên lúc đầu tiên lúc đầu tiên lúc đầu tiên lúc đầu tiên lúc đầu tiên lúc đầu tư lý thuyết lý tưởng."
+    }
+  ]
+}

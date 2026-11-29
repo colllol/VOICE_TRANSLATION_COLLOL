@@ -229,3 +229,30 @@ hoá NFC + lowercase + bỏ dấu câu, Levenshtein ở mức từ:
 
 Kết quả thô: `test/quality/asr_ondevice_auto.json` (nguồn **device**).
 
+
+---
+
+## 8. PhoWhisper-base q5_1 trên máy — nguồn **device** `[LV-Q1]`
+
+Mục đích: kiểm tra bản fine-tune tiếng Việt (đã nén q5_1, cùng cỡ `base`) có giữ được
+tốc độ trên thiết bị hay không. Chất lượng thì chấm trên desktop bằng giọng người thật
+(xem `docs/QUALITY-UPGRADE-PLAN.md` §1: WER **9,96 %** so với **30,28 %** của `base`).
+
+Thiết bị `23113RKC6C` (8 luồng, `threads=4`), `language=vi`, whisper.cpp 1.9.6, 7 wav của harness:
+
+| Model | Load | RTF ngắn TB | RTF `vi_09_long` (27,8 s) |
+|---|---|---|---|
+| `ggml-base-q5_1.bin` (59 707 625 B) | 145 ms | 0,697 | **0,072** |
+| `ggml-PhoWhisper-base-q5_1.bin` (59 707 642 B) | 147 ms | **0,614** | 0,224 |
+
+Nhận xét:
+
+1. Cùng dung lượng, cùng thời gian load. Câu ngắn PhoWhisper **không chậm hơn**.
+2. `vi_09_long` chậm gấp 3 là do file này là **một câu TTS lặp 8 lần**; PhoWhisper rơi vào vòng
+   lặp giải mã nên sinh nhiều token. Đây là hành vi giải mã trên audio dị dạng, chưa phải
+   chi phí kiến trúc — cần đo lại trên audio nói liên tục thật trước khi kết luận.
+3. Lưu ý số cũ ở §7: `base` "WER corpus 0,169 (10/59)" là gộp cả câu tiếng Anh. Tách riêng
+   tiếng Việt trên cùng fixture, `base` là **33,33 %** và `small` là **13,33 %**.
+
+Kết quả thô: `test/quality/asr_phowhisper_vs_base_vi.json` (nguồn **device**),
+`test/quality/asr_vivos_ab.json` (nguồn **desktop**, giọng người thật).

@@ -1,0 +1,163 @@
+{
+  "whisper_version": "1.9.6",
+  "language": "vi",
+  "threads": 4,
+  "cpu_count": 8,
+  "wav_count": 7,
+  "runs": [
+    {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "load_ms": 147,
+      "file": "en_01.wav",
+      "language": "vi",
+      "audio_ms": 2904,
+      "asr_ms": 2045,
+      "rtf": 0.7042011019283747,
+      "text": "ứ hello."
+    },
+    {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "load_ms": 147,
+      "file": "en_02.wav",
+      "language": "vi",
+      "audio_ms": 4152,
+      "asr_ms": 2012,
+      "rtf": 0.48458574181117536,
+      "text": "blue moon touch the mỹ đình hát ven mữ từ thri klopp tới morocco."
+    },
+    {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "load_ms": 147,
+      "file": "en_03.wav",
+      "language": "vi",
+      "audio_ms": 3720,
+      "asr_ms": 2035,
+      "rtf": 0.5470430107526881,
+      "text": "blue clasand me đi en vội bà phôi đi en đờn tơ súi cây."
+    },
+    {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "load_ms": 147,
+      "file": "vi_01.wav",
+      "language": "vi",
+      "audio_ms": 3432,
+      "asr_ms": 2115,
+      "rtf": 0.6162587412587412,
+      "text": "blue thư trào bạn có nghe rõ tôi nói không."
+    },
+    {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "load_ms": 147,
+      "file": "vi_02.wav",
+      "language": "vi",
+      "audio_ms": 3288,
+      "asr_ms": 2019,
+      "rtf": 0.6140510948905109,
+      "text": "blue moon hỏi cuộc họp đã được giờ sang ba giờ chiều mai."
+    },
+    {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "load_ms": 147,
+      "file": "vi_03.wav",
+      "language": "vi",
+      "audio_ms": 3480,
+      "asr_ms": 2505,
+      "rtf": 0.7198275862068966,
+      "text": "blue thảy trên tuyến đường thị trấn thành khá lớn."
+    },
+    {
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_bytes": 59707642,
+      "load_ms": 147,
+      "file": "vi_09_long.wav",
+      "language": "vi",
+      "audio_ms": 27840,
+      "asr_ms": 6232,
+      "rtf": 0.2238505747126437,
+      "text": "blue lòng gửi cho tôi hóa đơn trước cuối tuần này."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 145,
+      "file": "en_01.wav",
+      "language": "vi",
+      "audio_ms": 2904,
+      "asr_ms": 1958,
+      "rtf": 0.6742424242424242,
+      "text": "Hello, can you hear me clearly now?"
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 145,
+      "file": "en_02.wav",
+      "language": "vi",
+      "audio_ms": 4152,
+      "asr_ms": 2061,
+      "rtf": 0.4963872832369942,
+      "text": "The meeting has been moved to 3 o'clock tomorrow afternoon."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 145,
+      "file": "en_03.wav",
+      "language": "vi",
+      "audio_ms": 3720,
+      "asr_ms": 4292,
+      "rtf": 1.153763440860215,
+      "text": "Để không nhé, chào mọi người trước khi đến từ sau."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 145,
+      "file": "vi_01.wav",
+      "language": "vi",
+      "audio_ms": 3432,
+      "asr_ms": 2043,
+      "rtf": 0.5952797202797203,
+      "text": "Xin chào, bạn có nghe rõ tui nói không?"
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 145,
+      "file": "vi_02.wav",
+      "language": "vi",
+      "audio_ms": 3288,
+      "asr_ms": 2118,
+      "rtf": 0.6441605839416058,
+      "text": "Cục học đã được dựa săng 3 giờ chụm ai."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 145,
+      "file": "vi_03.wav",
+      "language": "vi",
+      "audio_ms": 3480,
+      "asr_ms": 2152,
+      "rtf": 0.6183908045977011,
+      "text": "Vui lòng gửi cho tôi hóa đơn trước cuối tượng này."
+    },
+    {
+      "model": "ggml-base-q5_1.bin",
+      "model_bytes": 59707625,
+      "load_ms": 145,
+      "file": "vi_09_long.wav",
+      "language": "vi",
+      "audio_ms": 27840,
+      "asr_ms": 2016,
+      "rtf": 0.07241379310344828,
+      "text": "Vui lòng gửi cho tôi hã đơn trước cuối tình này."
+    }
+  ]
+}
