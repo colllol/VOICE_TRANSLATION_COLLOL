@@ -3,6 +3,7 @@ package com.livevoice.app.bench
 import android.app.Activity
 import android.os.Bundle
 import android.util.Log
+import com.livevoice.app.asr.AsrModels
 import com.livevoice.app.asr.WhisperAsr
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +21,11 @@ import java.util.concurrent.Executors
  *     --es out /sdcard/.../asr_bench.json
  *
  * `--es model` nhận nhiều đường dẫn ngăn cách bằng dấu phẩy để so sánh trong một lần chạy.
+ *
+ * `--es model auto` thì **không** truyền đường dẫn: harness tự chọn model theo ngôn ngữ của
+ * từng file qua [AsrModels] (tiếng Việt -> PhoWhisper, còn lại -> whisper-base), đúng như
+ * app sẽ làm. Khi đó thư mục model lấy từ `--es modeldir`, mặc định là `../models` cạnh
+ * thư mục wav.
  */
 class AsrBenchActivity : Activity() {
 
@@ -30,6 +36,7 @@ class AsrBenchActivity : Activity() {
         val language = intent.getStringExtra("language") ?: ""
         val threads = intent.getIntExtra("threads", 0)
         val outPath = intent.getStringExtra("out")
+        val modelDir = intent.getStringExtra("modeldir")
 
         if (models.isEmpty() || wavDir == null || outPath == null) {
             Log.e(TAG, "thiếu tham số: model/wavdir/out là bắt buộc")
@@ -40,7 +47,7 @@ class AsrBenchActivity : Activity() {
         val executor = Executors.newSingleThreadExecutor()
         executor.execute {
             try {
-                val result = run(models, File(wavDir), language, threads)
+                val result = run(models, File(wavDir), language, threads, modelDir?.let(::File))
                 // Ghi ra .part rồi rename: writeText tạo file ngay và ghi dần qua buffer,
                 // nên script bên ngoài thấy file "đã tồn tại" khi nội dung còn dở và pull
                 // về JSON bị cắt (1942 B). rename trên cùng filesystem là nguyên tử.
@@ -61,7 +68,17 @@ class AsrBenchActivity : Activity() {
         }
     }
 
-    private fun run(models: List<String>, wavDir: File, language: String, threads: Int): JSONObject {
+    private fun run(
+        models: List<String>,
+        wavDir: File,
+        language: String,
+        threads: Int,
+        modelDir: File?,
+    ): JSONObject {
+        if (models.size == 1 && models[0].equals("auto", ignoreCase = true)) {
+            return runAuto(wavDir, language, threads, modelDir ?: File(wavDir.parentFile, "models"))
+        }
+
         val wavs = wavDir.listFiles { f -> f.isFile && f.name.endsWith(".wav", ignoreCase = true) }
             ?.sortedBy { it.name }
             ?: emptyList()
@@ -121,6 +138,86 @@ class AsrBenchActivity : Activity() {
             }
             asr.close()
         }
+        root.put("runs", runs)
+        return root
+    }
+
+    /**
+     * Chế độ `--es model auto`: chọn model theo ngôn ngữ của **từng file**, giống hệt đường
+     * chạy thật của app. Mỗi model chỉ nạp một lần rồi dùng lại cho các file cùng ngôn ngữ,
+     * nên `load_ms` trong JSON là thời gian nạp thật của lần đầu.
+     */
+    private fun runAuto(wavDir: File, language: String, threads: Int, modelDir: File): JSONObject {
+        val wavs = wavDir.listFiles { f -> f.isFile && f.name.endsWith(".wav", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            ?: emptyList()
+
+        val threadCount = if (threads > 0) threads else WhisperAsr.defaultThreads()
+        val root = JSONObject()
+            .put("whisper_version", WhisperAsr.version)
+            .put("language", language)
+            .put("threads", threadCount)
+            .put("cpu_count", Runtime.getRuntime().availableProcessors())
+            .put("wav_count", wavs.size)
+            .put("model_selection", "auto")
+            .put("model_dir", modelDir.absolutePath)
+
+        val runs = JSONArray()
+        // path -> (asr, load_ms); null = đã thử nạp và thất bại, khỏi thử lại từng file.
+        val loaded = HashMap<String, Pair<WhisperAsr, Long>?>()
+
+        for (wav in wavs) {
+            val lang = if (language == "auto") languageForFile(wav.name) else language
+            val resolved = AsrModels.resolve(modelDir, lang)
+            if (resolved == null) {
+                runs.put(
+                    JSONObject()
+                        .put("file", wav.name)
+                        .put("language", if (lang.isBlank()) "detect" else lang)
+                        .put("error", "no_model")
+                        .put("model_dir", modelDir.absolutePath),
+                )
+                continue
+            }
+
+            val entry = JSONObject()
+                .put("file", wav.name)
+                .put("language", if (lang.isBlank()) "detect" else lang)
+                .put("model", resolved.model.fileName)
+                .put("model_id", resolved.model.id)
+                .put("model_bytes", resolved.model.bytes)
+                .put("fallback", resolved.fallback)
+
+            val pair = loaded.getOrPut(resolved.path) {
+                val asr = WhisperAsr(resolved.path)
+                val t0 = System.nanoTime()
+                if (asr.load()) asr to (System.nanoTime() - t0) / 1_000_000 else null
+            }
+            if (pair == null) {
+                entry.put("error", "load_failed")
+                runs.put(entry)
+                continue
+            }
+
+            val (asr, loadMs) = pair
+            entry.put("load_ms", loadMs)
+            try {
+                val pcm = WavReader.read(wav)
+                val audioMs = pcm.size * 1000L / 16_000L
+                val t0 = System.nanoTime()
+                val text = asr.transcribe(pcm, lang, threadCount)
+                val asrMs = (System.nanoTime() - t0) / 1_000_000
+                entry.put("audio_ms", audioMs)
+                    .put("asr_ms", asrMs)
+                    .put("rtf", if (audioMs > 0) (asrMs.toDouble() / audioMs) else 0.0)
+                    .put("text", text.trim())
+            } catch (e: Exception) {
+                entry.put("error", e.message ?: e::class.java.simpleName)
+            }
+            runs.put(entry)
+        }
+
+        loaded.values.filterNotNull().forEach { (asr, _) -> asr.close() }
         root.put("runs", runs)
         return root
     }

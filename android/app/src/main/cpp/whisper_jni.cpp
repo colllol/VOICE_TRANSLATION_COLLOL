@@ -101,7 +101,12 @@ Java_com_livevoice_app_asr_WhisperJni_nativeTranscribe(JNIEnv * env, jobject /*t
     wparams.language             = lang.empty() ? nullptr : lang.c_str();
     wparams.detect_language      = lang.empty();
     wparams.single_segment       = false;
-    wparams.no_timestamps        = false;
+    // no_timestamps = true: đường ASR chỉ cần chữ, không cần mốc thời gian.
+    // Đây không phải tuỳ chọn thẩm mỹ — bật timestamp làm model chèn một token
+    // ảo giác vào đầu mỗi câu trên audio cắt sát tiếng nói (VIVOS). Đo trên 40 câu
+    // VIVOS cùng model PhoWhisper-base-q5_1: bật timestamp ra "gold/game/by" +
+    // mất âm tiết đầu, WER 19,92 %; tắt timestamp sạch đầu câu, WER 9,96 % (desktop).
+    wparams.no_timestamps        = true;
 
     if (whisper_full(ctx, wparams, samples.data(), static_cast<int>(samples.size())) != 0) {
         LOGE("whisper_full lỗi");

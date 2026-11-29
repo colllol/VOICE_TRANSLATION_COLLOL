@@ -77,4 +77,8 @@ dependencies {
     // Android. :mtcore khai báo ORT là compileOnly nên không trùng class/native lib.
     implementation(project(":mtcore"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+
+    // Quy tắc chọn model ASR là logic thuần (không gọi Android), nên kiểm bằng unit test
+    // trên JVM: `./gradlew :app:testDebugUnitTest --tests '*AsrModelsTest'`.
+    testImplementation("junit:junit:4.13.2")
 }

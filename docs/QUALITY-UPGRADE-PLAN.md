@@ -92,8 +92,8 @@ Giữ lại làm smoke test (model load được, không crash), đúng vai.
 
 | Mã | Phương án | Nâng cái gì | Chi phí | Trạng thái |
 |---|---|---|---|---|
-| **P0** | Đổi model VI sang `PhoWhisper-base q5_1` | WER 30,3 % → **10,0 %** | 1 file model, 0 dòng code | **đã đo** |
-| **P1** | Định tuyến ngôn ngữ: EN dùng `whisper-base`, VI dùng PhoWhisper | giữ chất lượng EN, không mất gì | ~30 dòng + LID | thiết kế |
+| **P0** | Đổi model VI sang `PhoWhisper-base q5_1` | WER 30,3 % → **10,0 %** | 1 file model, 0 dòng code | **đã làm** — device **7,72 %** |
+| **P1** | Định tuyến ngôn ngữ: EN dùng `whisper-base`, VI dùng PhoWhisper | giữ chất lượng EN, không mất gì | ~30 dòng + LID | **đã làm** — `AsrModels` + bench device |
 | **P2** | Bộ test chuẩn hoá (VIVOS + bộ nói tự nhiên) | biết mình đang ở đâu | script đã có | **đã có** |
 | **P3** | Hai đường: `base` live + `small`/PhoWhisper-small chốt câu nền | WER cuối thấp hơn nữa | RTF ~2,4 pass 2 | đã đo tốc độ |
 | **P4** | Sửa hậu kỳ: word-list + đồng âm + sửa cả phiên | dứt điểm lỗi "hài dung tục" | thấp | lấy từ cicada |
@@ -110,6 +110,25 @@ PhoWhisper chỉ giỏi tiếng Việt; đưa tiếng Anh vào nó sẽ hỏng (
 rác). Cần biết ngôn ngữ **trước** khi chọn model: dùng LID nhẹ (whisper-base encoder một lượt,
 hoặc cờ `language` người dùng chọn). Với chế độ "tự động", LID sai một lần là cả câu hỏng —
 phải có đường lùi: chạy cả hai, chọn theo xác suất, hoặc cho người dùng gạt tay.
+
+#### P0+P1 đã triển khai tới đâu (2026-11-29)
+
+Đã có trong repo:
+
+- `android/app/src/main/java/com/livevoice/app/asr/AsrModels.kt` — danh mục model + quy tắc
+  chọn theo ngôn ngữ (`primaryFor("vi") = PhoWhisper-base-q5_1`, các ngôn ngữ khác
+  `whisper-base-q5_1`), thuần Kotlin nên test được trên JVM. `AsrModelsTest` **10/10**.
+- `whisper_jni.cpp` đặt `no_timestamps = true` — đây là lỗi thật đã tìm ra: bật timestamp làm
+  model chèn token rác vào đầu mỗi câu trên audio cắt sát tiếng nói. Trước khi sửa, bench
+  on-device ra **19,92 %**; sau khi sửa **7,72 %** (40 câu VIVOS, 492 âm tiết). Xem
+  `docs/ONDEVICE-BENCH.md` §9.
+- Harness debug `runAuto` + `scripts/asr_bench.sh` đo được cả đường tự chọn model trên máy:
+  EN → `ggml-base-q5_1.bin`, VI → `ggml-PhoWhisper-base-q5_1.bin`, không rơi về fallback.
+
+**Chưa làm, và đây là giới hạn thật:** pipeline chạy thật của app **vẫn stream PCM lên `WS v1`**,
+chưa có đường ASR on-device trong `TranslationService`. Nối `AsrModels` vào pipeline nghĩa là
+dựng `LocalTransport` (hạng mục OD-5 trong `docs/PLAN-ONDEVICE.md`), chưa tồn tại. Vì vậy P0/P1
+hiện mới có tác dụng trong harness đo và trong danh mục model, **chưa** tác động bản chạy thật.
 
 ### P2 — thang đo
 - **Gate A (chính)**: VIVOS test, N ≥ 100 câu, WER âm tiết. Có script, có tham chiếu, tái lập được.

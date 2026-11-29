@@ -31,25 +31,50 @@ PKG="com.livevoice.app"
 TMP="/data/local/tmp/lv-asr"
 INTERNAL_BENCH="files/bench"
 REMOTE_MODELS_DIR="/data/data/$PKG/files/bench/models"
-REMOTE_WAV_DIR="/data/data/$PKG/files/bench/wav"
+# FIXTURE_DIR cho phép bench trên bộ audio khác fixture TTS (ví dụ VIVOS giọng thật).
+# Khi đổi, đẩy vào thư mục con riêng để không trộn file của hai bộ đo vào một lần chạy.
+FIXTURE_DIR="${FIXTURE_DIR:-$ROOT/test/fixtures/wav}"
+FIXTURE_TAG=""
+if [ "$FIXTURE_DIR" != "$ROOT/test/fixtures/wav" ]; then
+  FIXTURE_TAG="_$(basename "$FIXTURE_DIR")"
+fi
+REMOTE_WAV_DIR="/data/data/$PKG/files/bench/wav$FIXTURE_TAG"
 THREADS="${THREADS:-0}"
 
 # Serial của ADB không dây có thể chứa dấu cách ("adb-XXXX (2)._adb-tls-connect._tcp"),
 # nên không được lấy $1; cắt đuôi "\tdevice" của cả dòng.
-mapfile -t DEVICES < <(adb devices | awk 'NR>1 && /[ \t]device$/ {sub(/[ \t]+device[ \t]*$/, ""); print}')
+# Cùng một máy hay hiện hai lần (IP:port trực tiếp + endpoint mDNS), nên khi biết chắc
+# serial thì chỉ đếm/kiểm đúng serial đó thay vì đòi "toàn hệ thống có 1 thiết bị".
+mapfile -t DEVICES < <(adb devices | awk -v want="${ANDROID_SERIAL:-}" 'NR>1 && /[ \t]device$/ {
+  sub(/[ \t]+device[ \t]*$/, "");
+  if (want == "" || $0 == want) print}')
 if [ ${#DEVICES[@]} -ne 1 ]; then
   echo "LỖI: cần đúng 1 thiết bị ở trạng thái device, đang thấy ${#DEVICES[@]}." >&2
+  [ -n "${ANDROID_SERIAL:-}" ] && echo "LỖI: ANDROID_SERIAL=$ANDROID_SERIAL không khớp thiết bị nào." >&2
   adb devices -l >&2
   exit 1
 fi
 echo "Thiết bị: ${DEVICES[0]}"
 
 MODELS=()
+AUTO=0
 for w in "${WANT[@]}"; do
   case "$w" in
     tiny) f="$MODEL_DIR/ggml-tiny-q5_1.bin" ;;
     base) f="$MODEL_DIR/ggml-base-q5_1.bin" ;;
     small) f="$MODEL_DIR/ggml-small-q5_1.bin" ;;
+    # Fine-tune tiếng Việt: cùng cỡ base ở q5_1 nhưng WER 9,96 % so 30,28 % trên VIVOS.
+    pho|phowhisper) f="$MODEL_DIR/ggml-PhoWhisper-base-q5_1.bin" ;;
+    # auto: để harness tự chọn model theo ngôn ngữ từng file (đường chạy thật của app),
+    # nên phải có cả hai file trong thư mục model trên máy.
+    auto)
+      AUTO=1
+      for need in ggml-base-q5_1.bin ggml-PhoWhisper-base-q5_1.bin; do
+        [ -f "$MODEL_DIR/$need" ] || { echo "LỖI: không thấy $MODEL_DIR/$need" >&2; exit 1; }
+        MODELS+=("$MODEL_DIR/$need")
+      done
+      continue
+      ;;
     *)    f="$MODEL_DIR/ggml-$w.bin" ;;
   esac
   [ -f "$f" ] || { echo "LỖI: không thấy $f" >&2; exit 1; }
@@ -57,7 +82,7 @@ for w in "${WANT[@]}"; do
 done
 
 adb shell mkdir -p "$TMP/models" "$TMP/wav"
-adb shell run-as "$PKG" mkdir -p "$INTERNAL_BENCH/models" "$INTERNAL_BENCH/wav"
+adb shell run-as "$PKG" mkdir -p "$INTERNAL_BENCH/models" "$REMOTE_WAV_DIR"
 
 for f in "${MODELS[@]}"; do
   base="$(basename "$f")"
@@ -79,7 +104,7 @@ for f in "${MODELS[@]}"; do
   adb shell run-as "$PKG" cp "$TMP/models/$base" "$REMOTE_MODELS_DIR/"
 done
 
-for f in "$ROOT"/test/fixtures/wav/*.wav; do
+for f in "$FIXTURE_DIR"/*.wav; do
   adb push -q "$(winpath "$f")" "$TMP/wav/$(basename "$f")"
   adb shell run-as "$PKG" cp "$TMP/wav/$(basename "$f")" "$REMOTE_WAV_DIR/"
 done
@@ -88,21 +113,28 @@ done
 # Phải ghép thư mục cho TỪNG model: ghép một lần quanh cả danh sách thì model thứ 2
 # trở đi chỉ còn tên trần (không có thư mục) và harness báo load_failed/exists=false.
 REMOTE_MODELS=""
-for f in "${MODELS[@]}"; do
-  REMOTE_MODELS+="$REMOTE_MODELS_DIR/${f##*/},"
-done
-REMOTE_MODELS="${REMOTE_MODELS%,}"
+if [ "$AUTO" = 1 ]; then
+  REMOTE_MODELS="auto"
+else
+  for f in "${MODELS[@]}"; do
+    REMOTE_MODELS+="$REMOTE_MODELS_DIR/${f##*/},"
+  done
+  REMOTE_MODELS="${REMOTE_MODELS%,}"
+fi
 
 # Xoá output cũ: nếu còn file của lần chạy trước, vòng poll bên dưới thấy file
 # "đã tồn tại" và kéo về JSON cũ ngay trong khi bench mới còn đang chạy.
 adb shell run-as "$PKG" rm -f "$INTERNAL_BENCH/asr_bench_${LANG_ARG}.json"
 
-echo "Chạy bench (language=$LANG_ARG, threads=$THREADS) ..."
+echo "Chạy bench (language=$LANG_ARG, model=$REMOTE_MODELS, threads=$THREADS) ..."
+EXTRA_ARGS=()
+if [ "$AUTO" = 1 ]; then EXTRA_ARGS=(--es modeldir "$REMOTE_MODELS_DIR"); fi
 adb shell am start -W -n "$PKG/.bench.AsrBenchActivity" \
   --es model "$REMOTE_MODELS" \
   --es wavdir "$REMOTE_WAV_DIR" \
   --es language "$LANG_ARG" \
   --ei threads "$THREADS" \
+  "${EXTRA_ARGS[@]}" \
   --es out "/data/data/$PKG/files/bench/asr_bench_${LANG_ARG}.json" >/dev/null
 
 # Activity tự finish khi xong; chờ file kết quả xuất hiện rồi pull.
@@ -122,7 +154,9 @@ done
 
 # Pull vào file tạm rồi mới thay file đích: nếu adb rớt giữa chừng thì `>` vào file
 # đích sẽ truncate nó về 0 byte và xoá mất kết quả của lần chạy trước.
-OUT_LOCAL="$ROOT/test/quality/asr_ondevice_${LANG_ARG}.json"
+# OUT_NAME cho phép giữ riêng kết quả của một cấu hình (ví dụ bản định tuyến tự động)
+# mà không ghi đè file JSON đã dùng để công bố số trong tài liệu.
+OUT_LOCAL="$ROOT/test/quality/${OUT_NAME:-asr_ondevice_${LANG_ARG}}.json"
 OUT_TMP="$OUT_LOCAL.part"
 mkdir -p "$(dirname "$OUT_LOCAL")"
 rm -f "$OUT_TMP"

@@ -256,3 +256,68 @@ Nhận xét:
 
 Kết quả thô: `test/quality/asr_phowhisper_vs_base_vi.json` (nguồn **device**),
 `test/quality/asr_vivos_ab.json` (nguồn **desktop**, giọng người thật).
+
+---
+
+## 9. VIVOS on-device — 40 câu giọng thật (nguồn: **device**) `[LV-P0/P1]`
+
+Mục đích: trả lời câu hỏi "bản fine-tune tiếng Việt có giữ được chất lượng **khi chạy trên
+máy** không", chứ không chỉ trên desktop. Trước đây chưa có số nào cho việc này.
+
+Thang đo: 40 câu test của VIVOS (`htdung167/vivos-preprocessed-v2`), tổng **492 âm tiết**,
+cùng bộ đã dùng cho số desktop ở §1 của `docs/QUALITY-UPGRADE-PLAN.md`.
+
+Cách chạy:
+
+```bash
+export ANDROID_SERIAL=<endpoint>          # máy hiện 2 endpoint, phải chỉ định
+FIXTURE_DIR=/d/Android/models/vi-real/vivosb OUT_NAME=asr_route_auto_vivos \
+  bash scripts/asr_bench.sh vi auto       # cú pháp: <lang> <model>
+```
+
+Model chọn tự động theo ngôn ngữ (`model_selection=auto`), mọi file đều dùng
+`ggml-PhoWhisper-base-q5_1.bin`, `fallback=false`, load **84 ms**, `threads=4`.
+
+| Nguồn | Model | WER | Lỗi | Ghi chú |
+|---|---|---|---|---|
+| desktop (`whisper-cli -l vi -nt`) | `whisper-base-q5_1` | 30,28 % | 149/492 | baseline cũ |
+| desktop (`whisper-cli -l vi -nt`) | `PhoWhisper-base-q5_1` | 9,96 % | 49/492 | số §8 kế hoạch chất lượng |
+| **device** (harness, JNI cũ) | `PhoWhisper-base-q5_1` | 19,92 % | 98/492 | **40/40 file dư 1 token rác đầu câu** |
+| **device** (harness, JNI đã sửa) | `PhoWhisper-base-q5_1` | **7,72 %** | **38/492** | 24/40 file sai, toàn lỗi đồng âm |
+
+Tốc độ cùng lượt chạy: RTF trung bình **0,677** (0,471–0,927), RTF toàn corpus **0,659**
+(128,9 s audio → 85,0 s ASR). Tức là chạy nhanh hơn thời gian thực ~1,5× trên 4 luồng.
+
+### 9.1 Nguyên nhân token rác — `no_timestamps`
+
+Triệu chứng: mỗi transcript trên máy dư đúng một token vô nghĩa ở đầu câu (`blue`, `gold`,
+`short`, `â`, `ượ`) rồi phần còn lại gần như nguyên vẹn. Cùng file model, cùng wav, desktop sạch.
+
+Khoanh vùng bằng A/B **trên desktop**, chỉ đổi cờ timestamp, cùng model và cùng 40 file:
+
+| Cờ | v000 | v003 | v004 |
+|---|---|---|---|
+| có timestamp (mặc định) | `gold trước hết bạn cần…` | `gametuy nhiên không ai…` | `by bảo thằng thắng quyết…` |
+| `-nt` (tắt timestamp) | `trước hết bạn cần…` | `tuy nhiên không ai…` | `bỏ thẳng thắn quyết…` |
+
+Vậy lỗi **không** thuộc model, không thuộc audio, không thuộc `WavReader`: `whisper_jni.cpp`
+đặt `no_timestamps = false` trong khi lệnh desktop dùng để công bố số lại bật `-nt`. Bật
+timestamp buộc model sinh token mốc thời gian, và trên audio VIVOS cắt sát tiếng nói nó nhả
+token rác thay cho mốc đầu tiên, đồng thời nuốt âm tiết đầu.
+
+Sửa: `android/app/src/main/cpp/whisper_jni.cpp` đặt `wparams.no_timestamps = true`. Đường ASR
+của app chỉ cần chữ, không cần mốc thời gian, nên đây là cấu hình đúng chứ không phải mẹo
+vá số đo.
+
+### 9.2 Đọc số 7,72 %
+
+1. **Thấp hơn desktop 9,96 %** không có nghĩa máy tốt hơn máy tính. Hai bên khác `threads`
+   (4 vs 8) và khác đường đọc wav; chênh 2,24 điểm trên 492 âm tiết là ~11 âm tiết, nằm trong
+   biên dao động của một bộ 40 câu. Chỉ nên đọc là "parity", không phải "on-device tốt hơn".
+2. 24/40 file còn sai, nhưng **toàn bộ là lỗi đồng âm hoặc một âm tiết**: "hại dùng tục" ↔
+   "hài dung tục", "sào sát" ↔ "xao xác", "lệnh khần" ↔ "lăn tăn". Không còn hiện tượng mất
+   chữ hàng loạt hay ảo giác cả câu.
+3. Đây vẫn là **giọng đọc sạch, có transcript chuẩn**. Chưa đo được gì cho hội thoại tự nhiên,
+   có ồn, nhiều người nói — không được lấy 7,72 % để công bố cho các tình huống đó.
+
+Kết quả thô: `test/quality/asr_route_auto_vivos.json` (nguồn **device**, 40 runs).
