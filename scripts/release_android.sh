@@ -115,7 +115,17 @@ fi
 [ -f "$APK" ] || die "không thấy $APK"
 APK_BYTES="$(wc -c < "$APK" | tr -d ' ')"
 APK_SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+
+# Asset phải mang tên có phiên bản: `gh release create file#label` chỉ đặt NHÃN
+# hiển thị, file tải về vẫn tên gốc `app-debug.apk` — người dùng tải ba bản về
+# sẽ có ba file trùng tên. Phải copy sang tên thật rồi upload.
+ASSET_NAME="livevoice-${VERSION}-b${BUILD_NO}-debug.apk"
+OUT_DIR="android/build/release"
+mkdir -p "$OUT_DIR"
+cp "$APK" "$OUT_DIR/$ASSET_NAME"
+
 echo "APK:             $APK"
+echo "asset:           $ASSET_NAME"
 echo "dung lượng:      $APK_BYTES bytes"
 echo "sha256:          $APK_SHA"
 
@@ -172,7 +182,7 @@ git push origin "$TAG"
 say "Tạo GitHub Release"
 # --prerelease: bản build thử, không được GitHub coi là "Latest release".
 gh release create "$TAG" \
-    "${APK}#livevoice-${VERSION}-b${BUILD_NO}-debug.apk" \
+    "$OUT_DIR/$ASSET_NAME" \
     --repo "$REPO" \
     --title "$TITLE" \
     --notes-file "$NOTES" \
@@ -184,6 +194,10 @@ say "Xác minh asset đã lên"
 gh release view "$TAG" --repo "$REPO" --json url,isPrerelease,assets \
     -q '"url:        \(.url)\nprerelease: \(.isPrerelease)\nasset:      \(.assets[0].name) — \(.assets[0].size) bytes (\(.assets[0].state))"'
 
+# Kiểm cả tên lẫn dung lượng: GitHub có thể nhận file nhưng sai tên, và một
+# release sai tên thì người dùng không biết mình đang tải bản nào.
+[ "$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[0].name')" = "$ASSET_NAME" ] \
+    || die "tên asset trên GitHub khác '$ASSET_NAME'"
 [ "$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[0].size')" = "$APK_BYTES" ] \
     || die "dung lượng asset trên GitHub khác file local — kiểm tra lại"
 
