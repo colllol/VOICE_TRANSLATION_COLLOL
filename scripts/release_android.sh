@@ -88,9 +88,11 @@ git merge-base --is-ancestor HEAD "origin/$RELEASE_BRANCH" \
     || die "HEAD chưa có trên origin/$RELEASE_BRANCH — chạy: git push origin $RELEASE_BRANCH"
 
 if [ -z "$BUILD_NO" ]; then
+    # Chưa có tag nào thì `grep` trả 1, và với `pipefail` cả pipeline thất bại —
+    # dưới `set -e` là script chết im lặng. Phải cho phép rỗng.
     LAST="$(git tag -l "v${VERSION}-b*" \
         | sed -E "s/^v${VERSION}-b([0-9]+)$/\1/" \
-        | grep -E '^[0-9]+$' | sort -n | tail -1)"
+        | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
     BUILD_NO=$(( ${LAST:-0} + 1 ))
 fi
 
