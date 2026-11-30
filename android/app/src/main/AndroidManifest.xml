@@ -9,6 +9,13 @@
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
+    <!-- OD-4: Android 11+ chỉ thấy engine TTS nếu khai báo visibility. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:label="LiveVoice"
         android:icon="@android:drawable/ic_dialog_dialer"

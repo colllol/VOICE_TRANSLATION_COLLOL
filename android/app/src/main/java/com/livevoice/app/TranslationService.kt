@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.local.AndroidTts
 import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
@@ -34,8 +35,8 @@ import java.util.concurrent.TimeUnit
  * **`local`** — đường on-device, không có socket nào:
  * - cùng micro, cùng frame 20 ms, nhưng PCM đi vào [UtteranceSegmenter] → [OnDevicePipeline]
  *   (whisper.cpp + Marian ONNX) → chữ hiện lên HUD.
- * - **Không có TTS**: máy chỉ trả chữ, không đọc lên. Đây là giới hạn thật của bản này,
- *   không phải thiếu cấu hình.
+ * - **OD-4**: bản dịch được đọc lên bằng engine TTS của hệ thống ([AndroidTts]); lớp đó
+ *   ưu tiên voice offline và báo rõ khi chỉ có voice cần mạng. Tắt bằng [EXTRA_TTS]=false.
  *
  * lane mapping (theo CONTRACT, lane=in: tiếng B → tai A):
  * - direction IN  : mic → lane "in"  (demo/loopback: mic nghe tiếng B)
@@ -53,6 +54,9 @@ class TranslationService : Service() {
     @Volatile private var capturing = false
 
     private var pipeline: OnDevicePipeline? = null
+
+    /** OD-4: engine TTS hệ thống, null khi người dùng tắt đọc hoặc khởi tạo hỏng. */
+    private var tts: AndroidTts? = null
 
     /** Hàng đợi câu chờ nhận dạng. Có biên vì whisper chậm hơn thời gian thực trên máy yếu. */
     private var worker: ThreadPoolExecutor? = null
@@ -93,7 +97,7 @@ class TranslationService : Service() {
         }
 
         if (mode == MODE_LOCAL) {
-            startLocalSession(sourceLang, targetLang)
+            startLocalSession(sourceLang, targetLang, intent.getBooleanExtra(EXTRA_TTS, true))
         } else {
             startWsSession(intent, sourceLang, targetLang, direction)
         }
@@ -120,7 +124,7 @@ class TranslationService : Service() {
 
     // ------------------------------------------------------------- LOCAL ----
 
-    private fun startLocalSession(sourceLang: String, targetLang: String) {
+    private fun startLocalSession(sourceLang: String, targetLang: String, ttsOn: Boolean) {
         val asrDir = OnDevicePipeline.asrDir(filesDir)
         val mtRoot = MtTranslator.rootDir(filesDir)
         // Tạo file mẫu trước khi đọc: người dùng mở app lần đầu đã thấy cú pháp trong
@@ -146,6 +150,26 @@ class TranslationService : Service() {
         }
         this.pipeline = pipeline
 
+        // OD-4: engine TTS hệ thống. Hỏng thì không chặn phiên dịch — chữ vẫn là kết quả
+        // chính, đọc lên chỉ là lớp phụ; nhưng phải nói rõ vì sao không đọc.
+        val ttsInfo = if (!ttsOn) null else runCatching {
+            AndroidTts(this) { latency ->
+                SessionBus.update { s -> s.copy(metrics = s.metrics.copy(ttsMs = latency)) }
+            }.also { it.open(targetLang) }
+        }.getOrElse { e ->
+            Log.w(TAG, "khởi tạo TTS hỏng: ${e.message}")
+            null
+        }
+        this.tts = ttsInfo
+        val ttsReady = ttsInfo?.readiness
+        val ttsNote: String? = when {
+            !ttsOn -> null
+            ttsInfo == null -> "Không khởi tạo được TTS — phiên này chỉ hiện chữ, không đọc."
+            ttsReady == null || !ttsReady.ok -> "Không đọc được bản dịch: ${ttsReady?.message}"
+            !ttsReady.offline -> ttsReady.message
+            else -> null
+        }
+
         worker = ThreadPoolExecutor(
             1, 1, 0L, TimeUnit.MILLISECONDS,
             ArrayBlockingQueue(MAX_PENDING_UTTERANCES),
@@ -158,17 +182,21 @@ class TranslationService : Service() {
                 engine = EngineInfo(
                     asr = report.asrModelId,
                     nmt = if (report.mtOk) "marian-$sourceLang-$targetLang" else "",
-                    tts = "", // không có TTS on-device — để trống thay vì ghi tên model không tồn tại
+                    // Nhãn thật của engine TTS đang dùng; rỗng nghĩa là không đọc.
+                    tts = ttsReady?.takeIf { it.ok }?.label ?: "",
                     vad = "energy-frame",
                     budgetMs = 0,
                 ),
-                errorMsg = when {
-                    !report.mtOk -> "Thiếu model dịch $sourceLang-$targetLang " +
-                        "(${report.mtMissing.joinToString(", ")}). Chỉ hiện chữ nhận dạng, chưa dịch."
-                    report.asrFallback -> "Không có model riêng cho '$sourceLang' — " +
-                        "đang dùng ${report.asrModelId}, chất lượng thấp hơn."
-                    else -> null
-                },
+                errorMsg = listOfNotNull(
+                    when {
+                        !report.mtOk -> "Thiếu model dịch $sourceLang-$targetLang " +
+                            "(${report.mtMissing.joinToString(", ")}). Chỉ hiện chữ nhận dạng, chưa dịch."
+                        report.asrFallback -> "Không có model riêng cho '$sourceLang' — " +
+                            "đang dùng ${report.asrModelId}, chất lượng thấp hơn."
+                        else -> null
+                    },
+                    ttsNote,
+                ).joinToString(" ").ifEmpty { null },
             )
         }
         if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
@@ -262,6 +290,11 @@ class TranslationService : Service() {
             )
         }
         Log.i(TAG, "câu ${audioMs}ms → asr ${out.asrMs}ms, mt ${out.mtMs}ms: \"${out.sourceText}\"")
+
+        // OD-4: đọc bản dịch. speak() chỉ xếp hàng; độ trễ tới lúc engine thật sự phát
+        // được báo lại qua callback và ghi vào metrics.ttsMs.
+        val spoken = out.translated?.takeIf { it.isNotBlank() }?.let { tts?.speak(it) } ?: false
+        Log.i(TAG, "tts: ${if (spoken) "đã xếp hàng" else "không đọc"}")
         // Ghi bản thô khi glossary có sửa: cần đối chiếu được "model nghe gì" với "đã sửa gì",
         // nếu không thì một mục từ sai sẽ sửa câu đúng mà không ai biết.
         if (out.glossaryFixes > 0) {
@@ -364,6 +397,9 @@ class TranslationService : Service() {
         worker = null
         pipeline?.close()
         pipeline = null
+        // TTS trước SessionBus.setConn: engine giải phóng voice/socket trên thread nền.
+        tts?.close()
+        tts = null
 
         SessionBus.setConn(ConnState.DISCONNECTED)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -413,6 +449,9 @@ class TranslationService : Service() {
         const val EXTRA_DIR = "dir"
         const val EXTRA_SID = "sid"
         const val EXTRA_MODE = "mode"
+
+        /** OD-4: `false` = không đọc bản dịch bằng TTS (mặc định đọc). */
+        const val EXTRA_TTS = "tts"
 
         /** `ws` = qua server LAN (mặc định, giữ tương thích); `local` = hoàn toàn trên máy. */
         const val MODE_WS = "ws"

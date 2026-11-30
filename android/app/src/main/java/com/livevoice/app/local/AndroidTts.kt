@@ -1,0 +1,216 @@
+package com.livevoice.app.local
+
+import android.content.Context
+import android.os.SystemClock
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import android.util.Log
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * OD-4 — đọc bản dịch bằng TTS của hệ thống.
+ *
+ * Vì sao dùng TTS hệ thống thay vì model TTS riêng:
+ *  - Mọi máy Android đều đã có engine TTS; thêm model (VITS/Piper) nghĩa là +60–200 MB
+ *    và thêm một bộ inference nữa phải tự viết. Yêu cầu của dự án là **không phụ thuộc
+ *    server** — TTS hệ thống thoả điều kiện đó khi engine có voice offline.
+ *  - Rủi ro thật: nhiều engine (Google TTS) tải voice qua mạng. Vì vậy lớp này **ưu tiên
+ *    voice offline** và trả về nhãn rõ ràng để UI nói đúng sự thật: đang đọc bằng voice
+ *    offline, hay cần mạng mới đọc được.
+ *
+ * Không im lặng khi hỏng: [Readiness.message] luôn nói lý do (engine không khởi động,
+ * thiếu gói ngôn ngữ, chỉ có voice cần mạng...).
+ */
+class AndroidTts(
+    private val context: Context,
+    /** Gọi trên thread của engine khi bắt đầu phát; tham số là độ trễ xếp hàng (ms). */
+    private val onSpeakStarted: ((Int) -> Unit)? = null,
+) {
+    data class Readiness(
+        val ok: Boolean,
+        val label: String,
+        val localeTag: String,
+        val offline: Boolean,
+        val message: String? = null,
+    )
+
+    @Volatile
+    var readiness: Readiness = Readiness(false, "", "", false, "chưa khởi tạo")
+        private set
+
+    @Volatile
+    private var tts: TextToSpeech? = null
+
+    private val enqueueAt = AtomicLong(0L)
+    @Volatile
+    private var currentUtterance: String = ""
+    @Volatile
+    private var closed = false
+
+    /**
+     * Khởi tạo engine và chọn voice cho [langTag] (`vi`, `en`, ...).
+     * Chặn tối đa [timeoutMs] — service đang chạy trên thread nền nên chặn ở đây không
+     * làm treo UI.
+     */
+    fun open(langTag: String, timeoutMs: Long = 8_000): Readiness {
+        if (closed) return fail("TTS đã đóng")
+        val locale = localeFor(langTag)
+        val latch = CountDownLatch(1)
+        var initStatus = TextToSpeech.ERROR
+
+        val engine = TextToSpeech(context) { status ->
+            initStatus = status
+            latch.countDown()
+        }
+        tts = engine
+
+        if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+            return fail("engine TTS không trả lời sau ${timeoutMs} ms")
+        }
+        if (initStatus != TextToSpeech.SUCCESS) {
+            return fail("engine TTS không khởi động được (status=$initStatus)")
+        }
+
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                if (utteranceId != currentUtterance) return
+                val queuedAt = enqueueAt.get()
+                if (queuedAt == 0L) return
+                val latency = (SystemClock.elapsedRealtime() - queuedAt).toInt()
+                onSpeakStarted?.invoke(latency)
+            }
+
+            override fun onDone(utteranceId: String?) = Unit
+            @Deprecated("chỉ engine cũ gọi")
+            override fun onError(utteranceId: String?) = onError(utteranceId, -1)
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                if (utteranceId == currentUtterance) {
+                    Log.w(TAG, "TTS lỗi khi đọc (code=$errorCode, voice=${readiness.label})")
+                }
+            }
+        })
+
+        val setRes = engine.setLanguage(locale)
+        if (setRes == TextToSpeech.LANG_MISSING_DATA || setRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+            return fail("máy chưa có gói ngôn ngữ '${locale.toLanguageTag()}' cho TTS")
+        }
+
+        val allVoices = runCatching { engine.voices }.getOrNull()?.toList()
+        val engineName = runCatching { engine.defaultEngine }.getOrNull()
+            ?: runCatching { engine.engines.firstOrNull()?.name }.getOrNull()
+            ?: "engine mặc định"
+        val chosen = pickVoice(allVoices, locale)
+
+        // Liệt kê được voice mà không có voice cho ngôn ngữ đích: khác hẳn "không liệt
+        // kê được". Trên Redmi K70, engine Xiaomi chỉ có 4 voice (en, zh-Hans, zh,
+        // zh-Hant) — không có 'vi', nên en→vi không đọc được và phải nói đúng lý do.
+        if (chosen == null && allVoices != null && allVoices.isNotEmpty()) {
+            return fail(
+                "engine TTS '${engineName}' có ${allVoices.size} voice nhưng không có voice " +
+                    "'${locale.language}' — cần cài thêm gói ngôn ngữ cho engine này.",
+            )
+        }
+
+        if (chosen != null) {
+            runCatching { engine.voice = chosen }
+        }
+        engine.setSpeechRate(1.0f)
+        engine.setPitch(1.0f)
+
+        // Voice không chọn được thì để engine tự quyết; vẫn có thể đọc, chỉ là không
+        // biết chắc offline hay không → nói thẳng "không xác định".
+        val offline = chosen?.let { !it.isNetworkConnectionRequired } ?: false
+        val label = chosen?.let { "${it.name} (q${it.quality})" } ?: "engine mặc định"
+        readiness = Readiness(
+            ok = true,
+            label = "$label · ${locale.toLanguageTag()}",
+            localeTag = locale.toLanguageTag(),
+            offline = offline,
+            message = if (chosen == null) {
+                "Engine '$engineName' không liệt kê voice — không xác định được có cần mạng hay không."
+            } else if (offline) {
+                null
+            } else {
+                "Voice khả dụng cần mạng. Bản dịch vẫn chạy on-device, nhưng phần đọc cần Internet."
+            },
+        )
+        Log.i(TAG, "TTS sẵn sàng: ${readiness.label}, offline=$offline")
+        return readiness
+    }
+
+    /** Xếp hàng đọc [text]; trả về false nếu engine chưa sẵn sàng. */
+    fun speak(text: String): Boolean {
+        val engine = tts ?: return false
+        if (!readiness.ok || closed) return false
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        val id = "lv-${SystemClock.elapsedRealtime()}"
+        currentUtterance = id
+        // QUEUE_FLUSH: bản dịch mới nhất thay bản cũ. Người dùng đang nói tiếp thì nghe
+        // câu mới quan trọng hơn nghe nốt câu trước.
+        val res = engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, null, id)
+        if (res != TextToSpeech.SUCCESS) {
+            Log.w(TAG, "speak() trả về $res")
+            return false
+        }
+        enqueueAt.set(SystemClock.elapsedRealtime())
+        return true
+    }
+
+    fun stop() {
+        runCatching { tts?.stop() }
+    }
+
+    fun close() {
+        closed = true
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
+        tts = null
+    }
+
+    private fun fail(message: String): Readiness {
+        Log.w(TAG, "TTS không dùng được: $message")
+        readiness = Readiness(false, "", localeTagOrEmpty(), false, message)
+        runCatching { tts?.shutdown() }
+        return readiness
+    }
+
+    private var lastLang = "vi"
+
+    private fun localeTagOrEmpty(): String = localeFor(lastLang).toLanguageTag()
+
+    private fun pickVoice(all: List<Voice>?, locale: Locale): Voice? {
+        lastLang = locale.language
+        if (all == null) return null
+        val sameLang = all.filter { it.locale.language == locale.language }
+        if (sameLang.isEmpty()) return null
+        // Ưu tiên: offline trước (yêu cầu cốt lõi là không phụ thuộc mạng), rồi mới
+        // đúng locale, rồi chất lượng. Đảo thứ tự này sẽ chọn voice en-US cần mạng
+        // thay vì voice en-GB offline — sai với mục tiêu của dự án.
+        return sameLang.sortedWith(
+            compareByDescending<Voice> { !it.isNetworkConnectionRequired }
+                .thenByDescending { it.locale == locale }
+                .thenByDescending { it.quality }
+        ).firstOrNull()
+    }
+
+    companion object {
+        private const val TAG = "LiveVoice/Tts"
+
+        private fun localeFor(langTag: String): Locale = when (langTag.lowercase().substringBefore('-')) {
+            "vi" -> Locale("vi", "VN")
+            "en" -> Locale.US
+            "zh" -> Locale.SIMPLIFIED_CHINESE
+            "ja" -> Locale.JAPAN
+            "ko" -> Locale.KOREA
+            "fr" -> Locale.FRANCE
+            "es" -> Locale("es", "ES")
+            else -> Locale(langTag)
+        }
+    }
+}

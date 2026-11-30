@@ -594,3 +594,46 @@ Lệnh sinh lại cả ba biến thể:
 python scripts/glossary_gen.py --refs .../vivosb/refs.jsonl --holdin 0-19   --mode rules --out test/quality/glossary_holdin_rules.txt
 python scripts/glossary_gen.py --refs .../vivosb/refs.jsonl --holdin 0-19   --mode dev-errors --hyp-json test/quality/local_vi40.json   --out test/quality/glossary_dev.txt
 ```
+
+## 14. TTS on-device — cái gì máy thật sự có `[LV-OD4]`
+
+Nguồn số: **device** (Redmi K70, model 23113RKC6C), engine `com.xiaomi.mibrain.speech`,
+APK debug dựng từ commit này, đo bằng `bench.TtsProbeActivity`:
+
+```bash
+adb shell am start -n com.livevoice.app/.bench.TtsProbeActivity
+adb shell run-as com.livevoice.app cat files/tts_voices.json
+```
+
+### 14.1 Kết quả
+
+| Câu hỏi | Kết quả đo |
+|---|---|
+| Engine có bao nhiêu voice | **4** (en-US, zh-Hans-CN, zh-CN, zh-Hant-TW) |
+| Voice `en` offline | **1** — `en (q300)`, `isNetworkConnectionRequired=false` |
+| Voice `vi` | **0** |
+| Đọc thử tiếng Anh (API thô) | `onStart` sau **16–25 ms**, `onDone` sau **2,99–3,34 s** cho 6 từ |
+| `AndroidTts.open("en")` | `ok=true`, `offline=true`, đọc được, `startLatencyMs=1` |
+| `AndroidTts.open("vi")` | `ok=false` — "máy chưa có gói ngôn ngữ 'vi-VN' cho TTS" |
+
+### 14.2 Đọc số này thế nào
+
+**VI→EN đọc được, hoàn toàn offline.** Voice `en-US` của engine Xiaomi không cần mạng, và
+độ trễ bắt đầu đọc 1–25 ms nằm dưới ngưỡng người nghe cảm nhận được — nó không phải nút cổ
+chai của pipeline (ASR + MT mới là, xem §10–11).
+
+**EN→VI không đọc được trên máy này.** Không phải lỗi code: engine không cài voice tiếng Việt
+nào. App phải nói đúng lý do đó, không được im lặng hay hứa "sẽ đọc". Đây là lý do
+`AndroidTts.Readiness` có trường `message`: UI hiện nguyên văn "máy chưa có gói ngôn ngữ
+'vi-VN' cho TTS" thay vì giả vờ thành công.
+
+Hệ quả cho tuyên bố sản phẩm: **"không phụ thuộc server" đúng cho dịch và cho chiều VI→EN.**
+Chiều EN→VI cần người dùng cài gói TTS tiếng Việt (Google TTS hoặc engine khác) — vẫn
+on-device, nhưng là bước cài đặt của người dùng, không phải thứ app tự có.
+
+### 14.3 Cái gì **chưa** chứng minh
+
+- Chưa đo `ttsMs` trong một phiên dịch thật (mic → ASR → MT → đọc). Số ở §14.1 là đo lớp TTS
+  độc lập; độ trễ đầu-cuối khi có phiên chạy vẫn là câu mở.
+- Chưa đo chất lượng nghe (MOS) — chỉ đo "có phát ra tiếng" và độ trễ.
+- Chưa thử trên máy có Google TTS + gói tiếng Việt, nên chưa biết chiều EN→VI nghe thế nào.

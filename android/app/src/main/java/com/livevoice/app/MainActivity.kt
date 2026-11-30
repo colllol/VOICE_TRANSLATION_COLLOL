@@ -1,6 +1,7 @@
 package com.livevoice.app
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -24,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -42,8 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -105,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 putExtra(TranslationService.EXTRA_SRC, cfg.sourceLang)
                 putExtra(TranslationService.EXTRA_TGT, cfg.targetLang)
                 putExtra(TranslationService.EXTRA_DIR, cfg.direction.wire)
+                putExtra(TranslationService.EXTRA_TTS, cfg.readAloud)
             }
             ContextCompat.startForegroundService(this, intent)
         }
@@ -125,6 +128,8 @@ data class SessionConfig(
     val direction: Direction,
     /** [TranslationService.MODE_LOCAL] hoặc [TranslationService.MODE_WS]. */
     val mode: String,
+    /** OD-4: đọc bản dịch bằng TTS hệ thống. */
+    val readAloud: Boolean = true,
 )
 
 private val LANGS = listOf(
@@ -165,6 +170,9 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
         var tgtLang by remember { mutableStateOf("vi") }
         var direction by remember { mutableStateOf(Direction.IN) }
         var mode by remember { mutableStateOf(TranslationService.MODE_LOCAL) }
+        val ctx = LocalContext.current
+        val prefs = remember { ctx.getSharedPreferences("lv_prefs", Context.MODE_PRIVATE) }
+        var readAloud by remember { mutableStateOf(prefs.getBoolean("readAloud", true)) }
 
         val running = ui.conn == ConnState.CONNECTING || ui.conn == ConnState.READY
 
@@ -196,11 +204,27 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
                         mode == TranslationService.MODE_WS, !running,
                     ) { mode = TranslationService.MODE_WS }
                     if (mode == TranslationService.MODE_LOCAL) {
-                        Text(
-                            "Đường on-device chỉ trả chữ trên màn hình. Chưa có TTS on-device " +
-                                "nên máy KHÔNG đọc bản dịch thành tiếng.",
-                            fontSize = 12.sp, color = Color(0xFF6D4C41),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Checkbox(
+                                checked = readAloud,
+                                enabled = !running,
+                                onCheckedChange = {
+                                    readAloud = it
+                                    prefs.edit().putBoolean("readAloud", it).apply()
+                                },
+                            )
+                            Column {
+                                Text("Đọc bản dịch thành tiếng", fontSize = 14.sp)
+                                Text(
+                                    "Dùng engine TTS của máy. Nếu engine chỉ có voice cần mạng, " +
+                                        "app sẽ báo rõ thay vì im lặng.",
+                                    fontSize = 11.sp, color = Color(0xFF616161),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -260,7 +284,7 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
                 Button(
                     onClick = {
                         onStart(
-                            SessionConfig(host, port, srcLang, tgtLang, direction, mode)
+                            SessionConfig(host, port, srcLang, tgtLang, direction, mode, readAloud)
                         )
                     },
                     enabled = !running,
