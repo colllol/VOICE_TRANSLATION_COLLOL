@@ -1,6 +1,9 @@
 package com.livevoice.app.summary
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Một endpoint kiểu `/chat/completions` dựng sẵn.
@@ -115,6 +118,14 @@ object SummaryPrefs {
         )
     }
 
+    /**
+     * Số lần cấu hình đã đổi. UI quan sát số này để nạp lại [SummaryConfig] ngay sau khi
+     * bấm Lưu — nếu chỉ `remember { load(ctx) }` thì tab Tóm tắt vẫn tưởng "chưa cấu hình"
+     * cho tới khi bị huỷ khỏi composition.
+     */
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision.asStateFlow()
+
     fun save(ctx: Context, cfg: SummaryConfig) {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putString(K_PRESET, cfg.presetId)
@@ -123,5 +134,6 @@ object SummaryPrefs {
             .putString(K_KEY, cfg.apiKey)
             .putBoolean(K_ENABLED, cfg.enabled)
             .apply()
+        _revision.value += 1
     }
 }

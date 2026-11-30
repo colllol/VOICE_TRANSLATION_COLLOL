@@ -99,7 +99,21 @@ Bong bóng sống đúng bằng vòng đời phiên dịch: bật khi phiên b�
 
 App phát bản dịch **ra loa thoại**. Trong demo, người B nghe trực tiếp tại chỗ, hoặc đặt điện thoại cạnh micro của cuộc gọi VoIP đang mở.
 
-App **không** chèn audio vào track outbound của ứng dụng gọi khác — Android không cho phép làm việc đó một cách tổng quát. Đây là giới hạn nền tảng, không phải lỗi cấu hình.
+App **không** chèn audio vào track outbound của ứng dụng gọi khác — đây là giới hạn nền tảng, không phải lỗi cấu hình.
+
+### Giao diện Game Space
+
+Màn hình chính theo phong cách Game Space: nền tối sâu, chip trạng thái phiên cạnh tên app, thanh điều hướng dưới cùng gồm 4 tab — **Dịch** (chính), **Lịch sử** (nhật ký câu đã dịch, có Xoá / Chép toàn bộ / Chia sẻ), **Tóm tắt** (gọi endpoint), **Cài đặt** (chọn preset tóm tắt, nhập key, bật/tắt). Chuyển tab có fade + slide nhẹ; nút nổi khi phiên chạy có vòng pulse theo trạng thái.
+
+### Vì sao đôi khi không nghe đọc bản dịch
+
+Engine TTS là của hệ điều hành, không phải của app. Máy chỉ có voice cho ngôn ngữ nào thì đọc được ngôn ngữ đó — app không tải voice. Khi thiếu gói (ví dụ máy Xiaomi chỉ có voice `en`/`zh`, không có `vi-VN`), app báo rõ **"Không đọc được bản dịch: máy chưa có gói ngôn ngữ 'vi-VN' cho TTS"** thay vì im lặng. Việc khởi tạo engine chạy ở nền nên không làm chậm lúc bắt đầu thu tiếng.
+
+### Tóm tắt hội thoại
+
+Tab **Tóm tắt** gửi toàn bộ nhật ký đang giữ trong RAM tới endpoint bạn tự cấu hình. Có sẵn 5 preset: **Groq** (miễn phí có hạn mức), **OpenRouter** (model `:free`), **gpt-4o-mini** (trả phí theo token), **Google AI Studio** (hạn mức miễn phí) và **Ollama trong LAN** (không cần key). Preset chỉ điền sẵn Base URL / model — bạn vẫn sửa được, và có thể trỏ tới bất kỳ server nào theo schema `/chat/completions`.
+
+App **không tự gửi gì** — chỉ khi bạn bấm nút "Tóm tắt cuộc trò chuyện" (hoặc nút "Tóm tắt" trong panel nổi). API key lưu dạng bản rõ trong bộ nhớ riêng của app (SharedPreferences `MODE_PRIVATE`), không vào repo và không ghi log. Nhật ký hội thoại chỉ nằm trong RAM, mất khi tắt app.
 
 ## 5. Kiểm thử không cần điện thoại
 
