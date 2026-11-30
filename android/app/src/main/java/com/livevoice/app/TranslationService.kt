@@ -54,6 +54,15 @@ class TranslationService : Service() {
     private var captureThread: Thread? = null
     @Volatile private var capturing = false
 
+    /**
+     * Số hiệu phiên, tăng mỗi lần mở phiên.
+     *
+     * Vì sao cần: khởi tạo TTS chạy ở thread nền và có thể xong SAU khi người dùng đã dừng
+     * phiên cũ rồi mở phiên mới. Không có số hiệu thì engine của phiên cũ sẽ gán đè lên
+     * [tts] và đọc bản dịch bằng sai ngôn ngữ.
+     */
+    @Volatile private var sessionGen = 0
+
     private var pipeline: OnDevicePipeline? = null
 
     /**
@@ -170,7 +179,10 @@ class TranslationService : Service() {
         // tiếng. Tách thread: thu tiếng và dịch chạy ngay; TTS bật sau nếu engine trả lời.
         // Hỏng TTS không chặn phiên dịch — chữ vẫn là kết quả chính.
         if (ttsOn) {
-            Thread({ initTts(targetLang) }, "lv-tts-init").apply { isDaemon = true; start() }
+            val gen = ++sessionGen
+            Thread({ initTts(targetLang, gen) }, "lv-tts-init").apply { isDaemon = true; start() }
+        } else {
+            sessionGen++
         }
         val ttsNote: String? = null
 
@@ -215,7 +227,7 @@ class TranslationService : Service() {
      * [TTS_OPEN_TIMEOUT_MS] dài hơn 8 s cũ vì giờ không còn chặn ai: engine chậm thì người
      * dùng vẫn dịch được bình thường, chỉ chưa nghe đọc.
      */
-    private fun initTts(targetLang: String) {
+    private fun initTts(targetLang: String, gen: Int) {
         val engine = runCatching {
             AndroidTts(this) { latency ->
                 SessionBus.update { s -> s.copy(metrics = s.metrics.copy(ttsMs = latency)) }
@@ -231,8 +243,9 @@ class TranslationService : Service() {
         val ready = runCatching { engine.open(targetLang, TTS_OPEN_TIMEOUT_MS) }
             .getOrElse { e -> AndroidTts.Readiness(false, "", "", false, e.message ?: "lỗi không rõ") }
 
-        // Phiên có thể đã dừng trong lúc chờ engine; đóng ngay để không giữ voice/socket.
-        if (!capturing) {
+        // Phiên có thể đã dừng — hoặc đã có phiên khác mở — trong lúc chờ engine.
+        // Đóng ngay để không giữ voice/socket và không đọc bằng sai ngôn ngữ.
+        if (!capturing || gen != sessionGen) {
             runCatching { engine.close() }
             return
         }
