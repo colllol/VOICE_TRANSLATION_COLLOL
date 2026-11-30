@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Nút nổi kiểu Game Turbo: cần quyền vẽ đè lên ứng dụng khác.
+         Đây là quyền "đặc biệt" — không xin bằng requestPermissions mà phải mở
+         màn hình cài đặt qua ACTION_MANAGE_OVERLAY_PERMISSION (xem MainActivity). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
     <!-- OD-4: Android 11+ chỉ thấy engine TTS nếu khai báo visibility. -->
@@ -36,5 +41,13 @@
             android:name=".TranslationService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Overlay là lớp hiển thị thuần, KHÔNG phải foreground service:
+             không khai báo foregroundServiceType, không gọi startForeground,
+             vì gắn type mà không startForeground sẽ bị hệ thống kill sau ~5 s. -->
+        <service
+            android:name=".OverlayService"
+            android:exported="false" />
+
     </application>
 </manifest>

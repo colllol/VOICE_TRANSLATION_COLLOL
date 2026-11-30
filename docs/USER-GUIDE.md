@@ -83,6 +83,18 @@ APK này ký bằng **debug key** — dùng cho demo nội bộ, không phát h�
 
 Nhấn **Dừng** để kết thúc. Trạng thái và provider đang chạy hiển thị ngay trên màn hình.
 
+### Nút nổi khi đang ở app khác
+
+Trong LiveVoice, mục **Nút nổi** cho biết đã cấp quyền "Hiển thị trên ứng dụng khác" chưa; nếu chưa, nhấn **Cấp quyền nút nổi** để mở đúng màn hình cài đặt của hệ thống.
+
+Khi phiên dịch chạy, một bong bóng tròn hiện ở mép trái màn hình và nằm trên các app khác:
+
+- **Chạm** bong bóng → mở bảng *Nghe được* / *Bản dịch* / metrics, kèm hai nút **Mở app** và **Dừng**.
+- **Kéo** để đổi vị trí; bong bóng bị kẹp trong màn hình nên không thể kéo mất.
+- Chấm màu trong bong bóng là trạng thái phiên: xanh đang dịch, vàng đang khởi động, đỏ lỗi, xám chưa chạy.
+
+Bong bóng sống đúng bằng vòng đời phiên dịch: bật khi phiên bắt đầu, gỡ khi phiên dừng. Chưa cấp quyền thì phiên vẫn dịch bình thường, chỉ không có bong bóng.
+
 ### Cách âm thanh đến tai người nghe
 
 App phát bản dịch **ra loa thoại**. Trong demo, người B nghe trực tiếp tại chỗ, hoặc đặt điện thoại cạnh micro của cuộc gọi VoIP đang mở.

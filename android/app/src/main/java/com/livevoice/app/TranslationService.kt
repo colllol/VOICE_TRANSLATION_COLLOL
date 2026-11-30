@@ -92,6 +92,10 @@ class TranslationService : Service() {
         }
 
         startForegroundCompat()
+        // Nút nổi sống đúng bằng vòng đời phiên dịch: bật ngay sau khi service lên
+        // foreground (lúc đó startService hợp lệ), tắt trong stopSession(). Overlay
+        // tự bỏ qua nếu người dùng chưa cấp quyền vẽ đè.
+        OverlayService.show(this)
         SessionBus.update {
             it.copy(conn = ConnState.CONNECTING, errorMsg = null, hud = HudState(), metrics = MetricsView())
         }
@@ -402,6 +406,8 @@ class TranslationService : Service() {
         tts = null
 
         SessionBus.setConn(ConnState.DISCONNECTED)
+        // Gỡ nút nổi cùng lúc với phiên: tránh bubble mồ côi trỏ vào state đã chết.
+        OverlayService.hide(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 

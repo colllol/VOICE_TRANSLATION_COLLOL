@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +60,9 @@ import com.livevoice.app.mt.MtTranslator
 
 class MainActivity : ComponentActivity() {
 
+    /** Quyền vẽ đè (nút nổi). Đọc lại ở onResume vì người dùng cấp trong Settings. */
+    private val overlayGranted = mutableStateOf(false)
+
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             if (result[Manifest.permission.RECORD_AUDIO] == true) {
@@ -77,8 +82,31 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     onStart = { cfg -> ensurePermissionsThenStart(cfg) },
                     onStop = { stopService() },
+                    overlayGranted = overlayGranted.value,
+                    onRequestOverlay = { requestOverlayPermission() },
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Quyền này cấp/thu ở màn hình hệ thống, không có callback → phải đọc lại mỗi lần quay về.
+        overlayGranted.value = canDrawOverlays()
+    }
+
+    private fun canDrawOverlays(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+
+    private fun requestOverlayPermission() {
+        // SYSTEM_ALERT_WINDOW là quyền "đặc biệt": không có dialog runtime, chỉ mở được
+        // màn hình cài đặt của từng app (ACTION_MANAGE_OVERLAY_PERMISSION).
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName"),
+        )
+        runCatching { startActivity(intent) }.onFailure {
+            SessionBus.setError("Không mở được màn hình cấp quyền nút nổi trên máy này.")
         }
     }
 
@@ -161,7 +189,12 @@ private fun connColor(s: ConnState) = when (s) {
 }
 
 @Composable
-private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
+private fun MainScreen(
+    onStart: (SessionConfig) -> Unit,
+    onStop: () -> Unit,
+    overlayGranted: Boolean,
+    onRequestOverlay: () -> Unit,
+) {
     val ui by SessionBus.state.collectAsStateWithLifecycle()
 
     var host by remember { mutableStateOf("192.168.1.10") }
@@ -296,6 +329,36 @@ private fun MainScreen(onStart: (SessionConfig) -> Unit, onStop: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)),
                     modifier = Modifier.weight(1f),
                 ) { Text("Dừng") }
+            }
+
+            // ---- Nút nổi (overlay) ----
+            // Bubble chỉ vẽ được khi app có SYSTEM_ALERT_WINDOW. Chưa cấp thì vẫn chạy
+            // dịch bình thường, chỉ mất phần bubble nổi.
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Nút nổi: ", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (overlayGranted) "đã cấp quyền" else "chưa cấp quyền",
+                            color = if (overlayGranted) Color(0xFF2E7D32) else Color(0xFFC62828),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Text(
+                        if (overlayGranted) {
+                            "Khi phiên dịch chạy, bong bóng nổi hiện ở mép phải màn hình. " +
+                                "Kéo để di chuyển, chạm để mở bảng câu gốc / bản dịch."
+                        } else {
+                            "Cần cấp quyền \"Hiển thị trên ứng dụng khác\" để bong bóng nổi hoạt động."
+                        },
+                        fontSize = 13.sp,
+                    )
+                    if (!overlayGranted) {
+                        Button(onClick = onRequestOverlay, modifier = Modifier.fillMaxWidth()) {
+                            Text("Cấp quyền nút nổi")
+                        }
+                    }
+                }
             }
 
             // ---- Trạng thái ----
