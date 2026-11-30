@@ -21,6 +21,7 @@ import com.livevoice.app.local.AndroidTts
 import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
+import com.livevoice.app.summary.Transcript
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -92,6 +93,9 @@ class TranslationService : Service() {
         }
 
         startForegroundCompat()
+        // Nhật ký hội thoại reset mỗi phiên: bản tóm tắt phải ứng với đúng phiên người dùng
+        // đang chạy, không lẫn câu của lần trước.
+        Transcript.start()
         // Nút nổi sống đúng bằng vòng đời phiên dịch: bật ngay sau khi service lên
         // foreground (lúc đó startService hợp lệ), tắt trong stopSession(). Overlay
         // tự bỏ qua nếu người dùng chưa cấp quyền vẽ đè.
@@ -294,6 +298,10 @@ class TranslationService : Service() {
             )
         }
         Log.i(TAG, "câu ${audioMs}ms → asr ${out.asrMs}ms, mt ${out.mtMs}ms: \"${out.sourceText}\"")
+
+        // Ghi vào nhật ký hội thoại để tóm tắt về sau. Chỉ giữ trong RAM (xem Transcript),
+        // và chỉ ghi câu đã qua ASR — câu rỗng đã bị lọc ở trên.
+        Transcript.append(out.sourceText, out.translated ?: "")
 
         // OD-4: đọc bản dịch. speak() chỉ xếp hàng; độ trễ tới lúc engine thật sự phát
         // được báo lại qua callback và ghi vào metrics.ttsMs.

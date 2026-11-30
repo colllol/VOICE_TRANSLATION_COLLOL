@@ -81,4 +81,8 @@ dependencies {
     // Quy tắc chọn model ASR là logic thuần (không gọi Android), nên kiểm bằng unit test
     // trên JVM: `./gradlew :app:testDebugUnitTest --tests '*AsrModelsTest'`.
     testImplementation("junit:junit:4.13.2")
+    // android.jar dùng khi chạy unit test là bản "stub" — org.json trong đó ném
+    // RuntimeException("Stub!"). Kéo org.json thật vào classpath test để kiểm được phần
+    // đọc JSON của Summarizer mà không cần thiết bị.
+    testImplementation("org.json:json:20240303")
 }
