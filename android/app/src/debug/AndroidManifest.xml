@@ -7,6 +7,11 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <!-- Công cụ đo: bơm câu mẫu vào Transcript để kiểm luồng tóm tắt mà không cần nói
+             vào micro. Chỉ có ở bản debug, không có intent-filter. -->
+        <receiver
+            android:name=".bench.SeedTranscriptReceiver"
+            android:exported="true" />
         <activity
             android:name=".bench.AsrBenchActivity"
             android:exported="true"
