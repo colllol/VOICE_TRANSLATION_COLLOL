@@ -44,6 +44,18 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Hướng dẫn đầy đủ: [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) (viết ở P5).
 
+### Phát hành bản build lên GitHub Releases
+
+```bash
+scripts/release_android.sh              # build lại rồi phát hành
+scripts/release_android.sh --no-build   # dùng APK đã build sẵn
+```
+
+Mỗi lần chạy tạo một tag `v<versionName>-b<N>` trên nhánh `voice-plugin-v2`, một
+release **prerelease** kèm `livevoice-<version>-b<N>-debug.apk`, và ghi commit +
+SHA-256 vào mô tả release. Script tự chặn khi working tree bẩn, khi HEAD chưa
+push, hoặc khi tag đã tồn tại.
+
 ## Tài liệu
 
 | File | Nội dung |
