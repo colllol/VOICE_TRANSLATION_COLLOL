@@ -19,6 +19,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.livevoice.app.summary.SummaryController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,8 +63,13 @@ class OverlayService : Service() {
     private var sourceText: TextView? = null
     private var targetText: TextView? = null
     private var metricsText: TextView? = null
+    private var summaryStatus: TextView? = null
+    private var summaryPreview: TextView? = null
 
     private var expanded = false
+
+    /** Job vẽ vòng pulse quanh bubble; null khi phiên không ở trạng thái "đang nghe". */
+    private var pulseJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -109,7 +115,6 @@ class OverlayService : Service() {
         }
         view.addView(dot, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
         dotView = dot
-
         val params = WindowManager.LayoutParams(
             size, size,
             overlayType(),
@@ -128,6 +133,44 @@ class OverlayService : Service() {
         bubble = view
 
         observeState()
+        startPulseIfListening(SessionBus.state.value)
+    }
+
+    /**
+     * Hiệu ứng "đang nghe": vòng pulse lan từ bubble khi phiên đang chạy.
+     * Vì sao tự vẽ bằng ValueAnimator thay vì dùng animation hệ thống: cửa sổ overlay
+     * không thuộc cửa sổ Activity nên transition hệ thống không áp dụng được.
+     */
+    private fun startPulseIfListening(ui: UiState) {
+        pulseJob?.cancel()
+        if (ui.conn != ConnState.READY) {
+            // Không chạy phiên → tắt pulse và trả viền về màu tĩnh của trạng thái hiện tại.
+            (bubble as? FrameLayout)?.background = ring(dp(52), dp(15), 0xE6101014.toInt(), 0xFF3DDC84.toInt())
+            return
+        }
+        pulseJob = scope.launch {
+            val b = bubble ?: return@launch
+            var t = 0f
+            while (true) {
+                t = (t + 0.04f) % 1f
+                // Alpha giảm dần theo t: vòng loang ra rồi mờ dần, lặp liên tục.
+                val ringSize = (dp(52) + t * dp(20)).toInt()
+                // 0x66/255.0 đưa alpha về [0,1) — GradientDrawable.setStroke nhận alpha 8 bit
+                // cao nhất, nhân 255 ở đây rồi shl lên khỏi che dấu thông tin.
+                b.background = ringPulse(ringSize, ((1f - t) * 0x66 / 255.0).toFloat())
+                b.invalidate()
+                kotlinx.coroutines.delay(33) // ~30fps, đủ mượt mà không đốt CPU
+            }
+        }
+    }
+
+    /** Vòng pulse: fill trong suốt, chỉ viền accent alpha thay đổi. */
+    private fun ringPulse(sizePx: Int, alphaFrac: Float) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setSize(sizePx, sizePx)
+        setColor(Color.TRANSPARENT)
+        // alphaFrac ∈ [0,1] → đổi thành 8 bit rồi shl lên byte alpha cao nhất.
+        setStroke(dp(2), ((alphaFrac * 255).toInt() shl 24) or 0x3DDC84)
     }
 
     // ------------------------------------------------------------- panel ----
@@ -209,7 +252,27 @@ class OverlayService : Service() {
         metricsText = metrics
         root.addView(metrics)
 
-        // ---- hàng nút: Dừng / Mở app ----
+        // ---- khu Tóm tắt: bấm mới gọi, panel chỉ hiển thị trạng thái + 3 dòng đầu ----
+        root.addView(pill("Tóm tắt", 0xFF1E3A2A.toInt(), 0xFF3DDC84.toInt()) {
+            // Gọi với applicationContext: service context sống đủ lâu, không dính Activity.
+            SummaryController.summarize(applicationContext)
+        })
+        val sumStatus = TextView(this).apply {
+            setTextColor(0xFF38BDF8.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 1
+        }
+        summaryStatus = sumStatus
+        root.addView(sumStatus)
+        val sumPreview = TextView(this).apply {
+            setTextColor(0xFFB0BEC5.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            maxLines = 3
+        }
+        summaryPreview = sumPreview
+        root.addView(sumPreview)
+
+        // ---- hàng nút: Mở app (tab Tóm tắt) / Dừng ----
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -271,6 +334,8 @@ class OverlayService : Service() {
         sourceText = null
         targetText = null
         metricsText = null
+        summaryStatus = null
+        summaryPreview = null
     }
 
     // ------------------------------------------------------------- state ----
@@ -278,16 +343,27 @@ class OverlayService : Service() {
     private fun observeState() {
         job?.cancel()
         job = scope.launch {
-            SessionBus.state.collect { render(it) }
+            launch {
+                SessionBus.state.collect {
+                    render(it)
+                    // Pulse phải bật/tắt theo state, không chỉ theo vòng đời service.
+                    startPulseIfListening(it)
+                }
+            }
+            // Luồng riêng cho tóm tắt: SummaryController không đi qua SessionBus, nên không
+            // có gì kích hoạt render() khi nó chuyển Running → Done.
+            launch { SummaryController.state.collect { renderSummary() } }
         }
     }
 
     /** Vẽ lại theo state. Luôn ở main thread (scope dùng Main.immediate). */
     private fun render(ui: UiState) {
+        // Bảng màu trạng thái khớp với GsTheme của app: xanh đang chạy, amber đang xử lý,
+        // đỏ lỗi, xám chưa chạy.
         val color = when (ui.conn) {
             ConnState.READY -> 0xFF3DDC84.toInt()
-            ConnState.CONNECTING -> 0xFFFFC107.toInt()
-            ConnState.ERROR -> 0xFFEF5350.toInt()
+            ConnState.CONNECTING -> 0xFFF59E0B.toInt()
+            ConnState.ERROR -> 0xFFEF4444.toInt()
             else -> 0xFF78909C.toInt()
         }
         dotView?.background = circle(dp(18), color)
@@ -314,6 +390,47 @@ class OverlayService : Service() {
             }
         }
         metricsText?.setTextColor(if (ui.errorMsg != null) 0xFFEF9A9A.toInt() else 0xFF78909C.toInt())
+
+        renderSummary()
+    }
+
+    /**
+     * Khu tóm tắt trong panel: chỉ đọc state của SummaryController, không tự gọi gì.
+     *
+     * Vì sao phải là hàm riêng: SummaryController chạy ở thread của nó và không đẩy gì vào
+     * SessionBus. Nếu chỉ vẽ trong [render] thì kết quả tóm tắt chỉ hiện khi tình cờ có một
+     * câu dịch mới — đúng lỗi quan sát được trên máy: bấm "Tóm tắt", request đi, panel im lặng.
+     */
+    private fun renderSummary() {
+        when (val s = SummaryController.state.value) {
+            is SummaryController.State.Idle -> {
+                summaryStatus?.text = ""
+                summaryPreview?.text = ""
+            }
+            is SummaryController.State.Running -> {
+                summaryStatus?.text = "Tóm tắt: đang chạy…"
+                summaryStatus?.setTextColor(0xFF38BDF8.toInt())
+                summaryPreview?.text = ""
+            }
+            is SummaryController.State.Done -> {
+                summaryStatus?.text = "Tóm tắt: xong"
+                summaryStatus?.setTextColor(0xFF3DDC84.toInt())
+                // Chỉ 3 dòng đầu — panel nổi phải gọn; toàn văn ở tab Tóm tắt trong app.
+                // Bỏ ký hiệu Markdown: panel dùng TextView thường nên "## Tóm tắt" sẽ hiện
+                // nguyên dấu thăng, trông như lỗi.
+                summaryPreview?.text = s.text.lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { it.removePrefix("## ").removePrefix("- [ ]").removePrefix("- ") }
+                    .take(3)
+                    .joinToString("\n")
+            }
+            is SummaryController.State.Failed -> {
+                summaryStatus?.text = "Tóm tắt: lỗi"
+                summaryStatus?.setTextColor(0xFFEF4444.toInt())
+                summaryPreview?.text = s.message
+            }
+        }
     }
 
     // ------------------------------------------------------------- utils ----

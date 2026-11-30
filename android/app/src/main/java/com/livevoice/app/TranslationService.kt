@@ -56,7 +56,12 @@ class TranslationService : Service() {
 
     private var pipeline: OnDevicePipeline? = null
 
-    /** OD-4: engine TTS hệ thống, null khi người dùng tắt đọc hoặc khởi tạo hỏng. */
+    /**
+     * OD-4: engine TTS hệ thống, null khi người dùng tắt đọc hoặc khởi tạo hỏng.
+     * Ghi từ thread `lv-tts-init`, đọc từ thread worker → phải @Volatile để không đọc
+     * phải giá trị cũ đã cache.
+     */
+    @Volatile
     private var tts: AndroidTts? = null
 
     /** Hàng đợi câu chờ nhận dạng. Có biên vì whisper chậm hơn thời gian thực trên máy yếu. */
@@ -158,25 +163,16 @@ class TranslationService : Service() {
         }
         this.pipeline = pipeline
 
-        // OD-4: engine TTS hệ thống. Hỏng thì không chặn phiên dịch — chữ vẫn là kết quả
-        // chính, đọc lên chỉ là lớp phụ; nhưng phải nói rõ vì sao không đọc.
-        val ttsInfo = if (!ttsOn) null else runCatching {
-            AndroidTts(this) { latency ->
-                SessionBus.update { s -> s.copy(metrics = s.metrics.copy(ttsMs = latency)) }
-            }.also { it.open(targetLang) }
-        }.getOrElse { e ->
-            Log.w(TAG, "khởi tạo TTS hỏng: ${e.message}")
-            null
+        // OD-4: engine TTS hệ thống, khởi tạo TRÊN THREAD RIÊNG.
+        // Vì sao không gọi open() ngay tại đây: open() chờ callback onInit tối đa 8 s.
+        // Log trên Redmi K70 (engine com.xiaomi.mibrain.speech) cho thấy engine nhận kết nối
+        // nhưng không bao giờ gọi onInit, nên bấm "Bắt đầu" phải đợi đủ 8 s mới thấy app thu
+        // tiếng. Tách thread: thu tiếng và dịch chạy ngay; TTS bật sau nếu engine trả lời.
+        // Hỏng TTS không chặn phiên dịch — chữ vẫn là kết quả chính.
+        if (ttsOn) {
+            Thread({ initTts(targetLang) }, "lv-tts-init").apply { isDaemon = true; start() }
         }
-        this.tts = ttsInfo
-        val ttsReady = ttsInfo?.readiness
-        val ttsNote: String? = when {
-            !ttsOn -> null
-            ttsInfo == null -> "Không khởi tạo được TTS — phiên này chỉ hiện chữ, không đọc."
-            ttsReady == null || !ttsReady.ok -> "Không đọc được bản dịch: ${ttsReady?.message}"
-            !ttsReady.offline -> ttsReady.message
-            else -> null
-        }
+        val ttsNote: String? = null
 
         worker = ThreadPoolExecutor(
             1, 1, 0L, TimeUnit.MILLISECONDS,
@@ -190,8 +186,8 @@ class TranslationService : Service() {
                 engine = EngineInfo(
                     asr = report.asrModelId,
                     nmt = if (report.mtOk) "marian-$sourceLang-$targetLang" else "",
-                    // Nhãn thật của engine TTS đang dùng; rỗng nghĩa là không đọc.
-                    tts = ttsReady?.takeIf { it.ok }?.label ?: "",
+                    // Nhãn thật do initTts() điền sau khi engine trả lời; rỗng = chưa/không đọc.
+                    tts = "",
                     vad = "energy-frame",
                     budgetMs = 0,
                 ),
@@ -212,6 +208,52 @@ class TranslationService : Service() {
         capturing = true
         captureThread = Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
     }
+
+    /**
+     * Khởi tạo engine TTS ở nền rồi công bố kết quả.
+     *
+     * [TTS_OPEN_TIMEOUT_MS] dài hơn 8 s cũ vì giờ không còn chặn ai: engine chậm thì người
+     * dùng vẫn dịch được bình thường, chỉ chưa nghe đọc.
+     */
+    private fun initTts(targetLang: String) {
+        val engine = runCatching {
+            AndroidTts(this) { latency ->
+                SessionBus.update { s -> s.copy(metrics = s.metrics.copy(ttsMs = latency)) }
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "khởi tạo TTS hỏng: ${e.message}")
+            SessionBus.update { s ->
+                s.copy(errorMsg = appendNote(s.errorMsg, "Không đọc được bản dịch: ${e.message}"))
+            }
+            return
+        }
+
+        val ready = runCatching { engine.open(targetLang, TTS_OPEN_TIMEOUT_MS) }
+            .getOrElse { e -> AndroidTts.Readiness(false, "", "", false, e.message ?: "lỗi không rõ") }
+
+        // Phiên có thể đã dừng trong lúc chờ engine; đóng ngay để không giữ voice/socket.
+        if (!capturing) {
+            runCatching { engine.close() }
+            return
+        }
+
+        if (ready.ok) {
+            tts = engine
+            Log.i(TAG, "TTS sẵn sàng: ${ready.label} (offline=${ready.offline})")
+            SessionBus.update { s -> s.copy(engine = s.engine.copy(tts = ready.label)) }
+            if (!ready.offline) Log.w(TAG, ready.message ?: "voice cần mạng")
+        } else {
+            runCatching { engine.close() }
+            Log.w(TAG, "TTS không dùng được: ${ready.message}")
+            SessionBus.update { s ->
+                s.copy(errorMsg = appendNote(s.errorMsg, "Không đọc được bản dịch: ${ready.message}"))
+            }
+        }
+    }
+
+    /** Ghép ghi chú vào errorMsg mà không xoá cảnh báo có sẵn. */
+    private fun appendNote(current: String?, note: String): String =
+        if (current.isNullOrBlank()) note else "$current $note"
 
     private fun captureLoopLocal(sourceLang: String) {
         val record = openRecord() ?: return
@@ -463,6 +505,12 @@ class TranslationService : Service() {
         const val EXTRA_DIR = "dir"
         const val EXTRA_SID = "sid"
         const val EXTRA_MODE = "mode"
+
+        /**
+         * OD-4: chờ engine TTS trả lời onInit. Dài hơn 8 s cũ vì khởi tạo đã chạy nền,
+         * không còn làm chậm lúc bắt đầu phiên.
+         */
+        private const val TTS_OPEN_TIMEOUT_MS = 12_000L
 
         /** OD-4: `false` = không đọc bản dịch bằng TTS (mặc định đọc). */
         const val EXTRA_TTS = "tts"
