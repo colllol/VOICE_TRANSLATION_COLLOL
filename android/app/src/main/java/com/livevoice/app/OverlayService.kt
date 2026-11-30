@@ -448,11 +448,14 @@ class OverlayService : Service() {
         }
 
         fun hide(context: Context) {
-            val intent = Intent(context, OverlayService::class.java).setAction(ACTION_HIDE)
-            // startService có thể bị chặn khi app ở background; stopService luôn hợp lệ và
-            // vẫn kích hoạt onDestroy() → removeAll(). Dùng làm đường lui để không sót bubble.
-            runCatching { context.startService(intent) }
-                .onFailure { runCatching { context.stopService(intent) } }
+            // Dùng stopService, KHÔNG dùng startService(ACTION_HIDE): hide() được gọi từ
+            // TranslationService.stopSession(), mà hàm đó còn chạy trong onDestroy() —
+            // startService lúc service đang chết có thể dựng lại overlay thành cửa sổ mồ
+            // côi (và bị chặn khi app ở background). stopService luôn hợp lệ, và vẫn đi
+            // qua onDestroy() → removeAll() nên gỡ sạch mọi cửa sổ.
+            runCatching {
+                context.stopService(Intent(context, OverlayService::class.java))
+            }
         }
     }
 }
