@@ -205,6 +205,9 @@ fun SummaryTab(onOpenSettings: () -> Unit) {
     val rev by SummaryPrefs.revision.collectAsStateWithLifecycle()
     val cfg = remember(rev) { SummaryPrefs.load(ctx) }
     val clipboard = LocalClipboardManager.current
+    // Theo dõi số câu đang giữ: chưa có câu nào thì bấm "Tóm tắt" chỉ nhận về lỗi
+    // "hội thoại rỗng" — chặn trước và nói rõ cần làm gì.
+    val lines by Transcript.lines.collectAsStateWithLifecycle()
 
     Column(
         Modifier
@@ -214,7 +217,8 @@ fun SummaryTab(onOpenSettings: () -> Unit) {
     ) {
         Text("Tóm tắt cuộc trò chuyện", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = GsTheme.textPrimary)
 
-        val canCall = cfg.readyToCall()
+        val configured = cfg.readyToCall()
+        val canCall = configured && lines.isNotEmpty()
 
         when (val s = state) {
             is SummaryController.State.Idle -> {
@@ -225,10 +229,16 @@ fun SummaryTab(onOpenSettings: () -> Unit) {
                                 "để sinh bản tóm tắt.",
                             fontSize = 13.sp, color = GsTheme.textSecondary,
                         )
-                        if (!canCall) {
+                        if (!configured) {
                             Text(
                                 "Chưa bật hoặc chưa cấu hình. Mở tab \"Cài đặt\" để chọn preset, " +
                                     "nhập API key và bật công tắc \"Bật tóm tắt\".",
+                                fontSize = 13.sp, color = GsTheme.amber,
+                            )
+                        } else if (lines.isEmpty()) {
+                            Text(
+                                "Chưa có câu nào trong nhật ký. Bắt đầu một phiên dịch ở tab " +
+                                    "\"Dịch\" — nhật ký chỉ giữ trong RAM và mất khi tắt app.",
                                 fontSize = 13.sp, color = GsTheme.amber,
                             )
                         }
