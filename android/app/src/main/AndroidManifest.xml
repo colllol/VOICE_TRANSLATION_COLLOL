@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Bắt âm thanh cuộc gọi (Meet/Zalo): Android chỉ cho app đọc phần âm thanh mà
+         chính app kia phát ra nếu có phiên MediaProjection do người dùng đồng ý. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Nút nổi kiểu Game Turbo: cần quyền vẽ đè lên ứng dụng khác.
@@ -40,7 +43,7 @@
         <service
             android:name=".TranslationService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="microphone|mediaProjection" />
 
         <!-- Overlay là lớp hiển thị thuần, KHÔNG phải foreground service:
              không khai báo foregroundServiceType, không gọi startForeground,

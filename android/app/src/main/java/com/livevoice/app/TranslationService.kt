@@ -7,17 +7,24 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
 import com.livevoice.app.local.AndroidTts
+import com.livevoice.app.local.CaptureResampler
 import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
@@ -96,17 +103,34 @@ class TranslationService : Service() {
         val sourceLang = intent.getStringExtra(EXTRA_SRC) ?: "en"
         val targetLang = intent.getStringExtra(EXTRA_TGT) ?: "vi"
         val direction = Direction.fromWire(intent.getStringExtra(EXTRA_DIR) ?: "in")
+        // Nguồn âm thanh: micro (mặc định) hoặc âm thanh phát ra từ app khác (Meet/Zalo).
+        val source = if (mode == MODE_LOCAL) intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_MIC else SOURCE_MIC
 
-        // Fail-closed: thiếu quyền micro → báo lỗi, không crash.
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            SessionBus.setError("Thiếu quyền RECORD_AUDIO — không thể thu âm.")
-            stopSelf()
-            return
+        // Thứ tự bắt buộc: Android 14+ chỉ cho tạo phiên chia sẻ sau khi service đã vào
+        // foreground với type `mediaProjection`. Làm ngược lại sẽ ném SecurityException.
+        startForegroundCompat(withProjection = source == SOURCE_CALL)
+
+        // Trong cuộc gọi, Android cấp micro riêng cho app đang gọi và trả buffer rỗng cho app
+        // khác (log AudioRecordImpl [mute] f:0). Đường duy nhất còn lại là đọc phần âm thanh
+        // mà app gọi đang phát ra — cần phiên MediaProjection do người dùng đồng ý.
+        val projection = if (source == SOURCE_CALL) {
+            // Không cần RECORD_AUDIO cho đường này, nhưng vẫn cần notification + foreground.
+            openProjection(intent) ?: run {
+                stopSelf()
+                return
+            }
+        } else {
+            // Fail-closed: thiếu quyền micro → báo lỗi, không crash.
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                SessionBus.setError("Thiếu quyền RECORD_AUDIO — không thể thu âm.")
+                stopSelf()
+                return
+            }
+            null
         }
 
-        startForegroundCompat()
         // Nhật ký hội thoại reset mỗi phiên: bản tóm tắt phải ứng với đúng phiên người dùng
         // đang chạy, không lẫn câu của lần trước.
         Transcript.start()
@@ -119,7 +143,7 @@ class TranslationService : Service() {
         }
 
         if (mode == MODE_LOCAL) {
-            startLocalSession(sourceLang, targetLang, intent.getBooleanExtra(EXTRA_TTS, true))
+            startLocalSession(sourceLang, targetLang, intent.getBooleanExtra(EXTRA_TTS, true), source, projection)
         } else {
             startWsSession(intent, sourceLang, targetLang, direction)
         }
@@ -146,7 +170,13 @@ class TranslationService : Service() {
 
     // ------------------------------------------------------------- LOCAL ----
 
-    private fun startLocalSession(sourceLang: String, targetLang: String, ttsOn: Boolean) {
+    private fun startLocalSession(
+        sourceLang: String,
+        targetLang: String,
+        ttsOn: Boolean,
+        source: String = SOURCE_MIC,
+        projection: MediaProjection? = null,
+    ) {
         val asrDir = OnDevicePipeline.asrDir(filesDir)
         val mtRoot = MtTranslator.rootDir(filesDir)
         // Tạo file mẫu trước khi đọc: người dùng mở app lần đầu đã thấy cú pháp trong
@@ -218,7 +248,11 @@ class TranslationService : Service() {
         if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
 
         capturing = true
-        captureThread = Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
+        captureThread = if (source == SOURCE_CALL && projection != null) {
+            Thread({ captureLoopPlayback(projection, sourceLang) }, "lv-audio-capture").apply { start() }
+        } else {
+            Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
+        }
     }
 
     /**
@@ -403,8 +437,9 @@ class TranslationService : Service() {
      * Cả frame là số 0 tuyệt đối? Micro thật không bao giờ như vậy (luôn có nhiễu nền cỡ vài
      * đơn vị), nên đây là dấu hiệu OS đang trả buffer rỗng cho app.
      */
-    private fun isDigitalZero(pcm: ByteArray, len: Int): Boolean {
-        for (i in 0 until len) if (pcm[i] != 0.toByte()) return false
+    private fun isDigitalZero(pcm: ByteArray, len: Int, offset: Int = 0): Boolean {
+        val end = offset + len
+        for (i in offset until end) if (pcm[i] != 0.toByte()) return false
         return true
     }
 
@@ -482,12 +517,235 @@ class TranslationService : Service() {
         Log.i(TAG, "kết thúc thu (seq=$seq)")
     }
 
+    // -------------------------------------------------- CALL AUDIO (Meet) ----
+
+    /**
+     * Dựng phiên [MediaProjection] từ kết quả người dùng đã đồng ý ở MainActivity.
+     *
+     * Vì sao phải có bước này: Android không cho app đọc tiếng của app khác qua micro —
+     * trong cuộc gọi, app gọi giữ micro độc quyền và app khác chỉ nhận buffer rỗng.
+     * `AudioPlaybackCapture` là API hợp pháp duy nhất để lấy phần âm thanh đang phát ra,
+     * và nó bắt buộc đi kèm một phiên MediaProjection do người dùng bấm đồng ý.
+     */
+    private fun openProjection(intent: Intent): MediaProjection? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            SessionBus.setError(
+                "Máy chạy Android cũ hơn 10 nên không có API chia sẻ âm thanh cuộc gọi. " +
+                    "Dùng nguồn micro, hoặc dùng bản dịch của chính app gọi."
+            )
+            return null
+        }
+        val code = intent.getIntExtra(EXTRA_PROJ_CODE, Int.MIN_VALUE)
+        @Suppress("DEPRECATION")
+        val data: Intent? = intent.getParcelableExtra(EXTRA_PROJ_DATA)
+        if (code == Int.MIN_VALUE || data == null) {
+            SessionBus.setError(
+                "Chưa có quyền chia sẻ âm thanh. Bấm Bắt đầu rồi đồng ý hộp thoại " +
+                    "\"Bắt đầu ghi hoặc chia sẻ màn hình\" của hệ thống."
+            )
+            return null
+        }
+        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        val proj = runCatching { mgr?.getMediaProjection(code, data) }.getOrNull()
+        if (proj == null) {
+            SessionBus.setError("Không mở được phiên chia sẻ âm thanh. Thử bấm Bắt đầu lại.")
+            return null
+        }
+        // Người dùng tắt chia sẻ từ thanh thông báo → dừng phiên cho khớp trạng thái thật.
+        proj.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                Log.i(TAG, "phiên chia sẻ âm thanh bị đóng — dừng thu")
+                if (capturing) { stopSession(); stopSelf() }
+            }
+        }, Handler(Looper.getMainLooper()))
+        projectionRef = proj
+        return proj
+    }
+
+    /** Giữ tham chiếu để đóng đúng lúc dừng phiên (rò phiên sẽ hiện biểu tượng chia sẻ mãi). */
+    private var projectionRef: MediaProjection? = null
+
+    /**
+     * Thu **âm thanh phát ra** từ app khác (Meet/Zalo) rồi đưa qua cùng đường xử lý với micro.
+     *
+     * Khác captureLoopLocal ở hai điểm, cả hai đều do nguồn âm thanh khác:
+     * - tần số lấy mẫu do thiết bị quyết định (48 kHz trên máy này) nên phải hạ xuống 16 kHz;
+     * - "toàn số 0" ở đây **không** phải micro bị chặn mà là chưa ai nói, nên chỉ nhắc nhẹ
+     *   chứ không kết luận hỏng.
+     */
+    private fun captureLoopPlayback(projection: MediaProjection, sourceLang: String) {
+        val record = openPlaybackRecord(projection) ?: return
+        val segmenter = UtteranceSegmenter()
+        val rate = record.sampleRate
+        val resampler = CaptureResampler(rate, SAMPLE_RATE)
+        val inBytes = maxOf(rate / 50 * 2, 1024)
+        val inBuf = ByteArray(inBytes)
+        val floats = FloatArray(SAMPLES_PER_FRAME)
+        // Gom phần dư giữa hai lần resample: nếu bỏ đi, mỗi block sẽ hụt vài mẫu và câu
+        // nói bị lệch dần cho tới khi ASR không nhận ra.
+        var carry = ByteArray(0)
+
+        record.startRecording()
+        Log.i(TAG, "bắt đầu thu âm thanh cuộc gọi: ${rate}Hz → ${SAMPLE_RATE}Hz, model cho '$sourceLang'")
+
+        var frames = 0
+        var silentFrames = 0
+        var totalBytes = 0L
+        var warnedNoAudio = false
+        while (capturing) {
+            val read = record.read(inBuf, 0, inBuf.size)
+            if (read <= 0) {
+                // Ghi lại mã lỗi: nếu luồng loopback không được cấp dữ liệu thì read trả
+                // ERROR_* mãi mãi, và nếu không log thì app "chạy" mà im lặng tuyệt đối.
+                if (read != 0) Log.w(TAG, "playback read trả mã lỗi $read")
+                if (read == AudioRecord.ERROR_INVALID_OPERATION) break
+                Thread.sleep(20)
+                continue
+            }
+            totalBytes += read
+            val out = resampler.feed(inBuf, read)
+            if (out.isEmpty()) continue
+            val pcm = if (carry.isEmpty()) out else carry + out
+            var offset = 0
+            while (pcm.size - offset >= BYTES_PER_FRAME) {
+                if (!capturing) break
+                if (isDigitalZero(pcm, BYTES_PER_FRAME, offset)) silentFrames++ else silentFrames = 0
+                if (!warnedNoAudio && silentFrames >= FRAMES_BEFORE_NO_CALL_AUDIO_WARNING) {
+                    warnedNoAudio = true
+                    Log.w(TAG, "chưa nhận được âm thanh cuộc gọi sau ${silentFrames * MS_PER_FRAME} ms")
+                    SessionBus.update { s ->
+                        s.copy(
+                            errorMsg = appendNote(
+                                s.errorMsg,
+                                "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng " +
+                                    "của ứng dụng nào cho phép; hãy chắc là loa đang mở và người kia " +
+                                    "đang nói.",
+                            )
+                        )
+                    }
+                }
+                PcmFrames.pcm16ToFloat(pcm, BYTES_PER_FRAME, floats, offset)
+                val vad = PcmFrames.hasSpeech(pcm, BYTES_PER_FRAME, offset)
+                frames++
+                // Nhịp 4 giây: phân biệt "không có dữ liệu" với "có dữ liệu nhưng toàn số 0".
+                if (frames % 200 == 0) Log.i(TAG, "playback: frames=$frames bytes=$totalBytes silent=$silentFrames")
+                val utterance = segmenter.accept(floats, vad)
+                if (utterance != null) submitUtterance(utterance)
+                offset += BYTES_PER_FRAME
+            }
+            carry = if (offset < pcm.size) pcm.copyOfRange(offset, pcm.size) else ByteArray(0)
+        }
+
+        segmenter.flush()?.let { submitUtterance(it) }
+
+        runCatching { record.stop() }
+        record.release()
+        Log.i(TAG, "kết thúc thu âm thanh cuộc gọi (frames=$frames)")
+    }
+
+    /**
+     * Mở AudioRecord đọc âm thanh phát ra.
+     *
+     * Vì sao phải thử nhiều cấu hình thay vì một: `AudioService.isPolicyRegisterAllowed`
+     * (AOSP, android14+) chỉ cấp phép đăng ký AudioMix khi mix không đòi quyền hệ thống.
+     * Nếu mix có rule khớp `USAGE_VOICE_COMMUNICATION` mà route flag không phải
+     * `LOOP_BACK_RENDER` thì nó bật cờ requireModifyRouting → đòi `MODIFY_AUDIO_ROUTING`,
+     * quyền chỉ app hệ thống có, nên `AudioRecord.Builder` ném
+     * "could not register audio policy" và ta mất luôn cả tiếng media.
+     *
+     * Vì vậy thử lần lượt:
+     *   1) MEDIA + UNKNOWN + GAME — đủ cho Chrome/YouTube/file WAV, không đụng rule
+     *      voice-communication nên đăng ký được bằng quyền MediaProjection thường;
+     *   2) thêm VOICE_COMMUNICATION — chỉ dùng được khi máy cấp
+     *      CAPTURE_VOICE_COMMUNICATION_OUTPUT (máy thường không có), nên đây là phương án
+     *      dự phòng và ta ghi log rõ nó hỏng vì lý do gì.
+     */
+    private fun openPlaybackRecord(projection: MediaProjection): AudioRecord? {
+        val makers = listOf<() -> AudioPlaybackCaptureConfiguration>(
+            {
+                AudioPlaybackCaptureConfiguration.Builder(projection)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .build()
+            },
+            {
+                AudioPlaybackCaptureConfiguration.Builder(projection)
+                    .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .build()
+            },
+        )
+        val labels = arrayOf("media+unknown+game", "voice_comm+media+unknown")
+
+        // 16 kHz có thể bị từ chối khi nguồn là âm thanh hệ thống, nên thử từ tần số thấp
+        // tới tần số thiết bị rồi mới bỏ cuộc — hạ tần số sau đó vẫn rẻ hơn là không thu được.
+        for ((idx, make) in makers.withIndex()) {
+            val config = try {
+                make()
+            } catch (e: Exception) {
+                Log.w(TAG, "playback capture: cấu hình ${labels[idx]} hỏng — ${e.message}")
+                continue
+            }
+            for (rate in intArrayOf(SAMPLE_RATE, 48_000, 44_100)) {
+                val minBuf = AudioRecord.getMinBufferSize(
+                    rate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
+                if (minBuf <= 0) {
+                    Log.w(TAG, "playback capture: ${labels[idx]} $rate Hz bị từ chối ở getMinBufferSize=$minBuf")
+                    continue
+                }
+                // Ghi lại lý do hỏng của từng tổ hợp: im lặng bỏ qua thì không bao giờ biết
+                // máy từ chối vì đâu (thiếu quyền, sai buffer, hay projection đã đóng).
+                var why = ""
+                @Suppress("MissingPermission")
+                val record = runCatching {
+                    AudioRecord.Builder()
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setSampleRate(rate)
+                                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(maxOf(minBuf, rate / 50 * 2 * 4))
+                        .setAudioPlaybackCaptureConfig(config)
+                        .build()
+                }.getOrElse { e ->
+                    why = "${e.javaClass.simpleName}: ${e.message}"
+                    null
+                }
+                if (record == null) {
+                    Log.w(TAG, "playback capture: ${labels[idx]} $rate Hz hỏng — $why")
+                    continue
+                }
+                if (record.state == AudioRecord.STATE_INITIALIZED) {
+                    Log.i(TAG, "playback capture: mở được ${labels[idx]} ở $rate Hz (minBuf=$minBuf)")
+                    return record
+                }
+                Log.w(TAG, "playback capture: ${labels[idx]} $rate Hz state=${record.state}")
+                record.release()
+            }
+        }
+        SessionBus.setError(
+            "Máy không mở được luồng thu âm thanh hệ thống. Dùng nguồn micro thay thế."
+        )
+        return null
+    }
+
     // ---------------------------------------------------------- LIFECYCLE ----
 
     private fun stopSession() {
         capturing = false
         captureThread?.interrupt()
         captureThread = null
+        // Đóng phiên chia sẻ: giữ lại sẽ để biểu tượng "đang chia sẻ" trên thanh trạng thái
+        // và hệ thống có thể chặn lần bắt đầu sau.
+        runCatching { projectionRef?.stop() }
+        projectionRef = null
         ws?.stop(); ws = null
         player?.stop(); player = null
         SessionBus.player = null
@@ -516,15 +774,31 @@ class TranslationService : Service() {
         super.onDestroy()
     }
 
-    private fun startForegroundCompat() {
+    /**
+     * Vào foreground với đúng loại dịch vụ.
+     *
+     * Android 14 trở lên bắt buộc phải `startForeground` kèm type `mediaProjection` **trước**
+     * khi gọi `getMediaProjection`, nếu không sẽ ném SecurityException. Vì vậy hàm nhận cờ
+     * [withProjection] thay vì luôn khai type microphone.
+     */
+    private fun startForegroundCompat(withProjection: Boolean = false) {
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("LiveVoice đang dịch")
-            .setContentText("Đang thu âm và dịch giọng nói")
+            .setContentText(
+                if (withProjection) "Đang nghe âm thanh cuộc gọi và dịch"
+                else "Đang thu âm và dịch giọng nói"
+            )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            val types = if (withProjection) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            startForeground(NOTIF_ID, notif, types)
         } else {
             startForeground(NOTIF_ID, notif)
         }
@@ -571,6 +845,21 @@ class TranslationService : Service() {
 
         /** 20 ms/frame ở 16 kHz mono 16-bit = 640 byte. */
         private const val MS_PER_FRAME = 20
+
+        /** Nguồn âm thanh của phiên: micro (mặc định) hay âm thanh cuộc gọi phát ra. */
+        const val EXTRA_SOURCE = "source"
+        const val SOURCE_MIC = "mic"
+        const val SOURCE_CALL = "call"
+
+        /** Kết quả hộp thoại đồng ý chia sẻ màn hình (MediaProjection) do MainActivity chuyển sang. */
+        const val EXTRA_PROJ_CODE = "projCode"
+        const val EXTRA_PROJ_DATA = "projData"
+
+        /**
+         * 15 s không có mẫu nào khác 0 ở nguồn âm thanh cuộc gọi: chỉ *nhắc* chứ không kết luận
+         * hỏng, vì im lặng là trạng thái bình thường khi người kia chưa nói.
+         */
+        private const val FRAMES_BEFORE_NO_CALL_AUDIO_WARNING = 750
 
         /**
          * 150 frame × 20 ms = 3 s toàn số 0 thì kết luận micro bị chặn. Đủ dài để không báo

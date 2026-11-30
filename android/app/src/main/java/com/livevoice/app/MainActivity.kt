@@ -1,9 +1,11 @@
 package com.livevoice.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -97,14 +99,37 @@ class MainActivity : ComponentActivity() {
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             if (result[Manifest.permission.RECORD_AUDIO] == true) {
-                pendingStart?.invoke()
+                pendingStart?.invoke(Activity.RESULT_OK, null)
             } else {
                 SessionBus.setError("Bạn đã từ chối quyền micro. Cần quyền RECORD_AUDIO để dịch.")
             }
             pendingStart = null
         }
 
-    private var pendingStart: (() -> Unit)? = null
+    /**
+     * Hộp thoại hệ thống "Bắt đầu ghi hoặc chia sẻ màn hình".
+     *
+     * Vì sao phải hỏi người dùng: muốn nghe tiếng phát ra từ app khác (Meet/Zalo) thì Android
+     * bắt buộc có phiên MediaProjection do người dùng đồng ý — không có cách nào lấy tiếng
+     * app khác mà bỏ qua bước này. Từ chối thì app quay về nguồn micro như cũ.
+     */
+    private val projLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val start = pendingStart
+            pendingStart = null
+            if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+                start?.invoke(res.resultCode, res.data)
+            } else {
+                SessionBus.setError(
+                    "Bạn đã từ chối chia sẻ âm thanh. Không có quyền đó thì app chỉ nghe được " +
+                        "micro của chính nó trong cuộc gọi (Android trả buffer rỗng). " +
+                        "Bấm Bắt đầu lại và chọn Đồng ý, hoặc đổi nguồn sang Micro."
+                )
+            }
+        }
+
+    /** Việc cần làm ngay khi quyền/hộp thoại đã xong: nhận resultCode + data của MediaProjection. */
+    private var pendingStart: ((Int, Intent?) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,22 +168,53 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun ensurePermissionsThenStart(cfg: SessionConfig) {
-        val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        // Nguồn "âm thanh cuộc gọi" không dùng micro nên không xin RECORD_AUDIO — chỉ cần
+        // quyền thông báo (để service foreground hiện được) và hộp thoại chia sẻ âm thanh.
+        val callSource = cfg.mode == TranslationService.MODE_LOCAL &&
+            cfg.source == TranslationService.SOURCE_CALL
+
+        val needed = mutableListOf<String>()
+        if (!callSource) needed += Manifest.permission.RECORD_AUDIO
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             needed += Manifest.permission.POST_NOTIFICATIONS
         }
         val missing = needed.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
+        val afterPermissions: () -> Unit = {
+            if (callSource) requestCallAudio(cfg) else startServiceWith(cfg)
+        }
         if (missing.isEmpty()) {
-            startServiceWith(cfg)
+            afterPermissions()
         } else {
-            pendingStart = { startServiceWith(cfg) }
+            // Xin quyền xong mới mở hộp thoại chia sẻ: hai cửa sổ hệ thống liên tiếp nhau
+            // thì người dùng mất phương hướng, nên phải tuần tự.
+            pendingStart = { _, _ -> afterPermissions() }
             permLauncher.launch(missing.toTypedArray())
         }
     }
 
-    private fun startServiceWith(cfg: SessionConfig) {
+    /**
+     * Mở hộp thoại xin quyền chia sẻ âm thanh rồi mới khởi động service.
+     *
+     * Vì sao hỏi ngay lúc bấm Bắt đầu (chứ không phải trong service): API
+     * `MediaProjectionManager.createScreenCaptureIntent()` phải được launch từ Activity,
+     * service không mở được hộp thoại hệ thống.
+     */
+    private fun requestCallAudio(cfg: SessionConfig) {
+        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (mgr == null) {
+            SessionBus.setError("Máy không hỗ trợ chia sẻ âm thanh hệ thống. Hãy chọn nguồn Micro.")
+            return
+        }
+        pendingStart = { code, data -> startServiceWith(cfg, code, data) }
+        runCatching { projLauncher.launch(mgr.createScreenCaptureIntent()) }.onFailure { e ->
+            pendingStart = null
+            SessionBus.setError("Không mở được hộp thoại chia sẻ âm thanh: ${e.message}")
+        }
+    }
+
+    private fun startServiceWith(cfg: SessionConfig, projCode: Int = 0, projData: Intent? = null) {
             val intent = Intent(this, TranslationService::class.java).apply {
                 action = TranslationService.ACTION_START
                 putExtra(TranslationService.EXTRA_MODE, cfg.mode)
@@ -168,6 +224,11 @@ class MainActivity : ComponentActivity() {
                 putExtra(TranslationService.EXTRA_TGT, cfg.targetLang)
                 putExtra(TranslationService.EXTRA_DIR, cfg.direction.wire)
                 putExtra(TranslationService.EXTRA_TTS, cfg.readAloud)
+                putExtra(TranslationService.EXTRA_SOURCE, cfg.source)
+                if (projData != null) {
+                    putExtra(TranslationService.EXTRA_PROJ_CODE, projCode)
+                    putExtra(TranslationService.EXTRA_PROJ_DATA, projData)
+                }
             }
             ContextCompat.startForegroundService(this, intent)
         }
@@ -190,6 +251,8 @@ data class SessionConfig(
     val mode: String,
     /** OD-4: đọc bản dịch bằng TTS hệ thống. */
     val readAloud: Boolean = true,
+    /** Nguồn âm thanh khi chạy on-device: micro, hoặc tiếng phát ra từ app gọi. */
+    val source: String = TranslationService.SOURCE_MIC,
 )
 
 private val LANGS = listOf(
@@ -381,6 +444,9 @@ private fun TranslateScreen(
     var tgtLang by remember { mutableStateOf("vi") }
     var direction by remember { mutableStateOf(Direction.IN) }
     var mode by remember { mutableStateOf(TranslationService.MODE_LOCAL) }
+    // Nguồn âm thanh chỉ có nghĩa ở chế độ on-device: trong cuộc gọi Android chặn micro,
+    // nên phải đọc phần tiếng mà app gọi đang phát ra.
+    var source by remember { mutableStateOf(TranslationService.SOURCE_MIC) }
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("lv_prefs", Context.MODE_PRIVATE) }
     var readAloud by remember { mutableStateOf(prefs.getBoolean("readAloud", true)) }
@@ -426,6 +492,34 @@ private fun TranslateScreen(
                             },
                             enabled = !running,
                             description = "Đọc bản dịch thành tiếng",
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- Nguồn âm thanh (chỉ chế độ trên máy) ----
+        // Vì sao phải cho chọn: khi có cuộc gọi Meet/Zalo, Android chỉ cấp micro cho app
+        // đang gọi và trả buffer rỗng cho app khác (log AudioRecordImpl [mute] f:0). Chọn
+        // "âm thanh cuộc gọi" sẽ đọc phần tiếng app gọi phát ra qua MediaProjection.
+        if (mode == TranslationService.MODE_LOCAL) {
+            GsCard {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Nguồn âm thanh", fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
+                    GsOption(
+                        "Micro của máy (nói trực tiếp, hoặc loa ngoài)",
+                        source == TranslationService.SOURCE_MIC, !running,
+                    ) { source = TranslationService.SOURCE_MIC }
+                    GsOption(
+                        "Âm thanh cuộc gọi (Meet/Zalo đang phát)",
+                        source == TranslationService.SOURCE_CALL, !running,
+                    ) { source = TranslationService.SOURCE_CALL }
+                    if (source == TranslationService.SOURCE_CALL) {
+                        Text(
+                            "Bấm Bắt đầu rồi đồng ý hộp thoại \"Bắt đầu ghi hoặc chia sẻ\" của " +
+                                "hệ thống. Android bắt buộc phải có sự đồng ý này mới cho đọc " +
+                                "tiếng của ứng dụng khác; app không ghi màn hình, chỉ lấy âm thanh.",
+                            fontSize = 12.sp, color = GsTheme.textSecondary,
                         )
                     }
                 }
@@ -481,7 +575,7 @@ private fun TranslateScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = {
-                    onStart(SessionConfig(host, port, srcLang, tgtLang, direction, mode, readAloud))
+                    onStart(SessionConfig(host, port, srcLang, tgtLang, direction, mode, readAloud, source))
                 },
                 enabled = !running,
                 colors = ButtonDefaults.buttonColors(
