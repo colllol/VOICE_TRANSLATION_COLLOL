@@ -181,12 +181,15 @@ git push origin "$TAG"
 
 say "Tạo GitHub Release"
 # --prerelease: bản build thử, không được GitHub coi là "Latest release".
+# --target: không có cờ này GitHub ghi target_commitish = nhánh mặc định (main),
+# nên release của nhánh này lại trỏ về main — người xem không tìm ra commit.
 gh release create "$TAG" \
     "$OUT_DIR/$ASSET_NAME" \
     --repo "$REPO" \
     --title "$TITLE" \
     --notes-file "$NOTES" \
-    --prerelease
+    --prerelease \
+    --target "$RELEASE_BRANCH"
 
 # --------------------------------------------------------------- xác minh ----
 
@@ -200,6 +203,10 @@ gh release view "$TAG" --repo "$REPO" --json url,isPrerelease,assets \
     || die "tên asset trên GitHub khác '$ASSET_NAME'"
 [ "$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[0].size')" = "$APK_BYTES" ] \
     || die "dung lượng asset trên GitHub khác file local — kiểm tra lại"
+
+# Release phải trỏ về đúng nhánh phát hành, không phải nhánh mặc định.
+TARGET="$(gh api "repos/$REPO/releases/tags/$TAG" -q .target_commitish)"
+[ "$TARGET" = "$RELEASE_BRANCH" ] || die "release trỏ về '$TARGET', không phải '$RELEASE_BRANCH'"
 
 echo
 echo "Xong. Tải tại: $(gh release view "$TAG" --repo "$REPO" --json url -q .url)"
