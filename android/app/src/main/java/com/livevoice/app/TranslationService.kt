@@ -258,15 +258,22 @@ class TranslationService : Service() {
         } else {
             runCatching { engine.close() }
             Log.w(TAG, "TTS không dùng được: ${ready.message}")
+            // Nói rõ hệ quả để lúc demo không ai tưởng app hỏng: chữ vẫn dịch, chỉ thiếu giọng đọc.
             SessionBus.update { s ->
-                s.copy(errorMsg = appendNote(s.errorMsg, "Không đọc được bản dịch: ${ready.message}"))
+                s.copy(
+                    errorMsg = appendNote(
+                        s.errorMsg,
+                        "Chưa đọc thành tiếng được: ${ready.message}. " +
+                            "Bản dịch vẫn hiện đầy đủ trên màn hình.",
+                    )
+                )
             }
         }
     }
 
-    /** Ghép ghi chú vào errorMsg mà không xoá cảnh báo có sẵn. */
+    /** Ghép ghi chú vào errorMsg mà không xoá cảnh báo có sẵn; mỗi ghi chú một dòng cho dễ đọc. */
     private fun appendNote(current: String?, note: String): String =
-        if (current.isNullOrBlank()) note else "$current $note"
+        if (current.isNullOrBlank()) note else "$current\n$note"
 
     private fun captureLoopLocal(sourceLang: String) {
         val record = openRecord() ?: return
@@ -278,6 +285,12 @@ class TranslationService : Service() {
         Log.i(TAG, "bắt đầu thu local: ${SAMPLE_RATE}Hz mono, model cho '$sourceLang'")
 
         var frames = 0
+        // Đếm frame "im lặng tuyệt đối". Micro thật luôn có nhiễu nền, nên một chuỗi dài toàn
+        // số 0 không phải phòng yên tĩnh mà là OS đang chặn: khi có cuộc gọi, Android cấp micro
+        // riêng cho app gọi và app khác chỉ nhận buffer rỗng. Không báo thì người dùng thấy app
+        // "không hoạt động" mà không biết vì sao — log `AudioRecordImpl [mute] f:0` là bằng chứng.
+        var digitalZeroFrames = 0
+        var warnedMicBlocked = false
         while (capturing) {
             val read = record.read(frame, 0, BYTES_PER_FRAME)
             if (read <= 0) {
@@ -286,6 +299,21 @@ class TranslationService : Service() {
             }
             val n = if (read < BYTES_PER_FRAME) read else BYTES_PER_FRAME
             val samples = n / 2
+            if (isDigitalZero(frame, n)) digitalZeroFrames++ else digitalZeroFrames = 0
+            if (!warnedMicBlocked && digitalZeroFrames >= FRAMES_BEFORE_MIC_WARNING) {
+                warnedMicBlocked = true
+                Log.w(TAG, "micro trả toàn số 0 trong ${digitalZeroFrames * MS_PER_FRAME} ms — nghi app khác giữ micro")
+                SessionBus.update { s ->
+                    s.copy(
+                        errorMsg = appendNote(
+                            s.errorMsg,
+                            "Micro đang bị ứng dụng khác giữ (thường là cuộc gọi Meet/Zalo): " +
+                                "hệ thống chỉ cho app gọi thu tiếng nên app không nghe được gì. " +
+                                "Kết thúc cuộc gọi rồi bấm Bắt đầu lại.",
+                        )
+                    )
+                }
+            }
             PcmFrames.pcm16ToFloat(frame, n, floats)
             val vad = PcmFrames.hasSpeech(frame, n)
             frames++
@@ -370,6 +398,15 @@ class TranslationService : Service() {
     }
 
     // ----------------------------------------------------------- CAPTURE ----
+
+    /**
+     * Cả frame là số 0 tuyệt đối? Micro thật không bao giờ như vậy (luôn có nhiễu nền cỡ vài
+     * đơn vị), nên đây là dấu hiệu OS đang trả buffer rỗng cho app.
+     */
+    private fun isDigitalZero(pcm: ByteArray, len: Int): Boolean {
+        for (i in 0 until len) if (pcm[i] != 0.toByte()) return false
+        return true
+    }
 
     /** Mở AudioRecord 16 kHz mono, hoặc báo lỗi và trả null. */
     private fun openRecord(): AudioRecord? {
@@ -531,5 +568,14 @@ class TranslationService : Service() {
         /** `ws` = qua server LAN (mặc định, giữ tương thích); `local` = hoàn toàn trên máy. */
         const val MODE_WS = "ws"
         const val MODE_LOCAL = "local"
+
+        /** 20 ms/frame ở 16 kHz mono 16-bit = 640 byte. */
+        private const val MS_PER_FRAME = 20
+
+        /**
+         * 150 frame × 20 ms = 3 s toàn số 0 thì kết luận micro bị chặn. Đủ dài để không báo
+         * nhầm khi người dùng ngồi im trong phòng cách âm.
+         */
+        private const val FRAMES_BEFORE_MIC_WARNING = 150
     }
 }
