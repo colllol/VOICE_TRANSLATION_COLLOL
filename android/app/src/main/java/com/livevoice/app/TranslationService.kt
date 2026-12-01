@@ -276,10 +276,13 @@ class TranslationService : Service() {
      * dùng vẫn dịch được bình thường, chỉ chưa nghe đọc.
      */
     private fun initTts(targetLang: String, gen: Int) {
-        // Dùng lại instance của phiên trước nếu còn: mỗi lần tạo mới là mỗi lần bind lại
-        // engine, mà trên MIUI bind lại sau shutdown() dễ bị đóng băng tiến trình engine.
-        val engine = tts ?: runCatching {
-            AndroidTts(this) { latency ->
+        // Dùng lại instance của phiên trước nếu còn — kể cả phiên trước chạy trong một
+        // instance Service khác: mỗi lần tạo mới là mỗi lần bind lại engine, mà trên MIUI
+        // bind lại sau khi engine bị unbind làm tiến trình engine đóng băng và onInit
+        // không về trong 12 s (đo 14:13:40 và 14:13:52: hai lần timeout liên tiếp, mất
+        // giọng đọc cả phiên).
+        val engine = tts ?: sharedTts ?: runCatching {
+            AndroidTts(applicationContext) { latency ->
                 SessionBus.update { s -> s.copy(metrics = s.metrics.copy(ttsMs = latency)) }
             }
         }.getOrElse { e ->
@@ -289,6 +292,7 @@ class TranslationService : Service() {
             }
             return
         }
+        sharedTts = engine
 
         val ready = runCatching { engine.open(targetLang, TTS_OPEN_TIMEOUT_MS) }
             .getOrElse { e -> AndroidTts.Readiness(false, "", "", false, e.message ?: "lỗi không rõ") }
@@ -309,6 +313,7 @@ class TranslationService : Service() {
             // Mở hỏng thì giải phóng hẳn: giữ lại một engine nửa sống chỉ tốn bộ nhớ và
             // lần mở sau vẫn hỏng.
             runCatching { engine.release() }
+            if (sharedTts === engine) sharedTts = null
             Log.w(TAG, "TTS không dùng được: ${ready.message}")
             // Nói rõ hệ quả để lúc demo không ai tưởng app hỏng: chữ vẫn dịch, chỉ thiếu giọng đọc.
             SessionBus.update { s ->
@@ -804,8 +809,10 @@ class TranslationService : Service() {
 
     override fun onDestroy() {
         stopSession()
-        // Service chết hẳn thì mới giải phóng engine TTS (close() giữ binding ấm cho phiên sau).
-        runCatching { tts?.release() }
+        // KHÔNG release() ở đây: Service bị huỷ sau mỗi phiên, nếu release() thì engine bị
+        // unbind, và lần bind lại sau đó bị MIUI đóng băng tiến trình engine → onInit không
+        // về trong 12 s (đo 14:13:40, 14:13:52). Instance TTS sống ở mức tiến trình
+        // (sharedTts) nên binding vẫn ấm khi Service mới được tạo cho phiên kế tiếp.
         tts = null
         super.onDestroy()
     }
@@ -852,6 +859,18 @@ class TranslationService : Service() {
         private const val TAG = "LiveVoice/Svc"
         private const val CHANNEL_ID = "lv_translation"
         private const val NOTIF_ID = 4242
+
+        /**
+         * Instance TTS dùng chung ở mức **tiến trình**, không phải mức Service.
+         *
+         * Vì sao: Service bị tạo/huỷ theo từng phiên, còn binding TTS thì đắt — mỗi lần
+         * bind lại engine trên MIUI dễ bị đóng băng tiến trình engine và onInit không về
+         * trong 12 s (đo 14:13:40 và 14:13:52). Giữ một instance cho cả tiến trình thì
+         * sang phiên mới chỉ cần setLanguage(), không bind lại. Tiến trình chết thì hệ
+         * thống tự unbind, không rò rỉ.
+         */
+        @Volatile
+        private var sharedTts: AndroidTts? = null
 
         /** Số câu tối đa chờ trong hàng đợi trước khi bỏ câu cũ nhất. */
         private const val MAX_PENDING_UTTERANCES = 3
