@@ -68,10 +68,17 @@ class UtteranceSegmenter(
     fun accept(frame: FloatArray, vad: Boolean): FloatArray? {
         if (frame.isEmpty()) return null
 
+        // Sao chép frame trước khi giữ lại. Người gọi **tái dùng** một mảng float cho mọi
+        // frame (50 lần/giây) để tránh cấp phát; nếu ở đây chỉ lưu tham chiếu thì mọi frame
+        // trong câu sẽ trỏ về cùng một mảng và sau khi câu kết thúc, toàn bộ nội dung là bản
+        // sao của frame im lặng cuối cùng — whisper nhận toàn số 0, trả "[BLANK_AUDIO]"/"you"
+        // trong khi log vẫn ghi "câu 3840 ms" trông hoàn toàn hợp lý.
+        val own = frame.copyOf()
+
         val active = current
         if (active == null) {
             if (!vad) {
-                pushPreRoll(frame)
+                pushPreRoll(own)
                 return null
             }
             // Bắt đầu câu mới: lấy cả phần đuôi im lặng trước đó làm pre-roll.
@@ -82,21 +89,21 @@ class UtteranceSegmenter(
             }
             preRoll.clear()
             preRollSize = 0
-            fresh.add(frame)
-            currentSize += frame.size
+            fresh.add(own)
+            currentSize += own.size
             current = fresh
-            speechSamples = frame.size
+            speechSamples = own.size
             trailingSilence = 0
             return maybeCut()
         }
 
-        active.add(frame)
-        currentSize += frame.size
+        active.add(own)
+        currentSize += own.size
         if (vad) {
-            speechSamples += frame.size
+            speechSamples += own.size
             trailingSilence = 0
         } else {
-            trailingSilence += frame.size
+            trailingSilence += own.size
         }
         return maybeCut()
     }

@@ -139,4 +139,29 @@ class UtteranceSegmenterTest {
         val out = feed(seg, List(24) { silence(1) to false })
         assertEquals(1, out.size)
     }
+
+    /**
+     * Lỗi thật đã xảy ra trên máy: service tái dùng **một** mảng float cho mọi frame
+     * (để không cấp phát 50 lần/giây), nên nếu segmenter chỉ giữ tham chiếu thì cả câu
+     * biến thành bản sao của frame cuối — mà frame cuối luôn là frame im lặng dùng để
+     * chốt câu. Kết quả: whisper nhận toàn số 0 và trả "[BLANK_AUDIO]"/"you", trong khi
+     * log vẫn báo "câu 3840 ms" trông rất hợp lý. Test này chặn đúng lỗi đó.
+     */
+    @Test
+    fun `giu noi dung tung frame chu khong giu tham chieu`() {
+        val seg = UtteranceSegmenter(silenceHangoverMs = 100)
+        val buffer = FloatArray(frame)
+        // 12 frame có tiếng (240 ms, trên ngưỡng minSpeech) rồi 20 frame im lặng, tất cả
+        // dùng chung `buffer` đúng như service thật làm.
+        java.util.Arrays.fill(buffer, 0.5f)
+        repeat(12) { seg.accept(buffer, true) }
+        java.util.Arrays.fill(buffer, 0f)
+        var out: FloatArray? = null
+        repeat(20) { if (out == null) out = seg.accept(buffer, false) }
+
+        assertNotNull(out)
+        val first = out!![0]
+        assertEquals(0.5f, first, 1e-6f)
+        assertEquals(0f, out!![out.size - 1], 1e-6f)
+    }
 }
