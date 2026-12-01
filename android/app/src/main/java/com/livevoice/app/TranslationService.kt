@@ -25,6 +25,7 @@ import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
 import com.livevoice.app.local.AndroidTts
 import com.livevoice.app.local.CaptureResampler
+import com.livevoice.app.local.DebugAudioDump
 import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
@@ -134,6 +135,8 @@ class TranslationService : Service() {
         // Nhật ký hội thoại reset mỗi phiên: bản tóm tắt phải ứng với đúng phiên người dùng
         // đang chạy, không lẫn câu của lần trước.
         Transcript.start()
+        // Chỉ ghi PCM khi có file cờ `dump/on`; mặc định là không tốn đĩa.
+        DebugAudioDump.init(this)
         // Nút nổi sống đúng bằng vòng đời phiên dịch: bật ngay sau khi service lên
         // foreground (lúc đó startService hợp lệ), tắt trong stopSession(). Overlay
         // tự bỏ qua nếu người dùng chưa cấp quyền vẽ đè.
@@ -375,6 +378,9 @@ class TranslationService : Service() {
      */
     private fun submitUtterance(utterance: FloatArray) {
         val ex = worker ?: return
+        // Dump ngay tại đây (không phải sau khi ASR xong): câu bị ASR trả rỗng cũng phải
+        // được giữ lại, vì chính những câu "không nhận ra gì" mới là bằng chứng cần xem.
+        DebugAudioDump.writeUtterance(utterance, SAMPLE_RATE)
         if (ex.queue.size >= MAX_PENDING_UTTERANCES) {
             ex.queue.poll()?.let {
                 droppedUtterances++
