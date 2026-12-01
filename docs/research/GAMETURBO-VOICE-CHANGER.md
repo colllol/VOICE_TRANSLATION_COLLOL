@@ -18,6 +18,7 @@
 | Nó có chèn được audio của mình vào mic app khác không? | **KHÔNG.** Nó biến đổi tín hiệu mic thật; không có kênh nào để bơm PCM vào | **Đã xác minh** (không có tham số nào nhận dữ liệu) |
 | Vậy nó có phải "hướng đột phá" cho dịch? | **Không trực tiếp**, nhưng nó chứng minh Xiaomi xử lý capture-path theo từng app ngay trong HAL — tức là "virtual mic" ở tầng hệ thống là khả thi trên máy thật | Kết luận suy ra từ bằng chứng |
 | Đường thật để đưa bản dịch vào mic của Meet/Zalo/Messenger? | **Hook `AudioRecord` trong app đích (root + LSPosed)**, hoặc chèn ở HAL (ROM/Magisk). Không có API công khai nào làm được việc này | Đã đối chiếu AOSP + module đã có |
+| Có cách nào lấy được audio của app khác (chiều INTO) mà **không cần root**? | **Có**: `AudioRecord(source=REMOTE_SUBMIX)` chạy dưới uid 2000 (Shizuku) — đo được cả `USAGE_VOICE_COMMUNICATION`, 3/3 lần | **Đã đo trên máy này** (§7.2) |
 
 Điểm quan trọng nhất: Game Turbo **không** phải "virtual microphone". Nó là **DSP biến đổi giọng trên mic thật**,
 được bật cho một `uid` cụ thể. Vì vậy nó không thể mang bản dịch TTS vào cuộc gọi của app khác.
@@ -188,9 +189,13 @@ Nó là `InCallService`, chỉ phục vụ cuộc gọi đi qua **telecom** (đi
 | Tier | Cách làm | Cần gì | Được gì | Mất gì |
 |---|---|---|---|---|
 | **0** | Overlay + phát TTS ra loa, mic thật thu lại (acoustic loopback) | Không | Chạy mọi app, ship được ngay | Chất lượng kém, vọng, tiếng ồn, không dùng được tai nghe |
-| **1** | **Shizuku** (user-service chạy uid 2000) → `AudioRecord` source `REMOTE_SUBMIX` | Bật wireless debugging + Shizuku | **Lấy được toàn bộ audio phát ra** (chiều INTO) không cần hộp thoại MediaProjection, không bị app opt-out; gọi được `setParameters` vendor | Vẫn **không bơm** được vào mic → chiều OUT vẫn phải tier 0 |
+| **1** | **Shizuku** (user-service chạy uid 2000) → `AudioRecord` source `REMOTE_SUBMIX` | Bật wireless debugging + Shizuku | **Lấy được audio phát ra** không cần hộp thoại MediaProjection, **không bị app opt-out**; gọi được `setParameters` vendor. *Đã kiểm chứng trên máy này — xem §7* | Vẫn **không bơm** được vào mic → chiều OUT vẫn phải tier 0 |
 | **2** | **Hook `AudioRecord` trong app đích** (LSPosed: Java `read()` + native `AudioRecord::read`), PCM truyền qua socket/ContentProvider | **Root + LSPosed**, unlock bootloader | **Virtual mic thật** — bơm TTS vào mic của bất kỳ app nào | Root; mỗi bản ROM/app có thể phải vá lại; Xiaomi khoá unlock 7–30 ngày |
 | **3** | Vá HAL / module Magisk thay PCM ở `audio.primary.*.so` | Root + build theo máy | Toàn hệ thống, không phụ thuộc app | Rất nặng, mỗi máy một bản |
+
+**Hiện trạng máy K70 đang dùng:** `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`,
+không có `su`, không cài Magisk/LSPosed/Shizuku. → Tier 2/3 **chưa làm được** trên máy này
+nếu chưa unlock bootloader; Tier 1 làm được ngay sau khi cài Shizuku.
 
 Bằng chứng cho tier 2 (đã có sản phẩm làm được, không phải giả thuyết):
 
@@ -204,37 +209,73 @@ nó nằm ở hook tầng `AudioRecord`.
 
 ---
 
-## 7. Thí nghiệm đã chạy trên máy (và cái gì chưa kết luận được)
+## 7. Thí nghiệm đã chạy trên máy
 
-Đã chạy:
+### 7.1. Gửi tham số vendor — THÀNH CÔNG
 
-1. Gửi 4 tham số `misound_voice_change_*` bằng `AudioSystem.setParameters` từ `uid=2000`
-   → **thành công**, HAL nhận (`VoiceSetParameters: Exit ret: 0`). Xem mục 2.2.
-2. Đo tác động âm học: phát tone 300 Hz qua loa, thu bằng `AudioRecord` với mode off / mode=1.
-   Kết quả **không kết luận được**: nền phòng thay đổi lớn giữa các lần (có lần tone không vào được mic,
-   biên độ 300 Hz chỉ 0.58 so với 702 ở lần khác). Không đủ cơ sở để nói DSP đã biến đổi tín hiệu.
+Gửi 4 tham số `misound_voice_change_*` bằng `AudioSystem.setParameters` từ `uid=2000`
+→ HAL nhận (`AudioVoice: VoiceSetParameters: Exit ret: 0`). Xem §2.2.
 
-Chưa làm được (cần root):
+### 7.2. `REMOTE_SUBMIX` — THÀNH CÔNG, đây là kết quả quan trọng nhất
+
+Dựng `AudioTrack` phát tone 440 Hz với `USAGE_VOICE_COMMUNICATION` (đúng usage mà Zalo/Meet dùng),
+đồng thời `AudioRecord(source=REMOTE_SUBMIX)` ở `uid=2000` — tức đúng mô hình Shizuku user-service.
+
+| Lần | usage | rms | biên độ 440 Hz |
+|---|---|---|---|
+| 1 | `VOICE_COMMUNICATION` | 1424.4 | **1007.22** |
+| 2 | `VOICE_COMMUNICATION` | 1424.4 | **1007.22** |
+| 3 | `VOICE_COMMUNICATION` | 1663.9 | **1052.32** |
+| 1 | `MEDIA` | 0.0 | 0.00 |
+| 2 | `MEDIA` | 545.3 | 7.98 |
+| 3 | `MEDIA` | 0.0 | 0.00 |
+
+Đọc kết quả:
+
+- **`USAGE_VOICE_COMMUNICATION` vào submix 3/3 lần, rất sạch** (nhiễu nền các tần số khác < 2).
+  Đây là usage của cuộc gọi VoIP → **chiều INTO (nghe người kia nói) lấy được mà không cần
+  hộp thoại MediaProjection và không phụ thuộc app có cho phép capture hay không**.
+- `MEDIA` lại không ổn định (0 hoặc lẫn tạp âm) — ngược với kỳ vọng thông thường, nên
+  **chưa kết luận** được gì từ nhánh này. Có thể do track `MODE_STATIC` của probe không đi
+  cùng đường mix với player thật; cần đo lại bằng app thật đang phát nhạc.
+
+⚠️ **Chưa kiểm chứng end-to-end với Zalo/Meet thật.** Probe dùng track tổng hợp; Zalo có thể
+route qua output thread khác (deep buffer). Muốn chắc phải bật một cuộc gọi Zalo thật rồi
+ghi `REMOTE_SUBMIX` song song — việc này cần người ở đầu dây bên kia.
+
+### 7.3. Biến đổi giọng của voice changer — KHÔNG kết luận được
+
+Đo tác động âm học: phát tone 300 Hz qua loa, thu bằng `AudioRecord` với mode off / mode=1.
+Kết quả **không dùng được**: nền phòng thay đổi quá lớn giữa các lần (có lần biên độ 300 Hz
+chỉ 0.58, lần khác 702) — đường truyền qua không khí không ổn định. Không đủ cơ sở để nói
+DSP đã biến đổi tín hiệu.
+
+Cách đo đúng (nếu cần): dùng chính `REMOTE_SUBMIX` hoặc đưa file WAV vào `AudioTrack` rồi
+thu lại bằng `AudioRecord` **trong cùng một tiến trình** để loại bỏ yếu tố âm học.
+
+### 7.4. Chưa làm được (cần root)
 
 - Đọc `audio.primary.kalama.so` để xem `AudioVoice` xử lý gì và có tham số ẩn nào khác không.
-- Xác nhận trực quan (nghe) rằng giọng bị đổi — cần người nói + app ghi âm, hoặc root để đọc log HAL chi tiết.
+- Nghe trực tiếp để xác nhận giọng bị đổi (cần người nói + app ghi âm).
 
-Nói thẳng: **phần "nó biến đổi giọng" là suy ra từ code + patent + logcat, chưa có bản ghi âm đối chứng
-trên máy này.** Phần "nó không bơm được PCM" thì chắc chắn — vì không tồn tại tham số nào nhận dữ liệu.
+Nói thẳng: **"nó biến đổi giọng" là suy ra từ code + patent + logcat, chưa có bản ghi âm
+đối chứng trên máy này.** Còn "nó không bơm được PCM" thì chắc chắn — không tồn tại tham số
+nào nhận dữ liệu.
 
 ---
 
 ## 8. Đề xuất bước tiếp theo
 
-**Không** đi tiếp hướng Game Turbo cho việc chèn bản dịch. Nếu muốn "dịch trong app khác", có 2 spike đáng làm:
+**Không** đi tiếp hướng Game Turbo cho việc chèn bản dịch. Hai việc đáng làm, theo thứ tự:
 
-1. **Spike A (root, giá trị cao):** module LSPosed nhỏ hook `AudioRecord.read(byte[],int,int)` +
-   native `AudioRecord::read`, PCM lấy từ socket do app LiveVoice mở. Mục tiêu: chứng minh TTS của
-   engine chèn được vào mic của Zalo trên chính máy K70 này. Đây là bản sao tối giản của PhantomMic,
-   nhưng nguồn PCM là bản dịch của chúng ta chứ không phải file.
-2. **Spike B (không root):** Shizuku user-service ghi `REMOTE_SUBMIX` để lấy chiều INTO sạch hơn
-   `AudioPlaybackCapture` (không cần hộp thoại, không bị app từ chối). Nếu chạy được, chiều INTO
-   của sản phẩm sẽ ổn định hơn nhiều trên Zalo/Meet.
+1. **Spike B (không root, làm được ngay):** Shizuku user-service ghi `REMOTE_SUBMIX` để lấy chiều INTO.
+   Đã chứng minh nguyên lý chạy (§7.2); việc còn lại là (a) cài Shizuku trên K70, (b) test với một
+   cuộc gọi Zalo thật. Nếu đúng, `TranslationService.openProjection()` có thể bỏ hẳn phụ thuộc
+   MediaProjection + bỏ ràng buộc "tuỳ app cho phép capture".
+2. **Spike A (cần root):** module LSPosed hook `AudioRecord.read(byte[],int,int)` + native
+   `AudioRecord::read`, PCM lấy từ socket do LiveVoice mở. Đây là bản sao tối giản của PhantomMic,
+   nhưng nguồn PCM là bản dịch của chúng ta. **Chặn:** máy K70 hiện `flash.locked=1`, không có `su`
+   → phải unlock bootloader (Xiaomi khoá 7–30 ngày) trước khi làm được.
 
 Cả hai đều nên làm trên nhánh riêng, không đụng `voice-plugin-v2`.
 
