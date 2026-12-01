@@ -71,6 +71,13 @@ class TranslationService : Service() {
      */
     @Volatile private var sessionGen = 0
 
+    /**
+     * Phiên này đang thu chính đầu ra của máy? Ảnh hưởng cách phát TTS: giọng đọc trùng
+     * `USAGE_MEDIA` sẽ bị chính bộ lọc capture thu lại (xem [com.livevoice.app.local.AndroidTts.speak]),
+     * nên phải đẩy sang stream accessibility.
+     */
+    @Volatile private var capturingCall = false
+
     private var pipeline: OnDevicePipeline? = null
 
     /**
@@ -191,6 +198,8 @@ class TranslationService : Service() {
         }
         val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang, glossary)
         val report = pipeline.load()
+        // Đặt trước khi mở luồng thu: runUtterance đọc cờ này cho mỗi câu.
+        capturingCall = source == SOURCE_CALL
 
         if (!report.asrOk) {
             // Nói rõ thiếu gì, ở đâu — "không nạp được model" là câu vô dụng khi cần sửa.
@@ -428,7 +437,8 @@ class TranslationService : Service() {
 
         // OD-4: đọc bản dịch. speak() chỉ xếp hàng; độ trễ tới lúc engine thật sự phát
         // được báo lại qua callback và ghi vào metrics.ttsMs.
-        val spoken = out.translated?.takeIf { it.isNotBlank() }?.let { tts?.speak(it) } ?: false
+        val spoken = out.translated?.takeIf { it.isNotBlank() }
+            ?.let { tts?.speak(it, separateFromCapture = capturingCall) } ?: false
         Log.i(TAG, "tts: ${if (spoken) "đã xếp hàng" else "không đọc"}")
         // Ghi bản thô khi glossary có sửa: cần đối chiếu được "model nghe gì" với "đã sửa gì",
         // nếu không thì một mục từ sai sẽ sửa câu đúng mà không ai biết.

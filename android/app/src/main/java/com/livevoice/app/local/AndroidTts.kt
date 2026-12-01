@@ -1,6 +1,8 @@
 package com.livevoice.app.local
 
 import android.content.Context
+import android.media.AudioManager
+import android.os.Bundle
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -144,7 +146,17 @@ class AndroidTts(
     }
 
     /** Xếp hàng đọc [text]; trả về false nếu engine chưa sẵn sàng. */
-    fun speak(text: String): Boolean {
+    fun speak(text: String): Boolean = speak(text, separateFromCapture = false)
+
+    /**
+     * Đọc [text]. [separateFromCapture] = true khi app đang **thu chính luồng phát của
+     * máy** (bắt âm thanh cuộc gọi): giọng đọc của app cũng là `USAGE_MEDIA` và sẽ bị
+     * `AudioPlaybackCapture` thu lại, tạo vòng lặp tự dịch lời mình và làm bẩn câu tiếp
+     * theo. Đẩy sang `STREAM_ACCESSIBILITY` để usage thành
+     * `USAGE_ASSISTANCE_ACCESSIBILITY` — bộ lọc capture hiện tại không khớp usage này.
+     * Engine có quyền bỏ qua tham số stream; khi đó log vẫn cho biết để còn xử lý khác.
+     */
+    fun speak(text: String, separateFromCapture: Boolean): Boolean {
         val engine = tts ?: return false
         if (!readiness.ok || closed) return false
         val trimmed = text.trim()
@@ -153,7 +165,17 @@ class AndroidTts(
         currentUtterance = id
         // QUEUE_FLUSH: bản dịch mới nhất thay bản cũ. Người dùng đang nói tiếp thì nghe
         // câu mới quan trọng hơn nghe nốt câu trước.
-        val res = engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, null, id)
+        val params = if (separateFromCapture) {
+            // Không dùng STREAM_ACCESSIBILITY: engine `com.xiaomi.mibrain.speech` trên máy này
+            // chết ngay (DeadObjectException ở lần speak kế tiếp). STREAM_VOICE_CALL thì usage
+            // VOICE_COMMUNICATION phát ra loa tai — người dùng không nghe thấy khi đang cầm máy.
+            // STREAM_NOTIFICATION: usage NOTIFICATION không khớp bộ lọc capture (media/unknown/game)
+            // nên không bị thu lại, và vẫn phát ra loa ngoài như mong đợi.
+            Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_NOTIFICATION) }
+        } else {
+            null
+        }
+        val res = engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, params, id)
         if (res != TextToSpeech.SUCCESS) {
             Log.w(TAG, "speak() trả về $res")
             return false
