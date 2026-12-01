@@ -38,6 +38,8 @@ class AndroidTts(
         val localeTag: String,
         val offline: Boolean,
         val message: String? = null,
+        /** Package của engine đã nhận đọc; `null` = engine mặc định của hệ thống. */
+        val engine: String? = null,
     )
 
     @Volatile
@@ -59,22 +61,65 @@ class AndroidTts(
      * làm treo UI.
      */
     fun open(langTag: String, timeoutMs: Long = 8_000): Readiness {
-        if (closed) return fail("TTS đã đóng")
         val locale = localeFor(langTag)
+        // Engine còn ấm và đúng ngôn ngữ: dùng lại, KHÔNG bind lại. Vì sao: mỗi lần
+        // shutdown() rồi bind lại, MIUI đóng băng tiến trình engine ở nền và lần bind sau
+        // không nhận được onInit (đo được: 13:36:32 mở OK, 13:37:56 timeout 12 s).
+        if (tts != null && openLangTag == locale.toLanguageTag() && readiness.ok) {
+            closed = false
+            return readiness
+        }
+        closed = false
+        var lastFailure: Readiness? = null
+        for (pkg in engineCandidates()) {
+            val r = tryOpen(pkg, locale, timeoutMs)
+            if (r.ok) {
+                readiness = r
+                Log.i(TAG, "TTS sẵn sàng: ${r.label}, offline=${r.offline}, engine=${r.engine ?: "mặc định"}")
+                return r
+            }
+            lastFailure = r
+            Log.w(TAG, "engine ${pkg ?: "mặc định"} không đọc được ${locale.toLanguageTag()}: ${r.message}")
+        }
+        readiness = lastFailure ?: Readiness(false, "", locale.toLanguageTag(), false, "máy không có engine TTS nào")
+        return readiness
+    }
+
+    /**
+     * Các engine cần thử, theo thứ tự: engine mặc định (`null`) trước, rồi các engine đã
+     * cài. Vì sao phải thử nhiều engine: engine mặc định của máy có thể thiếu hẳn ngôn ngữ
+     * đích (Xiaomi chỉ có en/zh) trong khi một engine khác đã cài lại có giọng đó offline.
+     * Người dùng không phải vào Cài đặt đổi engine toàn hệ thống — app tự chọn.
+     */
+    private fun engineCandidates(): List<String?> {
+        val installed = runCatching {
+            context.packageManager.queryIntentServices(
+                android.content.Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE),
+                0,
+            ).mapNotNull { it.serviceInfo?.packageName }
+                .filter { it != context.packageName }
+                .distinct()
+        }.getOrNull().orEmpty()
+        return listOf<String?>(null) + installed
+    }
+
+    /** Mở một engine cụ thể ([enginePkg] = null là engine mặc định) và chọn voice cho [locale]. */
+    private fun tryOpen(enginePkg: String?, locale: Locale, timeoutMs: Long): Readiness {
         val latch = CountDownLatch(1)
         var initStatus = TextToSpeech.ERROR
-
-        val engine = TextToSpeech(context) { status ->
-            initStatus = status
-            latch.countDown()
+        val engine = if (enginePkg == null) {
+            TextToSpeech(context) { status -> initStatus = status; latch.countDown() }
+        } else {
+            TextToSpeech(context, { status -> initStatus = status; latch.countDown() }, enginePkg)
         }
-        tts = engine
 
         if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
-            return fail("engine TTS không trả lời sau ${timeoutMs} ms")
+            runCatching { engine.shutdown() }
+            return Readiness(false, "", locale.toLanguageTag(), false, "engine không trả lời sau ${timeoutMs} ms", enginePkg)
         }
         if (initStatus != TextToSpeech.SUCCESS) {
-            return fail("engine TTS không khởi động được (status=$initStatus)")
+            runCatching { engine.shutdown() }
+            return Readiness(false, "", locale.toLanguageTag(), false, "engine không khởi động được (status=$initStatus)", enginePkg)
         }
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -99,12 +144,14 @@ class AndroidTts(
 
         val setRes = engine.setLanguage(locale)
         if (setRes == TextToSpeech.LANG_MISSING_DATA || setRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-            return fail("máy chưa có gói ngôn ngữ '${locale.toLanguageTag()}' cho TTS")
+            runCatching { engine.shutdown() }
+            return Readiness(false, "", locale.toLanguageTag(), false, "chưa có gói ngôn ngữ '${locale.toLanguageTag()}'", enginePkg)
         }
 
         val allVoices = runCatching { engine.voices }.getOrNull()?.toList()
         val engineName = runCatching { engine.defaultEngine }.getOrNull()
             ?: runCatching { engine.engines.firstOrNull()?.name }.getOrNull()
+            ?: enginePkg
             ?: "engine mặc định"
         val chosen = pickVoice(allVoices, locale)
 
@@ -112,9 +159,11 @@ class AndroidTts(
         // kê được". Trên Redmi K70, engine Xiaomi chỉ có 4 voice (en, zh-Hans, zh,
         // zh-Hant) — không có 'vi', nên en→vi không đọc được và phải nói đúng lý do.
         if (chosen == null && allVoices != null && allVoices.isNotEmpty()) {
-            return fail(
-                "engine TTS '${engineName}' có ${allVoices.size} voice nhưng không có voice " +
-                    "'${locale.language}' — cần cài thêm gói ngôn ngữ cho engine này.",
+            runCatching { engine.shutdown() }
+            return Readiness(
+                false, "", locale.toLanguageTag(), false,
+                "engine '$engineName' có ${allVoices.size} voice nhưng không có voice '${locale.language}'",
+                enginePkg,
             )
         }
 
@@ -128,7 +177,10 @@ class AndroidTts(
         // biết chắc offline hay không → nói thẳng "không xác định".
         val offline = chosen?.let { !it.isNetworkConnectionRequired } ?: false
         val label = chosen?.let { "${it.name} (q${it.quality})" } ?: "engine mặc định"
-        readiness = Readiness(
+        runCatching { tts?.shutdown() }
+        tts = engine
+        openLangTag = locale.toLanguageTag()
+        return Readiness(
             ok = true,
             label = "$label · ${locale.toLanguageTag()}",
             localeTag = locale.toLanguageTag(),
@@ -140,9 +192,8 @@ class AndroidTts(
             } else {
                 "Voice khả dụng cần mạng. Bản dịch vẫn chạy on-device, nhưng phần đọc cần Internet."
             },
+            engine = enginePkg,
         )
-        Log.i(TAG, "TTS sẵn sàng: ${readiness.label}, offline=$offline")
-        return readiness
     }
 
     /** Xếp hàng đọc [text]; trả về false nếu engine chưa sẵn sàng. */
@@ -191,8 +242,19 @@ class AndroidTts(
     fun close() {
         closed = true
         runCatching { tts?.stop() }
+        // KHÔNG shutdown(): trên MIUI, đóng rồi bind lại làm tiến trình engine bị đóng băng
+        // và lần mở sau timeout (mất giọng đọc cả phiên). Giữ binding ấm, chỉ ngừng đọc.
+        // Giải phóng hẳn bằng release() khi tiến trình app kết thúc.
+    }
+
+    /** Giải phóng hẳn engine — chỉ gọi khi app/tiến trình kết thúc, không gọi giữa hai phiên. */
+    fun release() {
+        closed = true
+        openLangTag = null
+        runCatching { tts?.stop() }
         runCatching { tts?.shutdown() }
         tts = null
+        readiness = Readiness(false, "", localeTagOrEmpty(), false, "TTS đã đóng")
     }
 
     private fun fail(message: String): Readiness {
@@ -203,6 +265,9 @@ class AndroidTts(
     }
 
     private var lastLang = "vi"
+
+    /** Ngôn ngữ của engine đang giữ binding — để biết có dùng lại được hay phải mở lại. */
+    private var openLangTag: String? = null
 
     private fun localeTagOrEmpty(): String = localeFor(lastLang).toLanguageTag()
 

@@ -276,7 +276,9 @@ class TranslationService : Service() {
      * dùng vẫn dịch được bình thường, chỉ chưa nghe đọc.
      */
     private fun initTts(targetLang: String, gen: Int) {
-        val engine = runCatching {
+        // Dùng lại instance của phiên trước nếu còn: mỗi lần tạo mới là mỗi lần bind lại
+        // engine, mà trên MIUI bind lại sau shutdown() dễ bị đóng băng tiến trình engine.
+        val engine = tts ?: runCatching {
             AndroidTts(this) { latency ->
                 SessionBus.update { s -> s.copy(metrics = s.metrics.copy(ttsMs = latency)) }
             }
@@ -304,7 +306,9 @@ class TranslationService : Service() {
             SessionBus.update { s -> s.copy(engine = s.engine.copy(tts = ready.label)) }
             if (!ready.offline) Log.w(TAG, ready.message ?: "voice cần mạng")
         } else {
-            runCatching { engine.close() }
+            // Mở hỏng thì giải phóng hẳn: giữ lại một engine nửa sống chỉ tốn bộ nhớ và
+            // lần mở sau vẫn hỏng.
+            runCatching { engine.release() }
             Log.w(TAG, "TTS không dùng được: ${ready.message}")
             // Nói rõ hệ quả để lúc demo không ai tưởng app hỏng: chữ vẫn dịch, chỉ thiếu giọng đọc.
             SessionBus.update { s ->
@@ -788,9 +792,9 @@ class TranslationService : Service() {
         worker = null
         pipeline?.close()
         pipeline = null
-        // TTS trước SessionBus.setConn: engine giải phóng voice/socket trên thread nền.
+        // TTS trước SessionBus.setConn: ngừng đọc ngay. KHÔNG release() và KHÔNG bỏ tham
+        // chiếu — giữ binding ấm để phiên sau không phải bind lại engine (xem AndroidTts.close).
         tts?.close()
-        tts = null
 
         SessionBus.setConn(ConnState.DISCONNECTED)
         // Gỡ nút nổi cùng lúc với phiên: tránh bubble mồ côi trỏ vào state đã chết.
@@ -800,6 +804,9 @@ class TranslationService : Service() {
 
     override fun onDestroy() {
         stopSession()
+        // Service chết hẳn thì mới giải phóng engine TTS (close() giữ binding ấm cho phiên sau).
+        runCatching { tts?.release() }
+        tts = null
         super.onDestroy()
     }
 
