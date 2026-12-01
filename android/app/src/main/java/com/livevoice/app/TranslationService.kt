@@ -254,7 +254,9 @@ class TranslationService : Service() {
                         else -> null
                     },
                     ttsNote,
-                ).joinToString(" ").ifEmpty { null },
+                // Mỗi ghi chú một dòng: join bằng " " làm hai cảnh báo dính thành một câu dài,
+                // vừa khó đọc vừa khiến removeNote() không gỡ được đúng ghi chú nào.
+                ).joinToString("\n").ifEmpty { null },
             )
         }
         if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
@@ -317,9 +319,10 @@ class TranslationService : Service() {
         }
     }
 
-    /** Ghép ghi chú vào errorMsg mà không xoá cảnh báo có sẵn; mỗi ghi chú một dòng cho dễ đọc. */
-    private fun appendNote(current: String?, note: String): String =
-        if (current.isNullOrBlank()) note else "$current\n$note"
+    /** Ghép/gỡ ghi chú trạng thái — chi tiết quy ước ở [SessionNotes]. */
+    private fun appendNote(current: String?, note: String): String = SessionNotes.append(current, note)
+
+    private fun removeNote(current: String?, note: String): String? = SessionNotes.remove(current, note)
 
     private fun captureLoopLocal(sourceLang: String) {
         val record = openRecord() ?: return
@@ -608,6 +611,10 @@ class TranslationService : Service() {
         var silentFrames = 0
         var totalBytes = 0L
         var warnedNoAudio = false
+        // Đã từng nghe được tiếng chưa. Cảnh báo "chưa nghe thấy âm thanh" chỉ đúng khi CHƯA
+        // từng có tiếng; nếu bật lại mỗi lần im lâu (khoảng lặng giữa hai câu) thì cảnh báo
+        // hiện mãi cạnh bản dịch đúng và người dùng tưởng app hỏng.
+        var heardAudio = false
         while (capturing) {
             val read = record.read(inBuf, 0, inBuf.size)
             if (read <= 0) {
@@ -625,20 +632,26 @@ class TranslationService : Service() {
             var offset = 0
             while (pcm.size - offset >= BYTES_PER_FRAME) {
                 if (!capturing) break
-                if (isDigitalZero(pcm, BYTES_PER_FRAME, offset)) silentFrames++ else silentFrames = 0
-                if (!warnedNoAudio && silentFrames >= FRAMES_BEFORE_NO_CALL_AUDIO_WARNING) {
+                if (isDigitalZero(pcm, BYTES_PER_FRAME, offset)) {
+                    silentFrames++
+                } else {
+                    silentFrames = 0
+                    heardAudio = true
+                }
+                // Chỉ cảnh báo khi phiên này CHƯA từng có tiếng. Sau khi đã nghe được ít nhất
+                // một frame, im lặng chỉ là khoảng lặng giữa hai câu — không phải lỗi.
+                if (!warnedNoAudio && !heardAudio && silentFrames >= FRAMES_BEFORE_NO_CALL_AUDIO_WARNING) {
                     warnedNoAudio = true
                     Log.w(TAG, "chưa nhận được âm thanh cuộc gọi sau ${silentFrames * MS_PER_FRAME} ms")
                     SessionBus.update { s ->
-                        s.copy(
-                            errorMsg = appendNote(
-                                s.errorMsg,
-                                "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng " +
-                                    "của ứng dụng nào cho phép; hãy chắc là loa đang mở và người kia " +
-                                    "đang nói.",
-                            )
-                        )
+                        s.copy(errorMsg = appendNote(s.errorMsg, NO_CALL_AUDIO_NOTE))
                     }
+                }
+                // Đã có tiếng thì gỡ cảnh báo cũ. Không gỡ thì cảnh báo "chưa nghe thấy âm thanh"
+                // nằm mãi cạnh một bản dịch đúng, người dùng tưởng app lỗi.
+                if (warnedNoAudio && heardAudio) {
+                    warnedNoAudio = false
+                    SessionBus.update { s -> s.copy(errorMsg = removeNote(s.errorMsg, NO_CALL_AUDIO_NOTE)) }
                 }
                 PcmFrames.pcm16ToFloat(pcm, BYTES_PER_FRAME, floats, offset)
                 val vad = PcmFrames.hasSpeech(pcm, BYTES_PER_FRAME, offset)
@@ -882,5 +895,14 @@ class TranslationService : Service() {
          * nhầm khi người dùng ngồi im trong phòng cách âm.
          */
         private const val FRAMES_BEFORE_MIC_WARNING = 150
+
+        /**
+         * Nội dung cảnh báo "chưa có tiếng cuộc gọi" để một chỗ duy nhất: nó vừa được thêm,
+         * vừa được gỡ khi có tiếng trở lại — hai nơi dùng hai chuỗi khác nhau thì removeNote()
+         * so khớp sẽ trượt và cảnh báo lại dính lại.
+         */
+        private const val NO_CALL_AUDIO_NOTE =
+            "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng nào " +
+                "cho phép; hãy chắc là loa đang mở và người kia đang nói."
     }
 }
