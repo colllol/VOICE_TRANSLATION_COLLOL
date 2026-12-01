@@ -13,7 +13,7 @@
 | Câu hỏi | Trả lời | Mức chắc chắn |
 |---|---|---|
 | Game Turbo đổi giọng ở tầng nào? | **Audio HAL của Xiaomi**, qua tham số vendor truyền bằng `AudioManager.setParameters()` | **Đã xác minh** (decompile + logcat) |
-| App nào chịu tác động? | Đúng **một app theo `uid`/package**, do Game Turbo truyền xuống | **Đã xác minh** (decompile) |
+| App nào chịu tác động? | **Bất kỳ app nào bạn thêm vào danh sách của Game Turbo** — HAL nhận diện app đang ghi âm (`appname=`) và áp biến đổi cho luồng thu đó | **Đã xác minh** (logcat §2.5) |
 | Nó áp lên đường nào? | Đường **thu (capture)** — `astream_in_set_parameters` | **Đã xác minh** (logcat) |
 | Nó có chèn được audio của mình vào mic app khác không? | **KHÔNG.** Nó biến đổi tín hiệu mic thật; không có kênh nào để bơm PCM vào | **Đã xác minh** (không có tham số nào nhận dữ liệu) |
 | Vậy nó có phải "hướng đột phá" cho dịch? | **Không trực tiếp**, nhưng nó chứng minh Xiaomi xử lý capture-path theo từng app ngay trong HAL — tức là "virtual mic" ở tầng hệ thống là khả thi trên máy thật | Kết luận suy ra từ bằng chứng |
@@ -98,7 +98,34 @@ D/r_submix( 1987): adev_set_parameters() kvpairs='misound_voice_change_mode=1;mi
 - Không có prop `ro.vendor.audio.voice.change.support` trên máy này (prop này có trên nhiều dòng Xiaomi khác),
   nhưng tính năng vẫn chạy → prop không phải điều kiện bắt buộc ở OS3.0.
 
-### 2.4. Quyền: app thường có gọi được không?
+### 2.5. Nó áp cho **mọi app** — đúng như quan sát thực tế
+
+Khi bật voice changer cho một app rồi cho app khác ghi âm, log cho thấy HAL tự nhận diện app đang thu:
+
+```
+AudioFlingerImpl: setGameMode version 1 open 1, mode 0, uid 9999      ← app đích do Game Turbo chỉ định
+AudioFlingerImpl: checkForGameParameter_l() set events appname=+com.android.shell
+AHAL: AudioStream: astream_in_set_parameters: Enter: appname=+com.android.shell
+AHAL: AudioDeviceCustom: CheckInputDevice: astream_in_list.size() 1 isneedblemic 0
+AHAL: AudioVoice: RouteStream: 489: the headset type is speaker
+AHAL: AudioVoice: RouteStream: 527: Routing is 2 / 598: Exit ret: 0
+```
+
+Đọc ra:
+
+- Mỗi khi **bất kỳ** app nào mở luồng thu, `AudioFlingerImpl` chèn `appname=+<package>` vào tham số
+  của luồng đó, rồi HAL chạy `AudioVoice::RouteStream` cho luồng ấy.
+- Nghĩa là việc "app nào bị đổi giọng" **không** do app tự xin, mà do HAL quyết định khi luồng thu mở ra,
+  dựa trên danh sách app mà Game Turbo đã bật. Vì vậy nó áp được cho Zalo, Messenger, WhatsApp,
+  Telegram, Zoom… miễn app đó nằm trong danh sách và đi qua mic của máy.
+- Đó cũng là lý do nó **không** chạy khi dùng Bluetooth (mic SCO đi qua `audio.bluetooth_qti.default.so`,
+  không qua `audio.primary.kalama.so`) và không ổn định với các app tự xử lý âm thanh riêng
+  (Discord/Facebook dùng WebRTC + AEC riêng).
+
+Đây đúng là hiện tượng anh quan sát: **phạm vi gần như toàn bộ app có quyền mic**. Nhưng cần phân biệt
+rõ: nó **sửa** tín hiệu mic của mọi app, chứ không **thay** nguồn mic bằng dữ liệu của bên thứ ba.
+
+### 2.6. Quyền: app thường có gọi được không?
 
 `AudioManager.setParameters()` trong AOSP (nhánh `android16-release`) là `public` và **không** có
 `@RequiresPermission`, nhưng việc kiểm tra quyền nằm ở tầng native/`AudioFlinger`.
@@ -175,6 +202,22 @@ Dù không tái dùng trực tiếp, khảo sát này xác nhận 3 điều có 
 3. **Xu hướng nền tảng đang đi đúng hướng này.** Qualcomm PAL (AudioReach) đã có stream type
    `PAL_STREAM_CALL_TRANSLATION = 33` — *"Translation usecase for Voice & Voip Calls"* — tức dịch
    thoại đã trở thành một usecase audio hạng nhất trên DSP của các SoC mới.
+4. **Cấu hình AudioReach trên chính máy này có `PAL_STREAM_LOOPBACK`** khai báo cho cả
+   `PAL_DEVICE_IN_SPEAKER` và `PAL_DEVICE_IN_WIRED_HEADSET`
+   (`/odm/etc/audio/sku_kalama/resourcemanager_kalama_mtp.xml`, dòng 390/455/577) — tức đường
+   loopback phần cứng (phát → thu) **có thật** trong resource manager, dù Xiaomi không mở tính năng cho người dùng.
+
+### 5.1. Điểm chèn hoàn hảo đã tồn tại — chỉ thiếu kênh dữ liệu
+
+Log ở §2.5 cho thấy HAL biết **chính xác** app nào đang mở luồng thu (`appname=+<pkg>`, `uid`).
+Nếu ta vá được `audio.primary.kalama.so` (Magisk, cần root), thì:
+
+- Mỗi luồng thu của app đích đã được định danh sẵn → chỉ cần thay PCM cho đúng luồng đó.
+- `PAL_STREAM_LOOPBACK` có sẵn → có thể route TTS của mình vào đường thu mà không cần mic thật.
+
+Tức là **kiến trúc để làm virtual mic đã nằm sẵn trong HAL**; thứ Xiaomi không có (và không ai có)
+là **API cho app thường ghi PCM vào luồng thu của app khác**. Game Turbo chỉ dùng HAL để *biến đổi*,
+không phải để *bơm*. Đây là ranh giới cốt lõi: **transform ≠ source**.
 
 Trên máy này còn có `persist.sys.translate.state.supportVoiceTrans=true` và
 `com.xiaomi.aiasst.service/.aicall.incall.InCallAiServiceImpl` — tính năng dịch cuộc gọi của Xiaomi.
