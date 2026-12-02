@@ -49,6 +49,17 @@ class AndroidTts(
     @Volatile
     private var tts: TextToSpeech? = null
 
+    /**
+     * Engine đã bind, giữ theo package để tái dùng ("" = engine mặc định).
+     *
+     * Vì sao phải giữ nhiều engine cùng lúc: máy này cần hai engine cho hai chiều dịch —
+     * engine mặc định (sherpa) chỉ có voice 'vi', engine Xiaomi chỉ có 'en'. Nếu mỗi lần
+     * đổi chiều lại shutdown rồi bind lại thì MIUI đóng băng tiến trình engine và lần bind
+     * sau không nhận onInit trong 12 s (đo 13:37:56, 13:51:15, 13:53:54). Giữ binding ấm
+     * cho cả hai engine, chỉ đổi ngôn ngữ bằng setLanguage().
+     */
+    private val warmEngines = HashMap<String, TextToSpeech>()
+
     private val enqueueAt = AtomicLong(0L)
     @Volatile
     private var currentUtterance: String = ""
@@ -68,6 +79,22 @@ class AndroidTts(
         if (tts != null && openLangTag == locale.toLanguageTag() && readiness.ok) {
             closed = false
             return readiness
+        }
+        // Engine còn ấm mà khác ngôn ngữ: đổi ngay trên binding đang giữ. Bind thêm client
+        // thứ hai vào cùng engine làm service không trả onInit trong 12 s (đo 13:51:15 và
+        // 13:53:54, dù phiên trước mở chỉ mất 1,16 s).
+        tts?.let { warm ->
+            val res = runCatching { warm.setLanguage(locale) }.getOrNull()
+            if (res != null && res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                val voices = runCatching { warm.voices }.getOrNull()?.toList()
+                val r = applyVoice(warm, readiness.engine, locale, voices, warmLabel(readiness.engine))
+                if (r.ok) {
+                    closed = false
+                    readiness = r
+                    Log.i(TAG, "TTS đổi ngôn ngữ trên binding ấm: ${r.label}, engine=${r.engine ?: "mặc định"}")
+                    return r
+                }
+            }
         }
         closed = false
         var lastFailure: Readiness? = null
@@ -105,6 +132,14 @@ class AndroidTts(
 
     /** Mở một engine cụ thể ([enginePkg] = null là engine mặc định) và chọn voice cho [locale]. */
     private fun tryOpen(enginePkg: String?, locale: Locale, timeoutMs: Long): Readiness {
+        val key = enginePkg ?: ""
+        // Đã có binding ấm cho engine này: dùng lại, không tạo client thứ hai.
+        warmEngines[key]?.let { warm ->
+            val res = runCatching { warm.setLanguage(locale) }.getOrNull()
+            if (res != null && res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                return applyVoice(warm, enginePkg, locale, runCatching { warm.voices }.getOrNull()?.toList(), warmLabel(enginePkg))
+            }
+        }
         val latch = CountDownLatch(1)
         var initStatus = TextToSpeech.ERROR
         val engine = if (enginePkg == null) {
@@ -153,13 +188,29 @@ class AndroidTts(
             ?: runCatching { engine.engines.firstOrNull()?.name }.getOrNull()
             ?: enginePkg
             ?: "engine mặc định"
+        return applyVoice(engine, enginePkg, locale, allVoices, engineName)
+    }
+
+    /**
+     * Chọn voice cho [locale] trên [engine] đã mở và ghi lại trạng thái sẵn sàng.
+     *
+     * Tách riêng vì có hai đường vào: engine mới bind, và engine đã ấm đang đổi ngôn ngữ.
+     * Cả hai phải chọn voice theo cùng một luật, nếu không engine ấm sẽ đọc bằng voice cũ
+     * (ví dụ đang là 'vi' lại đọc câu tiếng Anh bằng giọng Việt).
+     */
+    private fun applyVoice(
+        engine: TextToSpeech,
+        enginePkg: String?,
+        locale: Locale,
+        allVoices: List<Voice>?,
+        engineName: String,
+    ): Readiness {
         val chosen = pickVoice(allVoices, locale)
 
         // Liệt kê được voice mà không có voice cho ngôn ngữ đích: khác hẳn "không liệt
         // kê được". Trên Redmi K70, engine Xiaomi chỉ có 4 voice (en, zh-Hans, zh,
         // zh-Hant) — không có 'vi', nên en→vi không đọc được và phải nói đúng lý do.
         if (chosen == null && allVoices != null && allVoices.isNotEmpty()) {
-            runCatching { engine.shutdown() }
             return Readiness(
                 false, "", locale.toLanguageTag(), false,
                 "engine '$engineName' có ${allVoices.size} voice nhưng không có voice '${locale.language}'",
@@ -170,15 +221,16 @@ class AndroidTts(
         if (chosen != null) {
             runCatching { engine.voice = chosen }
         }
-        engine.setSpeechRate(1.0f)
-        engine.setPitch(1.0f)
+        runCatching { engine.setSpeechRate(1.0f) }
+        runCatching { engine.setPitch(1.0f) }
 
         // Voice không chọn được thì để engine tự quyết; vẫn có thể đọc, chỉ là không
         // biết chắc offline hay không → nói thẳng "không xác định".
         val offline = chosen?.let { !it.isNetworkConnectionRequired } ?: false
         val label = chosen?.let { "${it.name} (q${it.quality})" } ?: "engine mặc định"
-        runCatching { tts?.shutdown() }
         tts = engine
+        // Ghi vào cache ấm để lần đổi ngôn ngữ sau không phải bind lại (xem [warmEngines]).
+        warmEngines[enginePkg ?: ""] = engine
         openLangTag = locale.toLanguageTag()
         return Readiness(
             ok = true,
@@ -251,6 +303,13 @@ class AndroidTts(
     fun release() {
         closed = true
         openLangTag = null
+        // Giải phóng mọi engine đang giữ ấm, không chỉ engine đang dùng: bỏ sót một cái
+        // là tiến trình engine đó còn bind vào app và sẽ bị MIUI đóng băng.
+        warmEngines.values.forEach { engine ->
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+        }
+        warmEngines.clear()
         runCatching { tts?.stop() }
         runCatching { tts?.shutdown() }
         tts = null
@@ -260,9 +319,13 @@ class AndroidTts(
     private fun fail(message: String): Readiness {
         Log.w(TAG, "TTS không dùng được: $message")
         readiness = Readiness(false, "", localeTagOrEmpty(), false, message)
-        runCatching { tts?.shutdown() }
+        // KHÔNG shutdown() ở đây: engine đang bind có thể chỉ thiếu voice cho ngôn ngữ
+        // hiện tại, vẫn dùng được cho chiều dịch kia. Tắt nó đi thì lần bind lại sau bị
+        // MIUI đóng băng và timeout 12 s.
         return readiness
     }
+
+    private fun warmLabel(enginePkg: String?): String = enginePkg ?: "engine mặc định"
 
     private var lastLang = "vi"
 
