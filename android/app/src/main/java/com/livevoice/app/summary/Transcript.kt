@@ -19,14 +19,19 @@ data class TranscriptLine(
 )
 
 /**
- * Nhật ký hội thoại trong bộ nhớ của phiên đang chạy.
+ * Nhật ký hội thoại của phiên đang chạy, giữ trong bộ nhớ.
  *
- * Vì sao không ghi xuống Room/file ngay: nội dung hội thoại là dữ liệu riêng tư nhất của app
- * này ("mọi thứ trên thiết bị"). Chỉ giữ trong RAM, chết cùng tiến trình, và chỉ rời máy khi
- * người dùng chủ động bấm "Tóm tắt" với một endpoint họ tự cấu hình.
+ * Vì sao vẫn có tầng RAM dù đã ghi xuống SQLite: panel đang dịch cần đọc tức thời, không qua đĩa;
+ * và Compose phải có một `StateFlow` đồng bộ để vẽ từng câu vừa xong. `TranscriptLog` ghi song
+ * song xuống `livevoice.db` để phần lịch sử sống qua lần thoát app, còn object này lo phần "ngay
+ * bây giờ".
  *
- * Giới hạn [MAX_LINES]: một phiên dịch liên tục có thể sinh hàng nghìn câu; giữ tất cả sẽ
- * phình RAM vô ích vì prompt tóm tắt cũng chỉ dùng phần cuối.
+ * Về quyền riêng tư: dữ liệu vẫn chỉ nằm trên máy (SQLite trong bộ nhớ riêng của app), không gửi
+ * đi đâu trừ khi người dùng bấm "Tóm tắt" tới endpoint họ tự cấu hình, hoặc chủ động "Chia sẻ".
+ * Tab Lịch sử có nút xoá từng phiên và xoá toàn bộ.
+ *
+ * Giới hạn [MAX_LINES]: một phiên dịch liên tục có thể sinh hàng nghìn câu; giữ tất cả trong RAM
+ * sẽ phình vô ích vì prompt tóm tắt cũng chỉ dùng phần cuối. Câu cũ hơn vẫn còn trong SQLite.
  */
 object Transcript {
 
