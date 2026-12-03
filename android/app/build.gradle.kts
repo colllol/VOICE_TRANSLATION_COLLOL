@@ -90,3 +90,18 @@ dependencies {
     // Chỉ nằm ở classpath test — APK không mang theo driver JDBC này.
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
 }
+
+/**
+ * Unit test chạy trên JVM của Gradle, mặc định dùng `java.io.tmpdir` — trên máy này là ổ C:,
+ * nơi chỉ còn vài trăm MB. `AsrModelsTest` tạo file sparse cỡ 59 MB cho mỗi lần kiểm `resolve()`,
+ * nên nó đỏ vì "There is not enough space on the disk" chứ không phải vì logic sai — một test
+ * đỏ vì ổ đĩa làm mất giá trị của cả suite.
+ *
+ * Trỏ tmpdir vào `build/tmp` (cùng ổ với project, và Gradle tự dọn) để suite không phụ thuộc
+ * dung lượng còn lại của ổ hệ thống.
+ */
+tasks.withType<Test>().configureEach {
+    val scratch = layout.buildDirectory.dir("tmp/jvm-test").get().asFile
+    doFirst { scratch.mkdirs() }
+    systemProperty("java.io.tmpdir", scratch.absolutePath)
+}

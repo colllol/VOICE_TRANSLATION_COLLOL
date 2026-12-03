@@ -23,14 +23,20 @@ class TranscriptOpenHelper(context: Context) : SQLiteOpenHelper(
     Schema.VERSION,
 ) {
 
+    init {
+        // WAL để tab Lịch sử đọc được trong lúc service đang ghi câu mới, thay vì chờ nhau trên
+        // một ổ khóa. Dùng API có tài liệu thay vì tự chạy `PRAGMA journal_mode=WAL` qua
+        // `rawQuery`: cách sau phụ thuộc việc Android có chịu thực thi PRAGMA trong câu query
+        // trả về dòng hay không — một chi tiết không kiểm được nếu không có máy thật.
+        //
+        // Phải gọi trong `init` (trước khi database được mở lần đầu), nên không đặt ở `onConfigure`.
+        setWriteAheadLoggingEnabled(true)
+    }
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         // Bắt buộc cho ON DELETE CASCADE. Không bật thì khóa ngoại chỉ là chú thích.
         db.setForeignKeyConstraintsEnabled(true)
-        // WAL: luồng đọc (UI hiển thị lịch sử) không bị chặn bởi luồng ghi (service đang dịch).
-        // Không dùng enableWriteAheadLogging() vì nó mở thêm connection pool; ở đây một
-        // connection là đủ và dễ suy luận hơn.
-        runCatching { db.rawQuery("PRAGMA journal_mode=WAL", null).close() }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
