@@ -219,6 +219,23 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun `xóa toàn bộ có ngoại lệ giữ lại đúng phiên đang chạy`() {
+        repo.openSession(session("đang-chạy", startedAtMs = 300L))
+        repo.openSession(session("cũ-1", startedAtMs = 200L))
+        repo.openSession(session("cũ-2", startedAtMs = 100L))
+        repo.appendLine(line("đang-chạy", 1))
+        repo.appendLine(line("cũ-1", 1))
+
+        repo.deleteAllSessions(exceptSessionId = "đang-chạy")
+
+        assertEquals(listOf("đang-chạy"), repo.recentSessions(10).map { it.id })
+        // Câu của phiên đang chạy phải còn: nếu mất, phiên dịch sẽ ghi tiếp vào một session
+        // không còn tồn tại và mọi câu sau đó vi phạm khóa ngoại.
+        assertEquals(1, repo.linesOf("đang-chạy").size)
+        assertEquals(1L, repo.countLines())
+    }
+
+    @Test
     fun `config ghi đè đúng và trả null khi chưa có`() {
         assertNull(repo.getConfig("history.keep_sessions"))
         repo.putConfig("history.keep_sessions", "20")

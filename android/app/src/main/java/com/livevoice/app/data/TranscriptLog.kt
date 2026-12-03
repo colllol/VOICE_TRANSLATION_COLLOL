@@ -161,9 +161,16 @@ object TranscriptLog {
         r.countSessions() to r.countLines()
     }.getOrDefault(0L to 0L)
 
-    /** Xóa một phiên và toàn bộ câu của nó. */
+    /**
+     * Xóa một phiên và toàn bộ câu của nó. Từ chối xóa phiên đang chạy — cùng lý do như
+     * [deleteAll]: khóa ngoại sẽ chặn mọi câu ghi sau đó.
+     */
     fun deleteSession(sessionId: String): Boolean = runCatching {
         val r = db() ?: return@runCatching false
+        if (sessionId == currentSessionId) {
+            Log.w(TAG, "bỏ qua xoá phiên đang chạy $sessionId")
+            return@runCatching false
+        }
         r.deleteSession(sessionId)
         true
     }.getOrElse { e ->
@@ -171,10 +178,14 @@ object TranscriptLog {
         false
     }
 
-    /** Xóa sạch lịch sử đã lưu. Phiên đang chạy không bị đụng. */
+    /**
+     * Xóa sạch lịch sử đã lưu. Phiên đang chạy không bị đụng: xóa nó giữa lúc dịch sẽ khiến mọi
+     * câu tiếp theo vi phạm khóa ngoại và mất im lặng phần còn lại của buổi. UI vẫn hiện phiên đó
+     * cho tới khi người dùng dừng, rồi phiên tự đóng và lần xóa sau mới quét nốt.
+     */
     fun deleteAll(): Boolean = runCatching {
         val r = db() ?: return@runCatching false
-        r.deleteAllSessions()
+        r.deleteAllSessions(exceptSessionId = currentSessionId)
         true
     }.getOrElse { e ->
         logThrottled("xóa toàn bộ lịch sử hỏng", e)

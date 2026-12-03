@@ -73,3 +73,25 @@ private class JdbcRow(private val rs: ResultSet) : RowView {
         return if (rs.wasNull()) null else v
     }
 }
+
+/**
+ * [SqlDb] bọc một [JdbcSqlDb] nhưng ép mọi tham số thành chuỗi — đúng như `AndroidSqlDb` làm,
+ * vì `SQLiteDatabase.rawQuery` chỉ nhận `Array<String>`.
+ *
+ * Vì sao cần: trên Android mọi giá trị bind đều đi qua `String`, kể cả `LIMIT ?` và `OFFSET ?`.
+ * Nếu SQLite không tự ép kiểu thì `LIMIT '20'` sẽ lỗi mà test JDBC thường (bind số nguyên) không
+ * bao giờ phát hiện. Chạy cả lớp repository qua đây mới chứng minh đường chạy thật trên máy.
+ */
+class StringBoundSqlDb(private val inner: JdbcSqlDb) : SqlDb {
+    private fun asStrings(sql: String, args: List<Any?>): List<Any?> {
+        // AndroidSqlDb.bindArgs ném khi một tham số SELECT là null (rawQuery chỉ nhận Array<String>).
+        // Mô phỏng đúng điều đó để test không "qua" nhờ JDBC dễ tính hơn Android.
+        if (args.any { it == null }) throw IllegalArgumentException("bind NULL: ${sql.lineSequence().first()}")
+        return args.map { it.toString() }
+    }
+    override fun exec(sql: String, args: List<Any?>) = inner.exec(sql, args.map { it })
+    override fun <T> query(sql: String, args: List<Any?>, map: (RowView) -> T): List<T> =
+        inner.query(sql, asStrings(sql, args), map)
+    override fun queryLong(sql: String, args: List<Any?>): Long? =
+        inner.queryLong(sql, asStrings(sql, args))
+}

@@ -218,10 +218,25 @@ class SessionRepository(private val db: SqlDb) {
         db.exec("DELETE FROM ${Schema.TABLE_SESSION} WHERE id = ?", listOf(sessionId))
     }
 
-    /** Xóa toàn bộ lịch sử. Giữ lại `app_config` (tùy chọn của người dùng, không phải hội thoại). */
-    fun deleteAllSessions() {
-        db.exec("DELETE FROM ${Schema.TABLE_LINE}")
-        db.exec("DELETE FROM ${Schema.TABLE_SESSION}")
+    /**
+     * Xóa toàn bộ lịch sử đã chốt. Giữ lại `app_config` (tùy chọn của người dùng, không phải hội
+     * thoại).
+     *
+     * [exceptSessionId] để dành cho phiên đang chạy: xóa nó giữa lúc dịch sẽ làm mọi câu sau đó
+     * vi phạm khóa ngoại và mất im lặng phần còn lại của buổi. Tab Lịch sử luôn truyền vào id
+     * phiên đang mở (xem `TranscriptLog.deleteAll`).
+     */
+    fun deleteAllSessions(exceptSessionId: String? = null) {
+        if (exceptSessionId == null) {
+            db.exec("DELETE FROM ${Schema.TABLE_LINE}")
+            db.exec("DELETE FROM ${Schema.TABLE_SESSION}")
+        } else {
+            db.exec(
+                "DELETE FROM ${Schema.TABLE_LINE} WHERE session_id <> ?",
+                listOf(exceptSessionId),
+            )
+            db.exec("DELETE FROM ${Schema.TABLE_SESSION} WHERE id <> ?", listOf(exceptSessionId))
+        }
     }
 
     // ---------------------------------------------------------- CONFIG ----

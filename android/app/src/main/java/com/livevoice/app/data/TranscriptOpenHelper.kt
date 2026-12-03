@@ -71,7 +71,7 @@ class AndroidSqlDb(private val db: SQLiteDatabase) : SqlDb {
     }
 
     override fun <T> query(sql: String, args: List<Any?>, map: (RowView) -> T): List<T> {
-        val selectionArgs = args.map { it?.toString() }.toTypedArray()
+        val selectionArgs = bindArgs(sql, args)
         val out = ArrayList<T>()
         db.rawQuery(sql, selectionArgs).use { c ->
             while (c.moveToNext()) out.add(map(CursorRow(c)))
@@ -80,10 +80,28 @@ class AndroidSqlDb(private val db: SQLiteDatabase) : SqlDb {
     }
 
     override fun queryLong(sql: String, args: List<Any?>): Long? {
-        val selectionArgs = args.map { it?.toString() }.toTypedArray()
+        val selectionArgs = bindArgs(sql, args)
         db.rawQuery(sql, selectionArgs).use { c ->
             return if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
         }
+    }
+
+    /**
+     * `rawQuery` chỉ nhận `Array<String>`, và `SQLiteProgram.bindString` **ném** khi gặp null —
+     * khác với `execSQL` (nhận `Object[]` và dịch null thành NULL). Nên nếu một câu SELECT cần so
+     * với NULL thì phải viết `IS NULL` trong SQL, không được truyền tham số null.
+     *
+     * Bắt lỗi ngay tại đây để thông báo nói đúng nguyên nhân, thay vì để
+     * `IllegalArgumentException: the bind value at index N is null` nổi lên từ tầng SQLite với
+     * thông tin vô nghĩa ở nơi gọi.
+     */
+    private fun bindArgs(sql: String, args: List<Any?>): Array<String> {
+        if (args.any { it == null }) {
+            throw IllegalArgumentException(
+                "SELECT không bind được NULL (dùng IS NULL trong SQL): ${sql.lineSequence().first().trim()}"
+            )
+        }
+        return args.map { it.toString() }.toTypedArray()
     }
 }
 
