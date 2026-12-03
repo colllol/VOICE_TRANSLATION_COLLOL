@@ -85,4 +85,8 @@ dependencies {
     // RuntimeException("Stub!"). Kéo org.json thật vào classpath test để kiểm được phần
     // đọc JSON của Summarizer mà không cần thiết bị.
     testImplementation("org.json:json:20240303")
+    // SQLite thật cho unit test: SessionRepository chứa toàn bộ SQL của nhật ký hội thoại, và
+    // các ràng buộc (UNIQUE, AUTOINCREMENT, LIMIT … OFFSET) chỉ kiểm được bằng engine thật.
+    // Chỉ nằm ở classpath test — APK không mang theo driver JDBC này.
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
 }

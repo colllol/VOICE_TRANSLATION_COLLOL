@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.livevoice.app.data.LineRow
+import com.livevoice.app.data.SessionRow
+import com.livevoice.app.data.SessionStatus
+import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.summary.SummaryConfig
 import com.livevoice.app.summary.SummaryController
 import com.livevoice.app.summary.SummaryPrefs
@@ -58,6 +64,8 @@ import com.livevoice.app.summary.Transcript
 import com.livevoice.app.summary.TranscriptExport
 import com.livevoice.app.summary.TranscriptLine
 import android.content.Intent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Ba tab còn lại của khung Game Space: Lịch sử, Tóm tắt, Cài đặt.
@@ -74,16 +82,28 @@ private fun fmtClock(atMs: Long): String {
 
 // ------------------------------------------------------------- Lịch sử ----
 
+/** Nguồn của danh sách đang xem ở tab Lịch sử. */
+private enum class HistorySource { LIVE, SAVED }
+
 /**
- * Nhật ký hội thoại đang giữ trong RAM (Transcript). Vì sao dùng LazyColumn thay vì Column:
- * phiên dài có thể tới 300 câu, scroll toàn bộ bằng Column là vẽ tất cả một lần.
+ * Nhật ký hội thoại, hai chế độ:
+ * - **Đang chạy**: những gì `Transcript` giữ trong RAM của phiên hiện tại.
+ * - **Đã lưu**: các phiên đã đóng, đọc từ SQLite (`TranscriptLog`).
+ *
+ * Vì sao tách hai chế độ thay vì chỉ hiện một danh sách gộp: RAM là dữ liệu đang sống, có thể
+ * tăng từng câu và bị `Xoá nhật ký` quét sạch; SQLite là lịch sử đã chốt. Trộn hai thứ vào một
+ * danh sách sẽ khiến "Xoá" mang hai nghĩa khác nhau trên cùng một nút.
+ *
+ * Dùng LazyColumn thay vì Column: phiên dài có thể tới 300 câu, scroll toàn bộ bằng Column là
+ * vẽ tất cả một lần.
  */
 @Composable
 fun HistoryTab() {
-    val lines by Transcript.lines.collectAsStateWithLifecycle()
+    var source by rememberSaveable { mutableStateOf(HistorySource.LIVE) }
+    val liveLines by Transcript.lines.collectAsStateWithLifecycle()
+    // Nhãn hiển thị số phiên đã lưu; đọc lại khi tab được mở lại sau một phiên.
+    var savedCount by remember { mutableStateOf(0) }
     val ctx = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val export = TranscriptExport.plainText(lines)
 
     Column(
         Modifier
@@ -94,76 +114,356 @@ fun HistoryTab() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Nhật ký hội thoại", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = GsTheme.textPrimary)
             Spacer(Modifier.weight(1f))
-            Text("${lines.size} câu", fontSize = 12.sp, color = GsTheme.textSecondary)
+            Text(
+                if (source == HistorySource.LIVE) "${liveLines.size} câu"
+                else "$savedCount phiên",
+                fontSize = 12.sp, color = GsTheme.textSecondary,
+            )
         }
 
-        if (lines.isEmpty()) {
-            // Trạng thái rỗng phải nói rõ vì sao rỗng: người dùng tưởng app lỗi.
-            GsCard(Modifier.weight(1f)) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("Chưa có câu nào", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
-                    Text(
-                        "Bật phiên dịch ở tab \"Dịch\"; mỗi câu hoàn tất sẽ được ghi lại tại đây " +
-                            "(chỉ lưu trong RAM, thoát app là mất).",
-                        fontSize = 13.sp, color = GsTheme.textSecondary,
-                    )
+        // Hai chip chọn nguồn. Không dùng TabRow của Material3 vì app giữ bảng màu riêng và
+        // TabRow mặc định kéo theo indicator + màu tím nhạt lệch tông.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GsActionButton(
+                "Đang chạy",
+                container = if (source == HistorySource.LIVE) GsTheme.accent.copy(alpha = 0.18f)
+                else GsTheme.cardBorder.copy(alpha = 0.25f),
+                content = if (source == HistorySource.LIVE) GsTheme.accent else GsTheme.textSecondary,
+                modifier = Modifier.weight(1f),
+            ) { source = HistorySource.LIVE }
+            GsActionButton(
+                "Đã lưu",
+                container = if (source == HistorySource.SAVED) GsTheme.cyan.copy(alpha = 0.18f)
+                else GsTheme.cardBorder.copy(alpha = 0.25f),
+                content = if (source == HistorySource.SAVED) GsTheme.cyan else GsTheme.textSecondary,
+                modifier = Modifier.weight(1f),
+            ) { source = HistorySource.SAVED }
+        }
+
+        if (source == HistorySource.LIVE) {
+            LiveTranscriptPane(liveLines, ctx)
+        } else {
+            SavedTranscriptPane(
+                onCountChanged = { savedCount = it },
+                onShare = { text ->
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    ctx.startActivity(Intent.createChooser(send, "Chia sẻ nhật ký"))
+                },
+            )
+        }
+    }
+}
+
+/** Phiên đang chạy: bản trong RAM, có nút xoá/chép/chia sẻ như trước. */
+@Composable
+private fun ColumnScope.LiveTranscriptPane(lines: List<TranscriptLine>, ctx: android.content.Context) {
+    val clipboard = LocalClipboardManager.current
+    val export = TranscriptExport.plainText(lines)
+
+    if (lines.isEmpty()) {
+        // Trạng thái rỗng phải nói rõ vì sao rỗng: người dùng tưởng app lỗi.
+        GsCard(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Chưa có câu nào", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
+                Text(
+                    "Bật phiên dịch ở tab \"Dịch\"; mỗi câu hoàn tất sẽ hiện tại đây và được lưu " +
+                        "lại vào mục \"Đã lưu\" để xem sau.",
+                    fontSize = 13.sp, color = GsTheme.textSecondary,
+                )
+            }
+        }
+    } else {
+        GsCard(Modifier.weight(1f)) {
+            LazyColumn(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(lines, key = { it.seq }) { line ->
+                    TranscriptRow(line)
                 }
             }
-        } else {
-            GsCard(Modifier.weight(1f)) {
-                LazyColumn(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(lines, key = { it.seq }) { line ->
-                        TranscriptRow(line)
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GsActionButton(
+            "Xoá nhật ký",
+            enabled = lines.isNotEmpty(),
+            container = GsTheme.red.copy(alpha = 0.18f),
+            content = GsTheme.red,
+            modifier = Modifier.weight(1f),
+        ) {
+            // Chỉ xoá bản RAM của phiên đang chạy. Bảng `transcript_line` của phiên này vẫn
+            // còn — phiên chưa kết thúc nên chưa có gì để "xoá lịch sử"; muốn xoá thì sang
+            // tab "Đã lưu" sau khi phiên đóng.
+            Transcript.clear()
+        }
+        GsActionButton(
+            "Chép hết",
+            enabled = lines.isNotEmpty(),
+            container = GsTheme.cardBorder.copy(alpha = 0.35f),
+            content = GsTheme.cyan,
+            modifier = Modifier.weight(1f),
+        ) {
+            clipboard.setText(AnnotatedString(export))
+        }
+        GsActionButton(
+            "Chia sẻ",
+            enabled = lines.isNotEmpty(),
+            container = GsTheme.accent.copy(alpha = 0.18f),
+            content = GsTheme.accent,
+            modifier = Modifier.weight(1f),
+        ) {
+            // ACTION_SEND là đường tiêu chuẩn để đẩy text ra Zalo/Email/Drive — không
+            // cần cài SDK riêng, và dữ liệu rời máy là do người dùng chủ động chọn.
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, export)
+            }
+            ctx.startActivity(Intent.createChooser(send, "Chia sẻ nhật ký"))
+        }
+    }
+}
+
+/**
+ * Lịch sử đã lưu trong SQLite. Mỗi dòng là một phiên; bấm vào để mở các câu của phiên đó.
+ *
+ * Vì sao đọc bằng `LaunchedEffect` + `Dispatchers.IO` thay vì đọc ngay trong composition: truy vấn
+ * đĩa trên main thread sẽ làm rơi frame khi danh sách dài, và Compose không cho phép side effect
+ * trong thân composable.
+ */
+@Composable
+private fun ColumnScope.SavedTranscriptPane(onCountChanged: (Int) -> Unit, onShare: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var sessions by remember { mutableStateOf<List<SessionRow>>(emptyList()) }
+    var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var expandedLines by remember { mutableStateOf<List<LineRow>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    // Đổi sau mỗi lần xoá để LaunchedEffect chạy lại và đọc đúng trạng thái mới.
+    var revision by remember { mutableStateOf(0) }
+
+    LaunchedEffect(revision) {
+        val list = withContext(Dispatchers.IO) { TranscriptLog.recentSessions(50) }
+        sessions = list
+        loaded = true
+        onCountChanged(list.size)
+        // Phiên đang mở mà bị xoá/không còn thì bỏ mở rộng, nếu không UI hiện câu của phiên ma.
+        if (expandedId != null && list.none { it.id == expandedId }) {
+            expandedId = null
+            expandedLines = emptyList()
+        }
+    }
+
+    LaunchedEffect(expandedId) {
+        val id = expandedId ?: run {
+            expandedLines = emptyList()
+            return@LaunchedEffect
+        }
+        expandedLines = withContext(Dispatchers.IO) { TranscriptLog.linesOf(id) }
+    }
+
+    val fmt = remember {
+        java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+    }
+
+    if (!loaded) {
+        GsCard(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = GsTheme.accent)
+            }
+        }
+    } else if (sessions.isEmpty()) {
+        GsCard(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Chưa có phiên nào được lưu", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
+                Text(
+                    "Mỗi lần bấm Bắt đầu rồi Dừng, phiên đó được ghi xuống máy và hiện ở đây. " +
+                        "Bản ghi nằm trong bộ nhớ riêng của app, không gửi đi đâu.",
+                    fontSize = 13.sp, color = GsTheme.textSecondary,
+                )
+            }
+        }
+    } else {
+        GsCard(Modifier.weight(1f)) {
+            LazyColumn(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                items(sessions, key = { it.id }) { s ->
+                    val open = s.id == expandedId
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { expandedId = if (open) null else s.id }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    fmt.format(java.util.Date(s.startedAtMs)),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = GsTheme.textPrimary,
+                                )
+                                Text(
+                                    buildString {
+                                        append(s.sourceLang.uppercase()).append(" → ").append(s.targetLang.uppercase())
+                                        append(" · ")
+                                        append(if (s.audioSource == "playback") "âm thanh cuộc gọi" else "micro")
+                                        append(" · ")
+                                        append(statusLabel(s.status))
+                                    },
+                                    fontSize = 12.sp,
+                                    color = statusColor(s.status),
+                                )
+                            }
+                            Text(
+                                if (open) "▾" else "▸",
+                                fontSize = 14.sp,
+                                color = GsTheme.textHint,
+                            )
+                        }
+
+                        if (open) {
+                            if (expandedLines.isEmpty()) {
+                                Text(
+                                    "Phiên này không có câu nào được lưu.",
+                                    fontSize = 13.sp,
+                                    color = GsTheme.textHint,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            } else {
+                                Column(
+                                    Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    expandedLines.forEach { l ->
+                                        TranscriptRow(
+                                            TranscriptLine(
+                                                seq = l.seq,
+                                                atMs = l.elapsedMs,
+                                                source = l.sourceText,
+                                                translated = l.translatedText.orEmpty(),
+                                            )
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GsActionButton(
+                                            "Chép",
+                                            container = GsTheme.cardBorder.copy(alpha = 0.35f),
+                                            content = GsTheme.cyan,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            clipboard.setText(AnnotatedString(savedExport(s, expandedLines)))
+                                        }
+                                        GsActionButton(
+                                            "Chia sẻ",
+                                            container = GsTheme.accent.copy(alpha = 0.18f),
+                                            content = GsTheme.accent,
+                                            modifier = Modifier.weight(1f),
+                                        ) { onShare(savedExport(s, expandedLines)) }
+                                        GsActionButton(
+                                            "Xoá phiên",
+                                            container = GsTheme.red.copy(alpha = 0.18f),
+                                            content = GsTheme.red,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            // Xoá trên IO thread rồi mới tăng revision: chạm
+                                            // SQLite trên main thread sẽ rơi frame.
+                                            revokeSession(s.id) {
+                                                expandedId = null
+                                                revision++
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = GsTheme.cardBorder)
                     }
                 }
             }
         }
+    }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GsActionButton(
-                "Xoá nhật ký",
-                enabled = lines.isNotEmpty(),
-                container = GsTheme.red.copy(alpha = 0.18f),
-                content = GsTheme.red,
-                modifier = Modifier.weight(1f),
-            ) { Transcript.clear() }
-            GsActionButton(
-                "Chép hết",
-                enabled = lines.isNotEmpty(),
-                container = GsTheme.cardBorder.copy(alpha = 0.35f),
-                content = GsTheme.cyan,
-                modifier = Modifier.weight(1f),
-            ) {
-                clipboard.setText(AnnotatedString(export))
-            }
-            GsActionButton(
-                "Chia sẻ",
-                enabled = lines.isNotEmpty(),
-                container = GsTheme.accent.copy(alpha = 0.18f),
-                content = GsTheme.accent,
-                modifier = Modifier.weight(1f),
-            ) {
-                // ACTION_SEND là đường tiêu chuẩn để đẩy text ra Zalo/Email/Drive — không
-                // cần cài SDK riêng, và dữ liệu rời máy là do người dùng chủ động chọn.
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, export)
-                }
-                ctx.startActivity(Intent.createChooser(send, "Chia sẻ nhật ký"))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GsActionButton(
+            "Xoá toàn bộ lịch sử",
+            enabled = sessions.isNotEmpty(),
+            container = GsTheme.red.copy(alpha = 0.18f),
+            content = GsTheme.red,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            revokeAll {
+                expandedId = null
+                revision++
             }
         }
     }
+}
+
+/** Xoá một phiên ngoài main thread, rồi báo lại UI. */
+private fun revokeSession(id: String, done: () -> Unit) {
+    kotlin.concurrent.thread {
+        TranscriptLog.deleteSession(id)
+        done()
+    }
+}
+
+/** Xoá toàn bộ lịch sử ngoài main thread, rồi báo lại UI. */
+private fun revokeAll(done: () -> Unit) {
+    kotlin.concurrent.thread {
+        TranscriptLog.deleteAll()
+        done()
+    }
+}
+
+private fun statusLabel(status: String): String = when (status) {
+    SessionStatus.RUNNING -> "chưa đóng"
+    SessionStatus.STOPPED -> "đã dừng"
+    SessionStatus.INTERRUPTED -> "bị ngắt"
+    else -> status
+}
+
+private fun statusColor(status: String): androidx.compose.ui.graphics.Color = when (status) {
+    SessionStatus.RUNNING -> GsTheme.amber
+    SessionStatus.STOPPED -> GsTheme.textSecondary
+    SessionStatus.INTERRUPTED -> GsTheme.red
+    else -> GsTheme.textHint
+}
+
+/** Văn bản xuất của một phiên đã lưu — cùng định dạng với bản RAM để không có hai kiểu. */
+private fun savedExport(session: SessionRow, lines: List<LineRow>): String {
+    val head = buildString {
+        append("Phiên ").append(session.sourceLang.uppercase())
+            .append(" → ").append(session.targetLang.uppercase())
+        append(" · ").append(if (session.audioSource == "playback") "âm thanh cuộc gọi" else "micro")
+        append(" · ").append(if (session.executionMode == "local") "trên máy" else "qua server")
+    }
+    val body = lines.joinToString("\n\n") { l ->
+        "[${fmtClock(l.elapsedMs)}]\n${l.sourceText}\n${l.translatedText.orEmpty()}"
+    }
+    return "$head\n\n$body"
 }
 
 @Composable

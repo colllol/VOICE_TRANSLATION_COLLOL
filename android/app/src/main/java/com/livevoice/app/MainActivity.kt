@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livevoice.app.asr.AsrModels
+import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
 import com.livevoice.app.ui.GsCard
@@ -133,6 +134,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Mở database lịch sử sớm để tab LỊCH SỬ có dữ liệu ngay lần vẽ đầu, và để phiên mồ côi
+        // của lần chạy trước được đánh dấu interrupted (xem TranscriptLog.beginSession).
+        TranscriptLog.init(this)
         setContent {
             // Tắt dynamic color: bảng màu Game Space phải cố định, không theo wallpaper.
             MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy()) {

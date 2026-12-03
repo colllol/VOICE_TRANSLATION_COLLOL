@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.AndroidTts
 import com.livevoice.app.local.CaptureResampler
 import com.livevoice.app.local.DebugAudioDump
@@ -96,6 +97,9 @@ class TranslationService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        // Mở database lịch sử ở đây (không phải lúc ghi câu đầu tiên): DDL và migration chạy
+        // khi service vừa được tạo, không chen vào giữa phiên dịch đang chạy.
+        TranscriptLog.init(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -142,6 +146,16 @@ class TranslationService : Service() {
         // Nhật ký hội thoại reset mỗi phiên: bản tóm tắt phải ứng với đúng phiên người dùng
         // đang chạy, không lẫn câu của lần trước.
         Transcript.start()
+        // Lịch sử bền vững: mỗi phiên là một dòng trong `session`. Ghi ngay tại đây để id phiên
+        // tồn tại trước câu đầu tiên (khóa ngoại của `transcript_line` cần nó). Hỏng database thì
+        // trả null và phiên vẫn dịch bình thường, chỉ không lưu lại được.
+        val logSessionId = TranscriptLog.beginSession(
+            mode = mode,
+            audioSource = if (source == SOURCE_CALL) "playback" else "microphone",
+            sourceLang = sourceLang,
+            targetLang = targetLang,
+        )
+        if (logSessionId != null) Log.i(TAG, "lịch sử: mở phiên $logSessionId")
         // Chỉ ghi PCM khi có file cờ `dump/on`; mặc định là không tốn đĩa.
         DebugAudioDump.init(this)
         // Nút nổi sống đúng bằng vòng đời phiên dịch: bật ngay sau khi service lên
@@ -443,9 +457,11 @@ class TranslationService : Service() {
         }
         Log.i(TAG, "câu ${audioMs}ms → asr ${out.asrMs}ms, mt ${out.mtMs}ms: \"${out.sourceText}\"")
 
-        // Ghi vào nhật ký hội thoại để tóm tắt về sau. Chỉ giữ trong RAM (xem Transcript),
-        // và chỉ ghi câu đã qua ASR — câu rỗng đã bị lọc ở trên.
+        // Ghi vào nhật ký hội thoại để tóm tắt về sau. Transcript giữ bản trong RAM cho UI và
+        // cho prompt tóm tắt; TranscriptLog ghi thêm một bản xuống SQLite để xem lại được sau
+        // khi thoát app. Chỉ ghi câu đã qua ASR — câu rỗng đã bị lọc ở trên.
         Transcript.append(out.sourceText, out.translated ?: "")
+            ?.let { TranscriptLog.record(it) }
 
         // OD-4: đọc bản dịch. speak() chỉ xếp hàng; độ trễ tới lúc engine thật sự phát
         // được báo lại qua callback và ghi vào metrics.ttsMs.
@@ -778,6 +794,9 @@ class TranslationService : Service() {
 
     private fun stopSession() {
         capturing = false
+        // Đóng phiên lịch sử TRƯỚC khi dừng worker: câu cuối cùng trong hàng đợi còn có thể
+        // được xử lý trong 2 s awaitTermination bên dưới, và nó cần phiên còn mở để ghi vào.
+        // Vì vậy đóng sau khi worker đã cạn — xem cuối hàm.
         captureThread?.interrupt()
         captureThread = null
         // Đóng phiên chia sẻ: giữ lại sẽ để biểu tượng "đang chia sẻ" trên thanh trạng thái
@@ -797,6 +816,9 @@ class TranslationService : Service() {
         worker = null
         pipeline?.close()
         pipeline = null
+        // Đóng phiên lịch sử sau khi worker cạn (xem chú thích đầu hàm). Câu cuối cùng đã kịp ghi
+        // thì đóng; nếu không có phiên nào mở, hàm này no-op.
+        TranscriptLog.endSession()
         // TTS trước SessionBus.setConn: ngừng đọc ngay. KHÔNG release() và KHÔNG bỏ tham
         // chiếu — giữ binding ấm để phiên sau không phải bind lại engine (xem AndroidTts.close).
         tts?.close()
