@@ -37,14 +37,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -63,8 +64,10 @@ import com.livevoice.app.summary.SummaryPresets
 import com.livevoice.app.summary.Transcript
 import com.livevoice.app.summary.TranscriptExport
 import com.livevoice.app.summary.TranscriptLine
+import android.content.ClipData
 import android.content.Intent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -160,7 +163,7 @@ fun HistoryTab() {
 /** Phiên đang chạy: bản trong RAM, có nút xoá/chép/chia sẻ như trước. */
 @Composable
 private fun ColumnScope.LiveTranscriptPane(lines: List<TranscriptLine>, ctx: android.content.Context) {
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberClipboardWriter()
     val export = TranscriptExport.plainText(lines)
 
     if (lines.isEmpty()) {
@@ -216,7 +219,7 @@ private fun ColumnScope.LiveTranscriptPane(lines: List<TranscriptLine>, ctx: and
             content = GsTheme.cyan,
             modifier = Modifier.weight(1f),
         ) {
-            clipboard.setText(AnnotatedString(export))
+            copyText(export)
         }
         GsActionButton(
             "Chia sẻ",
@@ -245,7 +248,7 @@ private fun ColumnScope.LiveTranscriptPane(lines: List<TranscriptLine>, ctx: and
  */
 @Composable
 private fun ColumnScope.SavedTranscriptPane(onCountChanged: (Int) -> Unit, onShare: (String) -> Unit) {
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberClipboardWriter()
     var sessions by remember { mutableStateOf<List<SessionRow>>(emptyList()) }
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
     var expandedLines by remember { mutableStateOf<List<LineRow>>(emptyList()) }
@@ -374,7 +377,7 @@ private fun ColumnScope.SavedTranscriptPane(onCountChanged: (Int) -> Unit, onSha
                                             content = GsTheme.cyan,
                                             modifier = Modifier.weight(1f),
                                         ) {
-                                            clipboard.setText(AnnotatedString(savedExport(s, expandedLines)))
+                                            copyText(savedExport(s, expandedLines))
                                         }
                                         GsActionButton(
                                             "Chia sẻ",
@@ -504,7 +507,7 @@ fun SummaryTab(onOpenSettings: () -> Unit) {
     // vẫn ở trạng thái vô hiệu dù người dùng vừa nhập key xong.
     val rev by SummaryPrefs.revision.collectAsStateWithLifecycle()
     val cfg = remember(rev) { SummaryPrefs.load(ctx) }
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberClipboardWriter()
     // Theo dõi số câu đang giữ: chưa có câu nào thì bấm "Tóm tắt" chỉ nhận về lỗi
     // "hội thoại rỗng" — chặn trước và nói rõ cần làm gì.
     val lines by Transcript.lines.collectAsStateWithLifecycle()
@@ -580,7 +583,7 @@ fun SummaryTab(onOpenSettings: () -> Unit) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GsActionButton("Chép", container = GsTheme.cyan.copy(alpha = 0.18f), content = GsTheme.cyan, modifier = Modifier.weight(1f)) {
-                        clipboard.setText(AnnotatedString(s.text))
+                        copyText(s.text)
                     }
                     GsActionButton("Chia sẻ", container = GsTheme.accent.copy(alpha = 0.18f), content = GsTheme.accent, modifier = Modifier.weight(1f)) {
                         val send = Intent(Intent.ACTION_SEND).apply {
@@ -678,7 +681,7 @@ private fun BulletLine(text: String, color: Color = GsTheme.textPrimary) {
 @Composable
 fun SettingsTab() {
     val ctx = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberClipboardWriter()
     var cfg by remember { mutableStateOf(SummaryPrefs.load(ctx)) }
     var showKey by rememberSaveable { mutableStateOf(false) }
     var saved by rememberSaveable { mutableStateOf(false) }
@@ -810,7 +813,7 @@ fun SettingsTab() {
             Text(if (saved) "Đã lưu ✓" else "Lưu", fontWeight = FontWeight.Bold)
         }
         TextButton(onClick = {
-            clipboard.setText(AnnotatedString(cfg.apiKey))
+            copyText(cfg.apiKey)
         }) {
             Text("Chép API key vào clipboard", fontSize = 12.sp, color = GsTheme.textSecondary)
         }
@@ -842,6 +845,39 @@ private fun gsFieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 /** Nút hành động viền kiểu Game Space: nền alpha thấp + chữ màu accent. */
+/**
+ * Trả về hàm chép văn bản vào clipboard hệ thống.
+ *
+ * Vì sao bọc thành helper thay vì gọi thẳng chỗ dùng: API mới của Compose
+ * (`LocalClipboard` + `Clipboard.setClipEntry`) là `suspend`, trong khi 4 nút "Chép" trong file
+ * này đều là `onClick` không phải suspend context. Nếu mỗi nơi tự viết
+ * `scope.launch { ... }` thì chỗ nào quên scope sẽ gọi suspend giữa composition.
+ *
+ * Vì sao `suspend`: từ Compose 1.7 clipboard đi qua `ClipboardManager` của Android và có thể
+ * chặn main thread khi dịch vụ clipboard bận — API cũ `setText` che mất chi tiết đó.
+ *
+ * Lỗi được nuốt: chép thất bại (clipboard bị hệ thống từ chối) không đáng làm sập app; cùng
+ * lý do đã áp dụng cho tầng ghi lịch sử.
+ */
+@Composable
+private fun rememberClipboardWriter(): (String) -> Unit {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    return remember(clipboard, scope) {
+        { text: String ->
+            scope.launch {
+                runCatching {
+                    // ClipEntry cần ClipData của Android: clipboard Compose không có kiểu "một
+                    // chuỗi", nó chỉ nhận ClipData/URI. Chép API key đi đường này nên nhãn
+                    // phải trung tính — nội dung không hiện trong thông báo clipboard.
+                    val data = ClipData.newPlainText("LiveVoice", text)
+                    clipboard.setClipEntry(ClipEntry(data))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun GsActionButton(
     label: String,
