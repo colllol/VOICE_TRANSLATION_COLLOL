@@ -2,6 +2,7 @@ package com.livevoice.mt
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -17,6 +18,40 @@ import java.io.File
  * Chạy: `./gradlew :mtcore:test -Dlv.models=D:/Android/models/opus`
  */
 class MarianMtTest {
+
+    @Test
+    fun `cau dai khong bi cat cut boi tran token`() {
+        val src = "Hôm nay tôi muốn nói về một vấn đề rất quan trọng trong công việc hằng ngày, " +
+            "đó là việc chuẩn bị kỹ càng trước khi bắt đầu một dự án mới và kiểm tra lại kết quả sau khi hoàn thành."
+        MarianMt(dir("vi-en")).use { mt ->
+            mt.translate("Xin chào.")
+            val r = mt.translate(src)
+            assertFalse("không được chạm trần token: ${r.text}", r.capped)
+            assertFalse("không được dừng vì phát hiện lặp: ${r.text}", r.repeated)
+            assertTrue("câu dài phải sinh nhiều token, out=${r.outTokens}", r.outTokens >= 20)
+            println("[vi-en dài] src=${r.srcTokens} out=${r.outTokens} capped=${r.capped} -> ${r.text}")
+        }
+    }
+
+    @Test
+    fun `output cap adapts to source length`() {
+        assertEquals(48, outputCap(1))
+        assertEquals(48, outputCap(16))
+        assertEquals(90, outputCap(30))
+        assertEquals(300, outputCap(100))
+        assertEquals(320, outputCap(200))
+    }
+
+    @Test
+    fun `loop detector ignores normal short repeats but catches decode cycles`() {
+        // Hai bản sao là cách nói bình thường ("rất rất"); ba bản sao liên tiếp của **cùng**
+        // một token thì gần như luôn là vòng giải mã.
+        assertEquals(0, loopLength(listOf(1, 1)))
+        assertEquals(1, loopLength(listOf(1, 1, 1)))
+        assertEquals(3, loopLength(listOf(1, 2, 3, 1, 2, 3)))
+        assertEquals(1, loopLength(listOf(1, 2, 1, 1, 1)))
+        assertEquals(0, loopLength(listOf(7, 8, 9, 7, 8)))
+    }
 
     private val root: File = File(System.getProperty("lv.models") ?: "D:/Android/models/opus")
 

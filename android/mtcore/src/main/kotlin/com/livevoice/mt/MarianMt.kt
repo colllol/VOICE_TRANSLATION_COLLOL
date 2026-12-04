@@ -35,6 +35,12 @@ class MarianMt(
         val encMs: Long,
         val decMs: Long,
         val totalMs: Long,
+        /**
+         * true khi vòng decode chạm trần token mà **chưa** gặp `eos` — nghĩa là câu đích bị
+         * cụt. Phải báo ra thay vì im lặng: một câu cụt trông y như câu dịch xong.
+         */
+        val capped: Boolean = false,
+        val repeated: Boolean = false,
     ) {
         val msPerToken: Double get() = if (outTokens > 0) decMs.toDouble() / outTokens else 0.0
     }
@@ -65,9 +71,18 @@ class MarianMt(
         decoder.outputNames.filter { it.startsWith("present.") }
     }
 
-    fun translate(text: String, maxNew: Int = 128): Result {
+    /**
+     * Dịch một câu.
+     *
+     * [maxNew] > 0 là trần cứng người gọi tự đặt (dùng cho bench). Mặc định **0 nghĩa là tự
+     * suy ra từ độ dài câu nguồn** — xem [outputCap]. Trần cố định 128 cũ cắt cụt câu dài:
+     * một câu 24 s (trần mới của [UtteranceSegmenter]) có thể vượt 128 token đích, và bản
+     * dịch cụt trông y hệt bản dịch xong nên người dùng chỉ thấy "dịch sai".
+     */
+    fun translate(text: String, maxNew: Int = 0): Result {
         val ids = tokenizer.encode(text, addEos = true)
         require(ids.isNotEmpty()) { "Câu nguồn rỗng" }
+        val cap = if (maxNew > 0) maxNew else outputCap(ids.size)
         val seqLen = ids.size.toLong()
 
         val mask = OnnxTensor.createTensor(
@@ -79,8 +94,10 @@ class MarianMt(
         var firstResult: OrtSession.Result? = null
         var latestResult: OrtSession.Result? = null
         val zeros = ArrayList<OnnxTensor>(pastInputNames.size)
-        val outIds = ArrayList<Int>(maxNew)
+        val outIds = ArrayList<Int>(minOf(cap, 64))
         var decNanos = 0L
+        var hitEos = false
+        var hitRepeat = false
 
         try {
             val tEnc0 = System.nanoTime()
@@ -100,7 +117,7 @@ class MarianMt(
 
             var cur = intArrayOf(tokenizer.startId)
             var step = 0
-            while (step < maxNew) {
+            while (step < cap) {
                 val curTensor = OnnxTensor.createTensor(
                     env, LongBuffer.wrap(LongArray(cur.size) { cur[it].toLong() }),
                     longArrayOf(1, cur.size.toLong()))
@@ -143,8 +160,21 @@ class MarianMt(
                 latestResult = res
 
                 step++
-                if (next == tokenizer.eosId) break
+                if (next == tokenizer.eosId) {
+                    hitEos = true
+                    break
+                }
                 outIds.add(next)
+                // Vòng decode greedy không có ràng buộc lặp: khi logits rơi vào chu trình,
+                // nó phát cùng một cụm tới hết trần token. Cắt ngay khi phát hiện chu trình
+                // rẻ hơn nhiều so với việc chờ trần và trả về một câu đầy chữ lặp.
+                val repeated = loopLength(outIds)
+                if (repeated > 0) {
+                    repeat(repeated) { outIds.removeAt(outIds.lastIndex) }
+                    hitRepeat = true
+                    break
+                }
+                cur = intArrayOf(next)
                 cur = intArrayOf(next)
             }
 
@@ -156,6 +186,8 @@ class MarianMt(
                 encMs = encMs,
                 decMs = decMs,
                 totalMs = encMs + decMs,
+                capped = !hitEos && step >= cap,
+                repeated = hitRepeat,
             )
         } finally {
             if (latestResult != null && latestResult !== firstResult) latestResult.close()
@@ -185,4 +217,50 @@ class MarianMt(
         encoderRef?.close()
         opts.close()
     }
+}
+
+/**
+ * Trần số token đích suy từ số token nguồn.
+ *
+ * Vì sao không dùng một hằng số: câu nguồn 4 token không cần 128 token đích, còn câu 24 s
+ * (~100 token) **vượt** 128 — trần cố định cũ vừa lãng phí thời gian cho câu ngắn, vừa cắt
+ * cụt câu dài. Hệ số 3 là biên rộng: OPUS-MT đổi ngôn ngữ thường nở 1,2–1,6 lần, hiếm khi
+ * quá 2 lần. Trần trên 320 chặn trường hợp mô hình mất `eos` và chạy tới vô hạn.
+ */
+internal fun outputCap(srcTokens: Int): Int =
+    (srcTokens * OUT_TOKENS_PER_SRC).coerceIn(MIN_NEW_TOKENS, MAX_NEW_TOKENS)
+
+internal const val OUT_TOKENS_PER_SRC = 3
+internal const val MIN_NEW_TOKENS = 48
+internal const val MAX_NEW_TOKENS = 320
+
+/** Chu trình dài nhất còn nhận ra được; dài hơn thì coi là câu bình thường. */
+internal const val MAX_LOOP_PERIOD = 8
+
+/**
+ * Độ dài chu trình lặp ở **đuôi** [ids], hoặc `0` nếu đuôi chưa lặp.
+ *
+ * Vì sao phải đòi nhiều vòng lặp hơn với chu trình ngắn: tiếng Việt và tiếng Anh đều có lặp
+ * từ để nhấn mạnh ("rất rất đẹp", "no no no"). Hai bản sao của một token là cách nói bình
+ * thường; **ba** bản sao liên tiếp thì gần như luôn là lỗi giải mã. Với chu trình dài từ 3
+ * token trở lên, hai vòng đã là dấu hiệu đủ mạnh vì một cụm 3–8 token trùng khít hai lần
+ * liên tiếp không phải hiện tượng của ngôn ngữ tự nhiên trong một câu ngắn.
+ *
+ * Hàm thuần: không phụ thuộc ONNX, test được trên JVM không cần model.
+ */
+internal fun loopLength(ids: List<Int>): Int {
+    val n = ids.size
+    for (p in 1..MAX_LOOP_PERIOD) {
+        val need = p * if (p <= 2) 3 else 2
+        if (n < need) continue
+        var same = true
+        for (k in 0 until need - p) {
+            if (ids[n - 1 - k] != ids[n - 1 - k - p]) {
+                same = false
+                break
+            }
+        }
+        if (same) return p
+    }
+    return 0
 }

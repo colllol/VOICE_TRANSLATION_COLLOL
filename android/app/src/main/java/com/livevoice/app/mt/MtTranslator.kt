@@ -58,7 +58,12 @@ class MtTranslator(
     fun translate(text: String): MarianMt.Result? {
         val mt = impl ?: return null
         if (text.isBlank()) return null
-        return mt.translate(text)
+        val r = mt.translate(text)
+        // Câu cụt và câu có vòng lặp đều trông như câu dịch xong trên màn hình, nên phải
+        // để lại dấu vết trong log — nếu không, "dịch sai" sẽ bị quy cho model hoặc cho ASR.
+        if (r.capped) Log.w(TAG, "bản dịch chạm trần token (${r.outTokens}): ${r.text.take(80)}")
+        if (r.repeated) Log.w(TAG, "bản dịch bị cắt vì lặp cụm (${r.outTokens}): ${r.text.take(80)}")
+        return r
     }
 
     override fun close() {
