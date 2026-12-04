@@ -11,6 +11,7 @@ from fastapi import FastAPI, WebSocket
 from . import CLIENT_VERSION, __version__
 from .config import Settings, load_settings
 from .providers.registry import ProviderRegistry
+from .langs import LANG_NAMES, SUPPORTED_LANGS
 from .store.db import MetricsStore
 from .ws import handle_session
 
@@ -43,6 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "fallbacks": registry.fallbacks,
             "budgetMs": cfg.budget_ms,
             "config": cfg.describe(),
+            # Danh sách ngôn ngữ engine thực sự cam kết, cùng nguồn với
+            # `langs.SUPPORTED_LANGS` — app đối chiếu để không cho chọn ngoài danh mục.
+            "languages": [
+                {"code": code, "name": LANG_NAMES.get(code, code)} for code in SUPPORTED_LANGS
+            ],
         }
 
     @app.get("/metrics")

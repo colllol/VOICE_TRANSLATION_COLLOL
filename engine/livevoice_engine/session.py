@@ -10,11 +10,13 @@ from .config import Settings
 from .pipeline.orchestrator import LaneWorker
 from .protocol import (
     ERR_SESSION_NOT_READY,
+    ERR_UNSUPPORTED_LANG,
     AudioFrame,
     SessionStart,
     error,
     session_ready,
 )
+from .langs import validate_session_langs
 from .providers.base import ProviderSet
 from .store.db import MetricsStore, SessionRow
 
@@ -45,15 +47,29 @@ class Session:
 
     async def start(self) -> None:
         p = self.start_payload
+        # Từ chối ngay khi mở phiên thay vì để từng câu báo lỗi: người dùng chọn
+        # ngôn ngữ ngoài bộ 6 sẽ thấy lỗi rõ ràng một lần, không phải mỗi cụm nói.
+        lang_problem = validate_session_langs(p.sourceLang, p.targetLang, p.direction)
+        if lang_problem:
+            log.warning("session %s: %s", self.id, lang_problem)
+            await self._send.put(error(ERR_UNSUPPORTED_LANG, lang_problem))
+            return
+
+        # Chuẩn hoá mã trước khi đưa vào lane: Whisper nhận "en", không nhận
+        # "en-US"; OPUS-MT cũng tra cặp theo mã 2 ký tự. `auto` giữ nguyên để ASR
+        # tự nhận diện (chỉ hợp lệ ở chiều một chiều, đã kiểm ở trên).
+        src_code = normalize(p.sourceLang) or "auto"
+        tgt_code = normalize(p.targetLang)
+
         if p.direction == "in":
-            self.langs = {"in": (p.sourceLang, p.targetLang)}
+            self.langs = {"in": (src_code, tgt_code)}
         elif p.direction == "out":
-            self.langs = {"out": (p.sourceLang, p.targetLang)}
+            self.langs = {"out": (src_code, tgt_code)}
         else:
             # both: lane in = B -> A (dịch sang tiếng A), lane out = A -> B
             self.langs = {
-                "in": (p.sourceLang, p.targetLang),
-                "out": (p.targetLang, p.sourceLang),
+                "in": (src_code, tgt_code),
+                "out": (tgt_code, src_code),
             }
 
         if self.store is not None:

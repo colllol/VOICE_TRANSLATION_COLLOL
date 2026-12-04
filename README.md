@@ -14,6 +14,7 @@ ngôn ngữ của B, tuỳ chế độ một chiều hay hai chiều.
 | Thiết kế, sơ đồ, contract | ✅ hoàn tất (P0) |
 | Engine Python (ASR/NMT/TTS/VAD) | 🚧 đang triển khai |
 | Android app (setup + overlay) | 🚧 đang triển khai |
+| Bộ 6 ngôn ngữ (vi, en, zh, ja, ko, de) | 🚧 hạ tầng xong, chưa có số đo cho zh/ja/ko/de |
 | Demo end-to-end | ⬜ chưa |
 | Đo chất lượng ≥ 80% | ⬜ chưa |
 
@@ -62,6 +63,7 @@ push, hoặc khi tag đã tồn tại.
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Sơ đồ dự án, sơ đồ luồng, use-case, state machine |
 | [`docs/CONTRACT.md`](docs/CONTRACT.md) | Giao thức WebSocket (hợp đồng chung giữa app và engine) |
+| [`docs/LANGUAGES.md`](docs/LANGUAGES.md) | 6 ngôn ngữ hỗ trợ, định tuyến dịch qua tiếng Anh, giới hạn |
 | [`docs/PLAN.md`](docs/PLAN.md) | Plan chính, chia phase, checkbox tiến độ |
 | [`docs/PLAN-AGENTS.md`](docs/PLAN-AGENTS.md) | Plan phân công agent, phạm vi, nghiệm thu |
 | [`docs/adr/`](docs/adr/) | Các quyết định kiến trúc kèm lý do |

@@ -37,25 +37,52 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "engine"))
 
+from livevoice_engine.langs import plan_route
+from livevoice_engine.providers.opus_mt import _KNOWN_PAIRS
 from livevoice_engine.providers.opus_mt import OpusMt  # noqa: E402
 from livevoice_engine.providers.whisper import FasterWhisperAsr  # noqa: E402
 
 FIX = _REPO_ROOT / "test" / "fixtures" / "wav"
+CORPUS_PATH = _REPO_ROOT / "test" / "quality" / "lang_cases.json"
 
-# Bộ 6 fixture song ngữ — cặp (tên, ngôn ngữ, văn bản gốc).
-# en_01↔vi_01 là cùng câu; dùng cho cả WER lẫn reference dịch.
+
+def load_corpus() -> dict:
+    """Đọc bộ câu 6 ngôn ngữ dùng chung với `make_fixtures.py`.
+
+    Một nguồn duy nhất cho cả audio fixture lẫn tham chiếu chấm điểm: nếu hai
+    bên đọc hai danh sách khác nhau thì WER sẽ chấm một câu mà máy đọc câu khác.
+    """
+    return json.loads(CORPUS_PATH.read_text(encoding="utf-8"))
+
+
+_CORPUS = load_corpus()
+LANGS: tuple[str, ...] = tuple(_CORPUS["languages"])
+
+# (tên fixture, ngôn ngữ, văn bản gốc). Tên giữ đúng quy ước cũ (`en_01`,
+# `vi_01`, ...) để WAV đã sinh trước đây vẫn dùng lại được.
 CASES: list[tuple[str, str, str]] = [
-    ("en_01", "en", "Hello, can you hear me clearly now?"),
-    ("en_02", "en", "The meeting has been moved to three o'clock tomorrow afternoon."),
-    ("en_03", "en", "Please send me the invoice before the end of this week."),
-    ("vi_01", "vi", "Xin chào, bạn có nghe rõ tôi nói không?"),
-    ("vi_02", "vi", "Cuộc họp đã được dời sang ba giờ chiều mai."),
-    ("vi_03", "vi", "Vui lòng gửi cho tôi hoá đơn trước cuối tuần này."),
+    (f"{lang}_{idx:02d}", lang, sentence[lang])
+    for idx, sentence in enumerate(_CORPUS["sentences"], start=1)
+    for lang in LANGS
 ]
 
 # Ngưỡng đạt theo DoD D4: WER ≤ 0,20; chrF++ ≥ 0,45 (≈ adequacy 3/5).
 WER_PASS = 0.20
 CHRF_PASS = 0.45
+
+
+def select_pairs(mode: str, langs: tuple[str, ...] = LANGS) -> list[tuple[str, str]]:
+    """Chọn ma trận cặp ngôn ngữ cần chấm.
+
+    ``star`` chỉ các cặp đi/đến tiếng Anh (10 cặp, ~350 ms/câu trên CPU) vì đó là
+    đường trực tiếp có model OPUS-MT. ``all`` gồm cả 20 cặp pivot — chậm gấp đôi
+    vì mỗi câu phải qua hai model, nên phải chọn có chủ ý, không mặc định.
+    """
+    if mode == "all":
+        return [(a, b) for a in langs for b in langs if a != b]
+    return [(lang, "en") for lang in langs if lang != "en"] + [
+        ("en", lang) for lang in langs if lang != "en"
+    ]
 
 
 # ────────────────────────── WER (word-level) ─────────────────────────────
@@ -203,10 +230,15 @@ def main() -> int:
     ap.add_argument("--mt-beams", type=int, default=1, help="num_beams của OPUS-MT (mặc định 1; >1 chậm hơn nhưng chất lượng cao hơn)")
     ap.add_argument("--mt", default="opus", choices=["opus", "nllb", "both"],
                     help="provider MT cần chấm (mặc định opus = cấu hình engine; 'both' nạp lần lượt)")
+    ap.add_argument("--pairs", default="star", choices=["star", "all"],
+                    help="'star' = mọi ngôn ngữ <-> tiếng Anh (10 cặp, nhanh); "
+                         "'all' = cả 30 cặp có thứ tự trong bộ 6 (gồm các cặp pivot)")
     ap.add_argument("--out", default="test/quality/eval_quality.json", help="đường dẫn JSON kết quả")
     args = ap.parse_args()
 
-    case_map = {name: (lang, text) for name, lang, text in CASES}
+    pairs = select_pairs(args.pairs)
+
+    known_pairs = _KNOWN_PAIRS
 
     print(f"== Nạp ASR (faster-whisper {args.asr_model}, int8, beam={args.asr_beam}) ==")
     t0 = time.perf_counter()
@@ -255,39 +287,38 @@ def main() -> int:
             print(f"  load: {(time.perf_counter() - t0) * 1000:.0f} ms")
 
         print(f"\n== MT — chrF++ (tham chiếu) + adequacy (round-trip) — {mt_name} ==")
-        for name, src_lang, src_text in CASES:
-            tgt_lang = "vi" if src_lang == "en" else "en"
-            ref_name = name.replace("en", "vi") if src_lang == "en" else name.replace("vi", "en")
-            ref_entry = case_map.get(ref_name)
-            if not ref_entry:
-                continue
-            ref_text = ref_entry[1]
-            if not mt.supports(src_lang, tgt_lang):  # type: ignore[attr-defined]
-                print(f"  {name} {src_lang}->{tgt_lang}: SKIP (không có model)")
-                continue
-            t0 = time.perf_counter()
-            out = mt.translate(src_text, src_lang, tgt_lang)  # type: ignore[attr-defined]
-            mt_ms = (time.perf_counter() - t0) * 1000
-            score = chrf_plus_plus(out.text, ref_text)
+        for src_lang, tgt_lang in pairs:
+            route = plan_route(src_lang, tgt_lang, known_pairs)
+            for idx, sentence in enumerate(_CORPUS["sentences"], start=1):
+                src_text = sentence[src_lang]
+                ref_text = sentence[tgt_lang]
+                if route is None or not mt.supports(src_lang, tgt_lang):  # type: ignore[attr-defined]
+                    print(f"  {idx:02d} {src_lang}->{tgt_lang}: SKIP (không có model)")
+                    continue
+                t0 = time.perf_counter()
+                out = mt.translate(src_text, src_lang, tgt_lang)  # type: ignore[attr-defined]
+                mt_ms = (time.perf_counter() - t0) * 1000
+                score = chrf_plus_plus(out.text, ref_text)
 
-            # Adequacy: dịch ngược về ngôn ngữ nguồn rồi so với câu gốc.  Đo mức
-            # bảo toàn ý nghĩa, không phạt các bản dịch đúng nghĩa nhưng khác từ
-            # (khác với chrF++ một chiều so với bản dịch tham chiếu).
-            back = mt.translate(out.text, tgt_lang, src_lang)  # type: ignore[attr-defined]
-            adequacy = chrf_plus_plus(back.text, src_text)
+                # Adequacy: dịch ngược về ngôn ngữ nguồn rồi so với câu gốc.  Đo mức
+                # bảo toàn ý nghĩa, không phạt các bản dịch đúng nghĩa nhưng khác từ
+                # (khác với chrF++ một chiều so với bản dịch tham chiếu).
+                back = mt.translate(out.text, tgt_lang, src_lang)  # type: ignore[attr-defined]
+                adequacy = chrf_plus_plus(back.text, src_text)
 
-            passed = "✅" if score >= CHRF_PASS else "❌"
-            adq_pass = "✅" if adequacy >= CHRF_PASS else "❌"
-            results.append({"case": f"{name}_{mt_name}", "mt": mt_name, "src_lang": src_lang,
-                            "tgt_lang": tgt_lang, "src": src_text, "hyp": out.text, "ref": ref_text,
-                            "chrf_pp": score, "adequacy_rt": adequacy, "back": back.text,
-                            "mt_ms": round(mt_ms)})
-            print(f"  {name:6s} {src_lang}->{tgt_lang} chrF++={score:.3f} {passed} | "
-                  f"adequacy={adequacy:.3f} {adq_pass} ({mt_ms:.0f}ms)")
-            print(f"         src: {src_text!r}")
-            print(f"         mt:  {out.text!r}")
-            print(f"         ref: {ref_text!r}")
-            print(f"         back:{back.text!r}")
+                passed = "✅" if score >= CHRF_PASS else "❌"
+                adq_pass = "✅" if adequacy >= CHRF_PASS else "❌"
+                results.append({"case": f"{src_lang}_{idx:02d}_{tgt_lang}_{mt_name}", "mt": mt_name,
+                                "src_lang": src_lang, "tgt_lang": tgt_lang, "route": route[0],
+                                "src": src_text, "hyp": out.text, "ref": ref_text,
+                                "chrf_pp": score, "adequacy_rt": adequacy, "back": back.text,
+                                "mt_ms": round(mt_ms)})
+                print(f"  {idx:02d} {src_lang}->{tgt_lang} [{route[0]:6s}] chrF++={score:.3f} {passed} | "
+                      f"adequacy={adequacy:.3f} {adq_pass} ({mt_ms:.0f}ms)")
+                print(f"         src: {src_text!r}")
+                print(f"         mt:  {out.text!r}")
+                print(f"         ref: {ref_text!r}")
+                print(f"         back:{back.text!r}")
 
         # Giải phóng model trước khi nạp provider kế tiếp (NLLB rất tốn RAM).
         del mt

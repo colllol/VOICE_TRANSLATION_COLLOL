@@ -150,14 +150,16 @@ D4: *"≥ 80 % câu đạt trên bộ 6 ngôn ngữ (WER + adequacy ≥ 3/5)"*.
 | Adequacy (MT, OPUS) | 50 % (3/6) | ≥ 80 % | ❌ |
 | chrF++ (MT, NLLB) | 67 % (4/6) | ≥ 80 % | ❌ |
 | Adequacy (MT, NLLB) | 67 % (4/6) | ≥ 80 % | ❌ |
-| Độ phủ ngôn ngữ | 2 (en, vi) | 6 | ❌ chưa đủ bộ |
+| Độ phủ ngôn ngữ | 6 (vi, en, zh, ja, ko, de) — hạ tầng + corpus | 6 | ⚠️ chưa có số đo runtime cho 4 ngôn ngữ mới |
 
 > **D4 CHƯA ĐẠT.** Ba lý do độc lập:
 > 1. **Adequacy MT cao nhất mới 67 %** (NLLB) — dưới 80 %. OPUS mặc định chỉ 50 %.
-> 2. **Tập test chỉ có 2 ngôn ngữ**, chưa phải "bộ 6 ngôn ngữ".
+> 2. Hạ tầng/corpus đã phủ 6 ngôn ngữ, nhưng **chưa chạy số đo runtime** cho zh/ja/ko/de
+>    vì môi trường chưa có đủ extras/model; không được suy diễn từ việc có mã nguồn.
 > 3. **"adequacy ≥ 3/5" trong D4 là thang điểm người chấm.** Con số adequacy trong báo
 >    cáo này là **proxy tự động** (round-trip chrF++), không thay thế người chấm; chưa có
->    người chấm đối chứng nên chưa thể kết luận đạt tiêu chí này.
+>    người chấm đối chứng nên chưa thể kết luận đạt tiêu chí này. Xem hướng dẫn tái lập ở
+>    [`docs/LANGUAGES.md`](LANGUAGES.md).
 
 ## 6. Đánh đổi độ trễ — cải thiện chất lượng không miễn phí
 

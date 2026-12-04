@@ -79,7 +79,12 @@ class ProviderRegistry:
                 try:
                     from .opus_mt import OpusMt
 
-                    return OpusMt()
+                    mt = OpusMt()
+                    # OpusMt cố ý không import transformers trong __init__ (để test
+                    # định tuyến chạy được trên máy thiếu extras), nên kiểm tra khả
+                    # dụng ở đây — vẫn hạ cấp lúc khởi động như trước.
+                    mt.ensure_available()
+                    return mt
                 except Exception as exc:  # noqa: BLE001
                     self.fallbacks.append(f"opus-mt -> nllb ({exc})")
                     log.warning("opus-mt unavailable: %s", exc)

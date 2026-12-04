@@ -19,15 +19,20 @@ import edge_tts
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "wav"
 TARGET_RATE = 16_000
+CORPUS = HERE.parent / "quality" / "lang_cases.json"
 
-CASES: list[tuple[str, str, str]] = [
-    ("en_01", "en-US-AriaNeural", "Hello, can you hear me clearly now?"),
-    ("en_02", "en-US-AriaNeural", "The meeting has been moved to three o'clock tomorrow afternoon."),
-    ("en_03", "en-US-AriaNeural", "Please send me the invoice before the end of this week."),
-    ("vi_01", "vi-VN-HoaiMyNeural", "Xin chào, bạn có nghe rõ tôi nói không?"),
-    ("vi_02", "vi-VN-HoaiMyNeural", "Cuộc họp đã được dời sang ba giờ chiều mai."),
-    ("vi_03", "vi-VN-HoaiMyNeural", "Vui lòng gửi cho tôi hoá đơn trước cuối tuần này."),
-]
+
+def load_cases() -> list[tuple[str, str, str]]:
+    """Sinh đúng corpus 6 ngôn ngữ mà eval_quality.py sẽ chấm."""
+    import json
+
+    data = json.loads(CORPUS.read_text(encoding="utf-8"))
+    voices = data["voices"]
+    return [
+        (f"{lang}_{idx:02d}", voices[lang], sentence[lang])
+        for idx, sentence in enumerate(data["sentences"], start=1)
+        for lang in data["languages"]
+    ]
 
 
 def to_pcm16_mono_16k(mp3: bytes) -> bytes:
@@ -65,7 +70,7 @@ def write_wav(path: Path, pcm: bytes) -> None:
 
 async def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, voice, text in CASES:
+    for name, voice, text in load_cases():
         mp3 = await synth(text, voice)
         pcm = to_pcm16_mono_16k(mp3)
         path = OUT / f"{name}.wav"

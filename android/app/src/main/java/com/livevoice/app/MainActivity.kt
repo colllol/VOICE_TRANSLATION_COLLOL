@@ -259,6 +259,11 @@ data class SessionConfig(
     val source: String = TranslationService.SOURCE_MIC,
 )
 
+/**
+ * 6 ngôn ngữ dự án cam kết hỗ trợ. Nguồn chuẩn là `engine/livevoice_engine/langs.py`
+ * (`SUPPORTED_LANGS`) và `/health` trả lại đúng danh sách đó; sửa một bên phải
+ * sửa bên kia, nếu không người dùng sẽ chọn được thứ engine từ chối.
+ */
 private val LANGS = listOf(
     "auto" to "Tự nhận diện",
     "vi" to "Tiếng Việt",
@@ -266,8 +271,7 @@ private val LANGS = listOf(
     "zh" to "中文",
     "ja" to "日本語",
     "ko" to "한국어",
-    "fr" to "Français",
-    "es" to "Español",
+    "de" to "Deutsch",
 )
 
 private fun langLabel(code: String) = LANGS.firstOrNull { it.first == code }?.second ?: code

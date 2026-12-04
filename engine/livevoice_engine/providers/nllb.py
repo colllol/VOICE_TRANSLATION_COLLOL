@@ -16,6 +16,7 @@ import threading
 import time
 
 from .base import MtResult, ProviderUnavailable
+from ..langs import is_supported
 
 # Ánh xạ ISO 639-1 / BCP-47 -> FLORES-200. Chỉ các cặp hay dùng; có thể mở rộng.
 LANG_TO_NLLB: dict[str, str] = {
@@ -103,6 +104,11 @@ class NllbMt:
         self._lock = threading.Lock()
 
     def supports(self, src_lang: str, tgt_lang: str) -> bool:
+        # NLLB về kỹ thuật phủ 200 ngôn ngữ, nhưng sản phẩm chỉ cam kết bộ 6
+        # (`langs.SUPPORTED_LANGS`). Nhận thêm ngôn ngữ ngoài danh mục sẽ làm
+        # UI cho chọn một ngôn ngữ mà TTS/ASR không đảm bảo.
+        if not is_supported(src_lang) or not is_supported(tgt_lang):
+            return False
         return to_nllb_code(src_lang) is not None and to_nllb_code(tgt_lang) is not None
 
     def translate(self, text: str, src_lang: str, tgt_lang: str) -> MtResult:

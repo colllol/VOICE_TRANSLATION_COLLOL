@@ -36,6 +36,11 @@ Quy ước: `[x]` xong · `[~]` đang làm · `[ ]` chưa · `[!]` blocked
 - [ ] P2.6 Test: provider thật chạy trên fixture audio — *đã có `bench_real.py` + heavy tests
       (`LV_TEST_HEAVY=1`); còn thiếu chấm WER/adequacy tự động*
 - [ ] P2.7 Commit P2 — *đã commit riêng từng phần (`aff75ba` cho OPUS-MT); chưa có commit gộp P2*
+- [x] P2.8 **Bộ 6 ngôn ngữ (vi, en, zh, ja, ko, de)** — `langs.py` là nguồn chuẩn duy nhất;
+      `/health` trả `languages`; `session.start` từ chối ngôn ngữ ngoài bộ và chuẩn hoá `en-US`→`en`;
+      OPUS-MT định tuyến pivot qua tiếng Anh cho 20 cặp không có model trực tiếp; harness chấm
+      `--pairs star|all`. Chi tiết + giới hạn: [`docs/LANGUAGES.md`](LANGUAGES.md).
+      *Lưu ý: đây là hạ tầng — **chưa có số đo** cho zh/ja/ko/de.*
 
 ## Phase 3 — Android: Setup App + Phòng Lab
 - [ ] P3.1 Gradle project + Compose + Material3 (minSdk 29, targetSdk 36)
