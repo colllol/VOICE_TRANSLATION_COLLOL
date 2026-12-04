@@ -19,6 +19,21 @@ object PcmFrames {
     const val VAD_THRESHOLD: Int = 1500
 
     /**
+     * Ngưỡng giữ câu đang mở — **thấp hơn** [VAD_THRESHOLD], dùng khi câu đã bắt đầu.
+     *
+     * Vì sao cần hai ngưỡng: VAD một ngưỡng duy nhất không phân biệt "bắt đầu nói" với
+     * "đang nói". Phụ âm cuối tiếng Việt ("-c, -t, -p, -ch"), âm gió /s/ /f/, và đoạn ngập
+     * ngừng giữa cụm đều tụt xuống dưới 1500 trong 1–3 frame. Với một ngưỡng, mỗi lần tụt
+     * như vậy bộ đếm im lặng chạy tiếp và câu bị cắt **giữa từ**; phần đuôi rơi vào câu sau
+     * hoặc bị bỏ vì ngắn — đúng kiểu "mất chữ" người dùng thấy khi nói dài.
+     *
+     * 800 ≈ 2,4 % thang đầy đủ, vẫn cao gấp đôi nền phòng yên tĩnh đo được (200–400) nên
+     * không giữ câu mở bằng tiếng quạt. Chỉ dùng để *giữ*, không dùng để *mở*: nếu dùng 800
+     * để mở câu thì tạp âm cũng kích hoạt VAD và mọi thứ dính thành một câu dài.
+     */
+    const val SOFT_THRESHOLD: Int = 800
+
+    /**
      * PCM16LE → float32 trong [-1, 1], ghi đè lên [out].
      *
      * Ghi đè tại chỗ thay vì cấp phát mảng mới: hàm này chạy 50 lần/giây suốt phiên, cấp phát
@@ -63,9 +78,19 @@ object PcmFrames {
         return peak
     }
 
-    /** true nếu frame vượt [VAD_THRESHOLD] — dùng chung cho cả đường WS và đường local. */
-    fun hasSpeech(pcm: ByteArray, byteCount: Int = pcm.size, offset: Int = 0): Boolean =
-        peak(pcm, byteCount, offset) > VAD_THRESHOLD
+    /**
+     * true nếu frame vượt [threshold] — dùng chung cho cả đường WS và đường local.
+     *
+     * [threshold] có mặt để chỗ gọi áp được **trễ danh nghĩa** (hysteresis): mở câu bằng
+     * [VAD_THRESHOLD], giữ câu bằng [SOFT_THRESHOLD]. Mặc định giữ nguyên hành vi cũ nên
+     * harness và test cũ không phải sửa.
+     */
+    fun hasSpeech(
+        pcm: ByteArray,
+        byteCount: Int = pcm.size,
+        offset: Int = 0,
+        threshold: Int = VAD_THRESHOLD,
+    ): Boolean = peak(pcm, byteCount, offset) > threshold
 
     /** Biên độ đỉnh của frame thứ [index] khi [pcm] là bộ đệm thu liên tục dài [frameBytes]. */
     fun framePeak(pcm: ByteArray, frameBytes: Int, index: Int): Int =

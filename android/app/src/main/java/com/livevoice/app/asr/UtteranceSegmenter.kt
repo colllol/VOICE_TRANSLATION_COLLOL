@@ -16,7 +16,15 @@ package com.livevoice.app.asr
  * - Câu ngắn hơn [minSpeechMs] bị **bỏ** (tiếng ho, va chạm bàn, tiếng gõ phím) và đếm vào
  *   [droppedCount] để chẩn đoán, không im lặng nuốt.
  * - Câu dài hơn [maxUtteranceMs] bị **cắt cưỡng bức** — thà mất một chỗ ngắt còn hơn để RTF
- *   trôi vô hạn và bộ nhớ phình.
+ *   trôi vô hạn và bộ nhớ phình. Nhưng cắt cưỡng bức rơi vào giữa từ, nên [preRollMs] cuối
+ *   của đoạn vừa cắt được **giữ lại làm pre-roll** cho câu sau: nếu không, phụ âm đầu của từ
+ *   nằm vắt qua mối nối sẽ biến mất và whisper nhận một từ cụt.
+ *
+ * Vì sao [silenceHangoverMs] là 700 chứ không phải 480: 480 ms ngắn hơn khoảng ngập ngừng
+ * bình thường khi nói (lấy hơi, tìm từ) — đo trên hội thoại thật thấy 500–650 ms là phổ biến.
+ * Với 480 ms, mỗi lần ngập ngừng thành một câu riêng, và câu thứ hai thường là mảnh vụn
+ * ("thì...", "cái đó...") mà ASR đoán bừa còn MT dịch thành rác. 700 ms đổi lại thêm 220 ms
+ * trễ cuối câu — rẻ hơn nhiều so với một câu sai.
  *
  * Thuần Kotlin, không phụ thuộc Android: test chạy trên JVM. Không thread-safe — dùng từ một
  * luồng thu duy nhất.
@@ -25,9 +33,9 @@ package com.livevoice.app.asr
  */
 class UtteranceSegmenter(
     private val sampleRate: Int = 16_000,
-    private val minSpeechMs: Int = 200,
-    private val silenceHangoverMs: Int = 480,
-    private val maxUtteranceMs: Int = 12_000,
+    private val minSpeechMs: Int = 120,
+    private val silenceHangoverMs: Int = 700,
+    private val maxUtteranceMs: Int = 24_000,
     private val preRollMs: Int = 200,
 ) {
     init {
@@ -65,7 +73,16 @@ class UtteranceSegmenter(
      * @param vad true nếu frame có tiếng nói
      * @return câu hoàn chỉnh, hoặc null nếu chưa chốt được câu nào
      */
-    fun accept(frame: FloatArray, vad: Boolean): FloatArray? {
+    fun accept(frame: FloatArray, vad: Boolean): FloatArray? = accept(frame, vad, vad)
+
+    /**
+     * Bản có hysteresis: [startVad] để **mở** câu, [keepVad] để **giữ** câu đang mở.
+     *
+     * Hai ngưỡng là cách chặn cắt-giữa-từ mà không cần đổi VAD thành mô hình: frame rơi vào
+     * khoảng giữa hai ngưỡng vẫn được tính là tiếng nói khi câu đã mở, nên bộ đếm im lặng
+     * không chạy và câu không bị chốt ở chỗ phụ âm cuối/âm gió.
+     */
+    fun accept(frame: FloatArray, startVad: Boolean, keepVad: Boolean): FloatArray? {
         if (frame.isEmpty()) return null
 
         // Sao chép frame trước khi giữ lại. Người gọi **tái dùng** một mảng float cho mọi
@@ -77,7 +94,7 @@ class UtteranceSegmenter(
 
         val active = current
         if (active == null) {
-            if (!vad) {
+            if (!startVad) {
                 pushPreRoll(own)
                 return null
             }
@@ -99,7 +116,7 @@ class UtteranceSegmenter(
 
         active.add(own)
         currentSize += own.size
-        if (vad) {
+        if (keepVad) {
             speechSamples += own.size
             trailingSilence = 0
         } else {
@@ -141,7 +158,14 @@ class UtteranceSegmenter(
 
         val speech = speechSamples
         val utterance = concat(active)
+        // Khi cắt cưỡng bức, giữ đuôi ngắn của đoạn vừa cắt làm pre-roll cho đoạn sau.
+        // Không giữ toàn bộ câu: chỉ mang theo biên gần nhất, tránh nhân đôi 24 s audio.
+        val carry = forced && preRollCapacity > 0
+        val tail = if (carry) tailFrames(active) else emptyList()
         reset()
+        if (carry) {
+            for (f in tail) pushPreRoll(f)
+        }
         if (speech < minSpeechSamples) {
             droppedCount++
             return null
@@ -157,6 +181,32 @@ class UtteranceSegmenter(
             val removed = preRoll.removeFirst()
             preRollSize -= removed.size
         }
+    }
+
+    /**
+     * Các frame cuối của [frames] với tổng số mẫu không quá [preRollCapacity], giữ nguyên thứ tự.
+     *
+     * Frame cuối luôn trùng biên cắt, nên nếu nó dài hơn chỗ còn lại thì cắt bớt phần **đầu**
+     * của frame đó — phần sát mối nối mới là phần cần giữ.
+     */
+    private fun tailFrames(frames: List<FloatArray>): List<FloatArray> {
+        if (preRollCapacity <= 0) return emptyList()
+        val out = ArrayList<FloatArray>(2)
+        var size = 0
+        var i = frames.size - 1
+        while (i >= 0 && size < preRollCapacity) {
+            val f = frames[i]
+            val room = preRollCapacity - size
+            if (f.size <= room) {
+                out.add(0, f)
+                size += f.size
+            } else {
+                out.add(0, f.copyOfRange(f.size - room, f.size))
+                size += room
+            }
+            i--
+        }
+        return out
     }
 
     private fun concat(frames: List<FloatArray>): FloatArray {

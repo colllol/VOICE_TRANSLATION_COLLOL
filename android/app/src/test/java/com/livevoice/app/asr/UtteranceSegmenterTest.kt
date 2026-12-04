@@ -131,12 +131,82 @@ class UtteranceSegmenterTest {
         assertNull(seg.flush())
     }
 
+    /**
+     * Hysteresis: frame rơi giữa hai ngưỡng (phụ âm cuối, âm gió) **không** được tính là
+     * khoảng lặng khi câu đã mở. Không có hành vi này thì một từ như "học" bị cắt sau "họ"
+     * và phần "-c" thành câu riêng hoặc bị bỏ vì quá ngắn.
+     */
+    @Test
+    fun `frame yeu giua hai nguong khong cat cau dang mo`() {
+        val seg = UtteranceSegmenter(silenceHangoverMs = 480)
+        // 25 frame mạnh, 3 frame yếu (đủ dài để vượt hangover nếu bị tính là im lặng),
+        // 10 frame mạnh, rồi 24 frame im lặng để chốt.
+        val frames = ArrayList<Pair<FloatArray, Boolean>>()
+        repeat(25) { frames.add(speech(1) to true) }
+        repeat(3) { frames.add(speech(1) to false) } // startVad=false, keepVad=true
+        repeat(10) { frames.add(speech(1) to true) }
+        repeat(24) { frames.add(silence(1) to false) }
+
+        val out = ArrayList<FloatArray>()
+        for ((f, start) in frames) {
+            // keepVad = start || frame yếu; mô phỏng đúng hai ngưỡng của PcmFrames.
+            val keep = start || f[0] != 0f
+            seg.accept(f, start, keep)?.let { out.add(it) }
+        }
+
+        assertEquals("phải là một câu, không bị cắt ở chỗ phụ âm yếu", 1, out.size)
+        // 25 + 3 + 10 + 24 = 62 frame; 3 frame yếu vẫn nằm trong câu.
+        assertEquals(62 * frame, out[0].size)
+    }
+
+    /**
+     * Cắt cưỡng bức rơi vào giữa từ. Nếu không mang phần đuôi sang làm pre-roll thì từ nằm
+     * vắt qua mối nối mất phụ âm đầu ở câu sau — đúng kiểu "mất chữ" khi nói dài liên tục.
+     */
+    @Test
+    fun `cat cuong buc giu bien lam pre-roll cho cau sau`() {
+        val seg = UtteranceSegmenter(
+            maxUtteranceMs = 1_000,
+            preRollMs = 200,
+            minSpeechMs = 120,
+            silenceHangoverMs = 480,
+        )
+        // Mỗi frame mang một giá trị riêng để nhận ra frame nào được mang sang.
+        val values = List(150) { (it + 1) / 1000f }
+        val out = ArrayList<FloatArray>()
+        for (v in values) {
+            seg.accept(FloatArray(frame) { v }, true, true)?.let { out.add(it) }
+        }
+
+        assertTrue("phải cắt cưỡng bức ít nhất hai lần, được ${out.size}", out.size >= 2)
+        // Câu đầu đúng 1 s = 50 frame, kết ở frame thứ 50 (giá trị 0.050).
+        assertEquals(50 * frame, out[0].size)
+        assertEquals(0.050f, out[0][out[0].size - 1], 1e-6f)
+        // Câu hai mở đầu bằng đuôi 200 ms của câu một (frame 41..50), không phải frame 51.
+        assertEquals("câu sau phải bắt đầu từ đuôi câu trước", 0.041f, out[1][0], 1e-6f)
+        // Mỗi câu vẫn dài đúng 1 s: 10 frame mang sang + 40 frame mới.
+        assertEquals(50 * frame, out[1].size)
+    }
+
+    /**
+     * Câu đáp ngắn ("Ừ.", "Được.") dài 120–200 ms từng bị bỏ hoàn toàn. Ngưỡng mặc định
+     * hạ xuống 120 ms để chúng còn được dịch.
+     */
+    @Test
+    fun `cau dap ngan hon 200ms van duoc giu`() {
+        val seg = UtteranceSegmenter() // dùng mặc định: minSpeechMs = 120, hangover = 700
+        val out = feed(seg, List(8) { speech(1) to true } + List(35) { silence(1) to false })
+        assertEquals(1, out.size)
+        assertEquals(0, seg.droppedCount)
+    }
+
     @Test
     fun `frame rong khong lam hong trang thai`() {
         val seg = UtteranceSegmenter()
         assertNull(seg.accept(FloatArray(0), true))
         feed(seg, List(25) { speech(1) to true })
-        val out = feed(seg, List(24) { silence(1) to false })
+        // Mặc định mới là hangover 700 ms = 35 frame; đưa đủ để câu được chốt bình thường.
+        val out = feed(seg, List(35) { silence(1) to false })
         assertEquals(1, out.size)
     }
 

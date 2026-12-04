@@ -387,11 +387,15 @@ class TranslationService : Service() {
                 }
             }
             PcmFrames.pcm16ToFloat(frame, n, floats)
-            val vad = PcmFrames.hasSpeech(frame, n)
+            // Hysteresis: ngưỡng cao để mở câu, ngưỡng thấp để giữ câu đang mở.
+            // Nhờ vậy phụ âm cuối/âm gió không bị tính thành khoảng lặng giữa từ.
+            val startsSpeech = PcmFrames.hasSpeech(frame, n)
+            val keepsSpeech = PcmFrames.hasSpeech(frame, n, threshold = PcmFrames.SOFT_THRESHOLD)
             frames++
             val utterance = segmenter.accept(
                 if (samples == SAMPLES_PER_FRAME) floats else floats.copyOf(samples),
-                vad,
+                startsSpeech,
+                keepsSpeech,
             )
             if (utterance != null) submitUtterance(utterance)
         }
@@ -408,8 +412,9 @@ class TranslationService : Service() {
      * Đẩy câu vào hàng đợi xử lý.
      *
      * Hàng đợi có biên: nếu ASR chậm hơn thời gian thực, chờ vô hạn chỉ làm độ trễ tăng dần
-     * đến mức bản dịch hiện ra sau khi người ta đã bỏ đi. Bỏ câu **cũ nhất** và ghi log —
-     * mất một câu cũ dễ chịu hơn phát một tràng câu trễ 30 giây.
+     * đến mức bản dịch hiện ra sau khi người ta đã bỏ đi. Giữ 8 câu thay vì 3 làm giảm mạnh
+     * mất mảnh khi người nói liên tục; nếu thiết bị vẫn quá chậm thì vẫn bỏ câu **cũ nhất**
+     * và ghi log để số đo không bị giấu.
      */
     private fun submitUtterance(utterance: FloatArray) {
         val ex = worker ?: return
@@ -679,11 +684,14 @@ class TranslationService : Service() {
                     SessionBus.update { s -> s.copy(errorMsg = removeNote(s.errorMsg, NO_CALL_AUDIO_NOTE)) }
                 }
                 PcmFrames.pcm16ToFloat(pcm, BYTES_PER_FRAME, floats, offset)
-                val vad = PcmFrames.hasSpeech(pcm, BYTES_PER_FRAME, offset)
+                val startsSpeech = PcmFrames.hasSpeech(pcm, BYTES_PER_FRAME, offset)
+                val keepsSpeech = PcmFrames.hasSpeech(
+                    pcm, BYTES_PER_FRAME, offset, PcmFrames.SOFT_THRESHOLD,
+                )
                 frames++
                 // Nhịp 4 giây: phân biệt "không có dữ liệu" với "có dữ liệu nhưng toàn số 0".
                 if (frames % 200 == 0) Log.i(TAG, "playback: frames=$frames bytes=$totalBytes silent=$silentFrames")
-                val utterance = segmenter.accept(floats, vad)
+                val utterance = segmenter.accept(floats, startsSpeech, keepsSpeech)
                 if (utterance != null) submitUtterance(utterance)
                 offset += BYTES_PER_FRAME
             }
@@ -895,7 +903,7 @@ class TranslationService : Service() {
         private var sharedTts: AndroidTts? = null
 
         /** Số câu tối đa chờ trong hàng đợi trước khi bỏ câu cũ nhất. */
-        private const val MAX_PENDING_UTTERANCES = 3
+        private const val MAX_PENDING_UTTERANCES = 8
 
         const val ACTION_START = "com.livevoice.START"
         const val ACTION_STOP = "com.livevoice.STOP"
