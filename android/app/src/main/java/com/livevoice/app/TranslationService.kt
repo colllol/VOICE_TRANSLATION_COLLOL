@@ -31,6 +31,8 @@ import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
 import com.livevoice.app.summary.Transcript
+import java.util.Timer
+import java.util.TimerTask
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -91,6 +93,15 @@ class TranslationService : Service() {
 
     /** Hàng đợi câu chờ nhận dạng. Có biên vì whisper chậm hơn thời gian thực trên máy yếu. */
     private var worker: ThreadPoolExecutor? = null
+
+    /**
+     * Bộ hẹn giờ dịch phần đang gom khi người nói ngừng. Daemon + tên riêng để log của nó
+     * không lẫn với thread thu hay thread ASR.
+     */
+    private var idleTimer: Timer? = null
+
+    /** Lần hẹn flush gần nhất; huỷ khi có câu trọn hoặc phiên dừng. */
+    private var idleFlush: TimerTask? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -247,6 +258,9 @@ class TranslationService : Service() {
             ArrayBlockingQueue(MAX_PENDING_UTTERANCES),
             { r -> Thread(r, "lv-local-asr").apply { isDaemon = true } },
         )
+        // Chỉ dùng để đánh thức worker khi câu đang gom không có dấu kết. Timer là daemon;
+        // dừng phiên sẽ huỷ task và timer trước khi đóng worker.
+        idleTimer = Timer("lv-idle-flush", true)
 
         SessionBus.update {
             it.copy(
@@ -440,9 +454,42 @@ class TranslationService : Service() {
             Log.e(TAG, "xử lý câu lỗi: ${t.message}", t)
             null
         } ?: return
+        publish(out, utterance.size * 1000 / SAMPLE_RATE)
+    }
+
+    /**
+     * Xuất một kết quả ra HUD/nhật ký/TTS.
+     *
+     * @param audioMs độ dài audio nguồn, 0 khi kết quả đến từ [flushPending] (câu gom từ nhiều
+     *   mảnh nên không có một độ dài duy nhất).
+     */
+    private fun publish(out: OnDevicePipeline.Outcome, audioMs: Int) {
         if (out.sourceText.isEmpty()) return
 
-        val audioMs = utterance.size * 1000 / SAMPLE_RATE
+        if (out.pending) {
+            // Mảnh chưa đủ thành câu: hiện chữ đang nghe được, **không** đọc lên và **không**
+            // ghi nhật ký hội thoại. Ghi bây giờ thì bản tóm tắt cuối phiên sẽ đầy mảnh vụn.
+            SessionBus.update { s ->
+                s.copy(
+                    hud = s.hud.copy(sourceText = out.sourceText, translatedText = ""),
+                    metrics = s.metrics.copy(
+                        asrMs = out.asrMs.toInt(),
+                        mtMs = 0,
+                        ttsMs = 0,
+                        e2eMs = out.asrMs.toInt(),
+                        rtf = if (audioMs > 0) out.asrMs.toFloat() / audioMs else 0f,
+                    ),
+                )
+            }
+            Log.i(TAG, "gom câu: asr ${out.asrMs}ms, chờ dịch: \"${out.sourceText}\"")
+            armIdleFlush()
+            return
+        }
+
+        // Câu đã trọn: huỷ hẹn giờ flush, nếu không một câu vừa dịch xong sẽ bị dịch lại lần
+        // nữa khi bộ đếm chạy hết.
+        cancelIdleFlush()
+
         val computeMs = out.asrMs + out.mtMs
         SessionBus.update { s ->
             s.copy(
@@ -478,6 +525,54 @@ class TranslationService : Service() {
         if (out.glossaryFixes > 0) {
             Log.i(TAG, "glossary sửa ${out.glossaryFixes} chỗ — thô: \"${out.rawText}\"")
         }
+    }
+
+    /**
+     * Hẹn dịch phần đang chờ sau [IDLE_FLUSH_MS] im lặng.
+     *
+     * Vì sao phải có: bộ gom câu chờ dấu kết câu hoặc trần ký tự. Người nói một câu ngắn mà
+     * ASR không chèn dấu chấm (rất thường gặp với câu cụt) thì không mảnh nào chốt được câu,
+     * và nếu không có hẹn giờ này bản dịch **không bao giờ** hiện ra.
+     *
+     * Vì sao đẩy sang [worker] thay vì dịch ngay tại thread hẹn giờ: `OnDevicePipeline` không
+     * thread-safe (session ORT dùng chung) — mọi lời gọi `process`/`flushPending` phải nằm trên
+     * cùng một luồng.
+     */
+    private fun armIdleFlush() {
+        val timer = idleTimer ?: return
+        cancelIdleFlush()
+        val task = object : TimerTask() {
+            override fun run() {
+                // TimerTask là lớp trừu tượng nên phải khai báo object, không dùng lambda được.
+                // Chuyển sang worker vì pipeline không thread-safe.
+                worker?.execute { flushPendingNow() }
+            }
+        }
+        idleFlush = try {
+            timer.schedule(task, IDLE_FLUSH_MS)
+            task
+        } catch (t: Throwable) {
+            // Timer đã bị đóng do dừng phiên — không có gì phải cứu.
+            Log.w(TAG, "không hẹn được giờ flush: ${t.message}")
+            null
+        }
+    }
+
+    private fun cancelIdleFlush() {
+        idleFlush?.cancel()
+        idleFlush = null
+    }
+
+    private fun flushPendingNow() {
+        if (!capturing) return
+        val p = pipeline ?: return
+        val out = try {
+            p.flushPending()
+        } catch (t: Throwable) {
+            Log.e(TAG, "flush câu đang chờ lỗi: ${t.message}", t)
+            null
+        } ?: return
+        publish(out, audioMs = 0)
     }
 
     // ----------------------------------------------------------- CAPTURE ----
@@ -815,7 +910,17 @@ class TranslationService : Service() {
         player?.stop(); player = null
         SessionBus.player = null
 
+        cancelIdleFlush()
+        idleTimer?.cancel()
+        idleTimer = null
         worker?.let { ex ->
+            // Đặt flush sau các utterance đã xếp hàng: câu cuối đang gom không được mất chỉ vì
+            // người dùng bấm Dừng trước khi hẹn giờ 1.2 s hết hạn.
+            runCatching {
+                ex.execute {
+                    pipeline?.flushPending()?.let { publish(it, audioMs = 0) }
+                }
+            }
             ex.shutdown()
             // Chờ tối đa 2 s để câu cuối cùng kịp hiện lên, rồi cắt.
             runCatching { ex.awaitTermination(2, TimeUnit.SECONDS) }
@@ -904,6 +1009,16 @@ class TranslationService : Service() {
 
         /** Số câu tối đa chờ trong hàng đợi trước khi bỏ câu cũ nhất. */
         private const val MAX_PENDING_UTTERANCES = 8
+
+        /**
+         * Im lặng bao lâu thì dịch phần đang gom, dù câu chưa có dấu kết.
+         *
+         * Đếm từ lúc **mảnh văn bản hiện ra**, không phải lúc ngừng nói, nên tổng độ trễ thật
+         * còn cộng thêm thời gian ASR của mảnh đó. 1200 ms đủ để không cắt vụn giữa hai mệnh
+         * đề (người nói thường ngừng dưới 1 s) mà vẫn không bắt người dùng chờ vô ích khi họ
+         * đã nói xong một câu ngắn.
+         */
+        private const val IDLE_FLUSH_MS = 1200L
 
         const val ACTION_START = "com.livevoice.START"
         const val ACTION_STOP = "com.livevoice.STOP"

@@ -52,6 +52,8 @@ class OnDevicePipeline(
         val rawText: String = sourceText,
         /** Số chỗ glossary đã sửa. 0 nghĩa là không sửa gì. */
         val glossaryFixes: Int = 0,
+        /** true khi text mới là mảnh đang chờ gom, chưa chạy MT/TTS. */
+        val pending: Boolean = false,
     )
 
     /** Trạng thái nạp, dùng để báo lỗi rõ ràng thay vì im lặng chạy sai. */
@@ -122,10 +124,27 @@ class OnDevicePipeline(
     }
 
     /**
+     * Câu đang gom dở để đưa vào MT. Xem [SentenceBuffer] để biết vì sao phải gom.
+     *
+     * Chỉ chứa **text đã qua glossary**, chưa dịch: mỗi mảnh ASR về ngay (HUD hiện được chữ
+     * đang nghe), còn MT chỉ chạy khi câu đã trọn — nhờ vậy Marian nhận câu đủ chủ ngữ/vị ngữ
+     * thay vì mảnh vụn, và số lần chạy MT giảm.
+     */
+    private val sentences = SentenceBuffer()
+
+    /** Chữ đang chờ dịch, để tầng trên hiện lên khi chưa có bản dịch. */
+    val pendingText: String get() = sentences.pending
+
+    /**
      * Nhận diện một câu. Trả `null` khi ASR chưa nạp hoặc audio rỗng.
      *
      * MT lỗi **không** làm mất bản nhận diện: trả `translated = null` để tầng trên vẫn hiện
      * được chữ gốc. Nuốt cả hai vì "dịch hỏng" là cách nhanh nhất để người dùng mất niềm tin.
+     *
+     * Kết quả có [Outcome.pending] = true khi mảnh vừa nhận diện **chưa** đủ thành câu: khi đó
+     * `translated` là null và tầng trên không được đọc lên hay ghi vào nhật ký hội thoại.
+     * Người gọi phải hẹn gọi [flushPending] khi người nói ngừng, nếu không câu ngắn không có
+     * dấu chấm sẽ nằm chờ mãi.
      */
     fun process(pcm: FloatArray): Outcome? {
         val engine = asr ?: return null
@@ -142,15 +161,42 @@ class OnDevicePipeline(
         // Sửa hậu kỳ **trước** MT: dịch một câu đã sửa thì bản dịch cũng đúng theo, còn sửa sau
         // thì phải sửa lại cả bản dịch và không còn đối chiếu được với audio.
         val fixed = glossary.apply(raw)
-        val text = fixed.text
+        val group = sentences.add(fixed.text, raw, fixed.fixes.size)
+            ?: return Outcome(
+                sourceText = sentences.pending,
+                translated = null,
+                asrMs = asrMs,
+                mtMs = 0,
+                modelId = report?.asrModelId ?: "",
+                asrFallback = report?.asrFallback ?: false,
+                mtAvailable = mt != null,
+                rawText = raw,
+                glossaryFixes = fixed.fixes.size,
+                pending = true,
+            )
 
+        return translate(group, asrMs)
+    }
+
+    /**
+     * Dịch phần đang chờ, dù câu chưa có dấu kết. Trả `null` khi không có gì chờ.
+     *
+     * Gọi khi người nói đã ngừng quá lâu (xem `TranslationService.IDLE_FLUSH_MS`). Nếu bỏ qua
+     * bước này, câu ngắn mà ASR không chèn dấu chấm sẽ không bao giờ được dịch.
+     */
+    fun flushPending(): Outcome? {
+        val group = sentences.flush() ?: return null
+        return translate(group, asrMs = 0)
+    }
+
+    private fun translate(group: SentenceBuffer.Group, asrMs: Long): Outcome {
         val translator = mt
         var translated: String? = null
         var mtMs = 0L
         if (translator != null) {
             val t1 = System.nanoTime()
             translated = try {
-                translator.translate(text)?.text?.trim()
+                translator.translate(group.text)?.text?.trim()
             } catch (t: Throwable) {
                 Log.e(TAG, "MT lỗi: ${t.message}", t)
                 null
@@ -158,21 +204,21 @@ class OnDevicePipeline(
             mtMs = (System.nanoTime() - t1) / 1_000_000
         }
 
-        val r = report
         return Outcome(
-            sourceText = text,
+            sourceText = group.text,
             translated = translated,
             asrMs = asrMs,
             mtMs = mtMs,
-            modelId = r?.asrModelId ?: "",
-            asrFallback = r?.asrFallback ?: false,
+            modelId = report?.asrModelId ?: "",
+            asrFallback = report?.asrFallback ?: false,
             mtAvailable = translator != null,
-            rawText = raw,
-            glossaryFixes = fixed.fixes.size,
+            rawText = group.raw,
+            glossaryFixes = group.glossaryFixes,
         )
     }
 
     override fun close() {
+        sentences.reset()
         asr?.close(); asr = null
         mt?.close(); mt = null
         report = null
