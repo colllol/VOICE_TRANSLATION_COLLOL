@@ -16,7 +16,7 @@ from .protocol import (
     error,
     session_ready,
 )
-from .langs import validate_session_langs
+from .langs import normalize, validate_session_langs
 from .providers.base import ProviderSet
 from .store.db import MetricsStore, SessionRow
 
