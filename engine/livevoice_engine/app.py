@@ -28,6 +28,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="LiveVoice Engine", version=__version__)
     registry = ProviderRegistry(cfg)
     store = MetricsStore(db_path)
+    # Warm heavy providers before accepting a session so first-utterance RTF
+    # does not include model loading. Errors are logged and normal fallback stays.
+    if cfg.warmup:
+        registry.warmup()
 
     app.state.settings = cfg
     app.state.registry = registry

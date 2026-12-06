@@ -48,6 +48,18 @@ class Settings:
     # Tinh chỉnh model
     asr_model: str = field(default_factory=lambda: _env("LV_ASR_MODEL", "small"))
     asr_compute_type: str = field(default_factory=lambda: _env("LV_ASR_COMPUTE", "int8"))
+    # Optional latency profile. Empty keeps the accuracy-first defaults above.
+    speed_profile: str = field(default_factory=lambda: _env("LV_SPEED_PROFILE", "").strip().lower())
+
+    def effective_asr_model(self) -> str:
+        """Return the configured model, with an explicit opt-in fast profile."""
+        if self.speed_profile == "fast" and os.environ.get("LV_ASR_MODEL", "").strip() == "":
+            return "base"
+        return self.asr_model
+
+    def effective_mt_max_new_tokens(self) -> int:
+        """Bound short fast-profile translations without changing normal defaults."""
+        return 128 if self.speed_profile == "fast" else 256
     mt_model: str = field(
         default_factory=lambda: _env("LV_MT_MODEL", "facebook/nllb-200-distilled-600M")
     )
@@ -70,6 +82,10 @@ class Settings:
 
     # Cho phép chạy model thật (tải weights). Tắt để test nhanh.
     allow_heavy: bool = field(default_factory=lambda: _env_bool("LV_ALLOW_HEAVY", True))
+    # Nạp sẵn model ngay khi engine khởi động. Lần nói đầu tiên hiện phải trả
+    # giá nạp model (đo được ~3.4 s cho Marian), nên RTF của cụm đầu luôn xấu
+    # hơn hẳn các cụm sau. Bật warmup đưa chi phí đó về lúc khởi động.
+    warmup: bool = field(default_factory=lambda: _env_bool("LV_WARMUP", False))
 
     def hear_enabled(self) -> bool:
         """Audio-LLM path is on only when all three LV_HEAR_* are configured."""
@@ -82,8 +98,11 @@ class Settings:
             "mt": self.mt_provider,
             "tts": self.tts_provider,
             "budgetMs": str(self.budget_ms),
+            "asrModel": self.effective_asr_model(),
+            "speedProfile": self.speed_profile or "off",
             # "on" only when LV_HEAR_BASE/LV_HEAR_MODEL/LV_HEAR_KEY are all set.
             "hear": "on" if self.hear_enabled() else "off",
+            "warmup": "on" if self.warmup else "off",
         }
 
 

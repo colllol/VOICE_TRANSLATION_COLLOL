@@ -62,7 +62,7 @@ class ProviderRegistry:
                 from .whisper import FasterWhisperAsr
 
                 return FasterWhisperAsr(
-                    model=self.settings.asr_model,
+                    model=self.settings.effective_asr_model(),
                     compute_type=self.settings.asr_compute_type,
                 )
             except Exception as exc:  # noqa: BLE001
@@ -83,7 +83,7 @@ class ProviderRegistry:
                 try:
                     from .opus_mt import OpusMt
 
-                    mt = OpusMt()
+                    mt = OpusMt(max_new_tokens=self.settings.effective_mt_max_new_tokens())
                     # OpusMt cố ý không import transformers trong __init__ (để test
                     # định tuyến chạy được trên máy thiếu extras), nên kiểm tra khả
                     # dụng ở đây — vẫn hạ cấp lúc khởi động như trước.
@@ -161,6 +161,23 @@ class ProviderRegistry:
                 vad=self._vad(), asr=self._asr(), mt=self._mt(), tts=self._tts(), hear=self._hear()
             )
         return self._set
+
+    def warmup(self) -> None:
+        """Nạp sẵn ASR + MT để cụm nói đầu tiên không phải trả phí tải model.
+
+        ``FasterWhisperAsr`` đã nạp model ngay trong ``__init__``, nên chỉ cần
+        buộc ``OpusMt`` nạp model qua một câu dịch ngắn. Lỗi bỏ qua và ghi log
+        vì đây chỉ là tối ưu khởi động, không phải lỗi nghiêm trọng.
+        """
+        if not self.settings.warmup or not self.settings.allow_heavy:
+            return
+        providers = self.get()
+        mt = providers.mt
+        if mt.supports("en", "vi"):
+            try:
+                mt.translate("Hello.", "en", "vi")
+            except Exception as exc:  # noqa: BLE001
+                log.warning("warmup mt bỏ qua: %s", exc)
 
     def reset(self) -> None:
         self._set = None
