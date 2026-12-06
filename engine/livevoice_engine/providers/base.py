@@ -32,6 +32,14 @@ class MtResult:
 
 
 @dataclass(slots=True)
+class HearResult:
+    source: str
+    translation: str
+    lang: str
+    elapsed_ms: int = 0
+
+
+@dataclass(slots=True)
 class TtsResult:
     pcm: bytes
     sample_rate: int
@@ -81,17 +89,35 @@ class Tts(Protocol):
         ...
 
 
+@runtime_checkable
+class Hear(Protocol):
+    name: str
+
+    def hear(
+        self,
+        pcm: bytes,
+        sample_rate: int,
+        src_lang: str | None,
+        tgt_lang: str,
+    ) -> HearResult:
+        ...
+
+
 @dataclass(slots=True)
 class ProviderSet:
     vad: Vad
     asr: Asr
     mt: Mt
     tts: Tts
+    hear: Hear | None = None
 
     def describe(self) -> dict[str, str]:
-        return {
+        out = {
             "asr": self.asr.name,
             "nmt": self.mt.name,
             "tts": self.tts.name,
             "vad": self.vad.name,
         }
+        if self.hear is not None:
+            out["hear"] = self.hear.name
+        return out

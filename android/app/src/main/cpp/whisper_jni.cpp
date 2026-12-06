@@ -78,7 +78,8 @@ Java_com_livevoice_app_asr_WhisperJni_nativeInit(JNIEnv * env, jobject /*thiz*/,
 JNIEXPORT jstring JNICALL
 Java_com_livevoice_app_asr_WhisperJni_nativeTranscribe(JNIEnv * env, jobject /*thiz*/,
                                                        jlong handle, jfloatArray pcm,
-                                                       jstring language, jint threads) {
+                                                       jstring language, jint threads,
+                                                       jstring prompt) {
     auto * ctx = reinterpret_cast<whisper_context *>(handle);
     if (ctx == nullptr) return env->NewStringUTF("");
     if (pcm == nullptr) return env->NewStringUTF("");
@@ -90,6 +91,7 @@ Java_com_livevoice_app_asr_WhisperJni_nativeTranscribe(JNIEnv * env, jobject /*t
     env->GetFloatArrayRegion(pcm, 0, n, samples.data());
 
     const std::string lang = jstring_to_utf8(env, language);
+    const std::string initial_prompt = jstring_to_utf8(env, prompt);
 
     whisper_full_params wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     wparams.print_realtime       = false;
@@ -107,6 +109,13 @@ Java_com_livevoice_app_asr_WhisperJni_nativeTranscribe(JNIEnv * env, jobject /*t
     // VIVOS cùng model PhoWhisper-base-q5_1: bật timestamp ra "gold/game/by" +
     // mất âm tiết đầu, WER 19,92 %; tắt timestamp sạch đầu câu, WER 9,96 % (desktop).
     wparams.no_timestamps        = true;
+    // Giữ ngữ cảnh ngắn giữa các mảnh liên tiếp để ổn định tên riêng/thuật ngữ.
+    // `no_context = true` là cố ý: whisper.cpp mặc định tự nối `prompt_past` qua mọi
+    // lần gọi trên cùng context, nên prompt phình dần và mỗi câu sau chậm thêm mà
+    // không ai chặn. Ở đây ngữ cảnh do phía Kotlin ([AsrContext], trần 240 ký tự)
+    // quyết định, nên phải tắt tích luỹ ngầm để chi phí decode là hằng số.
+    wparams.initial_prompt       = initial_prompt.empty() ? nullptr : initial_prompt.c_str();
+    wparams.no_context           = true;
 
     if (whisper_full(ctx, wparams, samples.data(), static_cast<int>(samples.size())) != 0) {
         LOGE("whisper_full lỗi");

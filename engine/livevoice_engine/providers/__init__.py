@@ -3,6 +3,8 @@
 from .base import (
     Asr,
     AsrResult,
+    Hear,
+    HearResult,
     Mt,
     MtResult,
     ProviderSet,
@@ -15,6 +17,8 @@ from .base import (
 __all__ = [
     "Asr",
     "AsrResult",
+    "Hear",
+    "HearResult",
     "Mt",
     "MtResult",
     "ProviderSet",

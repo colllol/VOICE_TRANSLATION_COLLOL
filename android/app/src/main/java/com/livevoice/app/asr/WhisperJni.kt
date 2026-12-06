@@ -17,8 +17,19 @@ internal object WhisperJni {
     /** Trả về con trỏ context, 0 nếu nạp model thất bại. */
     external fun nativeInit(modelPath: String, useGpu: Boolean): Long
 
-    /** PCM float32 mono 16 kHz. Trả về chuỗi đã ghép segment, rỗng nếu lỗi. */
-    external fun nativeTranscribe(handle: Long, pcm: FloatArray, language: String, threads: Int): String
+    /**
+     * PCM float32 mono 16 kHz. Trả về chuỗi đã ghép segment, rỗng nếu lỗi.
+     *
+     * [prompt] đưa ngữ cảnh vào decode (xem `initial_prompt` trong whisper.cpp):
+     * rỗng nghĩa là chạy không ngữ cảnh như cũ.
+     */
+    external fun nativeTranscribe(
+        handle: Long,
+        pcm: FloatArray,
+        language: String,
+        threads: Int,
+        prompt: String,
+    ): String
 
     external fun nativeFree(handle: Long)
 }

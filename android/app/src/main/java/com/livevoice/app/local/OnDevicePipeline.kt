@@ -1,6 +1,7 @@
 package com.livevoice.app.local
 
 import android.util.Log
+import com.livevoice.app.asr.AsrContext
 import com.livevoice.app.asr.AsrModels
 import com.livevoice.app.asr.WhisperAsr
 import com.livevoice.app.mt.MtTranslator
@@ -132,6 +133,9 @@ class OnDevicePipeline(
      */
     private val sentences = SentenceBuffer()
 
+    /** Ngữ cảnh cuộn đưa vào ASR: 1–2 câu trước + thuật ngữ, để whisper sửa đồng âm đúng hơn. */
+    private val context = AsrContext()
+
     /** Chữ đang chờ dịch, để tầng trên hiện lên khi chưa có bản dịch. */
     val pendingText: String get() = sentences.pending
 
@@ -151,12 +155,16 @@ class OnDevicePipeline(
         if (pcm.isEmpty()) return null
 
         val t0 = System.nanoTime()
-        val raw = engine.transcribe(pcm, sourceLang, WhisperAsr.defaultThreads()).trim()
+        val prompt = context.prompt(glossary.terms)
+        val raw = engine.transcribe(pcm, sourceLang, WhisperAsr.defaultThreads(), prompt).trim()
         val asrMs = (System.nanoTime() - t0) / 1_000_000
         if (raw.isEmpty()) {
             val r = report
             return Outcome("", null, asrMs, 0, r?.asrModelId ?: "", r?.asrFallback ?: false, mt != null)
         }
+
+        // Nhớ mảnh đã nhận diện để câu sau có ngữ cảnh (sửa đồng âm/tên riêng).
+        context.observe(raw)
 
         // Sửa hậu kỳ **trước** MT: dịch một câu đã sửa thì bản dịch cũng đúng theo, còn sửa sau
         // thì phải sửa lại cả bản dịch và không còn đối chiếu được với audio.
@@ -219,6 +227,7 @@ class OnDevicePipeline(
 
     override fun close() {
         sentences.reset()
+        context.reset()
         asr?.close(); asr = null
         mt?.close(); mt = null
         report = null

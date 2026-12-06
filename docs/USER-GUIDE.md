@@ -58,6 +58,18 @@ Mục `fallbacks` là danh sách hạ cấp — đọc nó để biết engine c
 | `LV_TTS` | `auto` | `google` → `edge` → `tone` |
 | `LV_ALLOW_HEAVY` | `1` | Đặt `0` để chạy bằng provider giả (test giao thức, không cần model) |
 | `LV_BUDGET_MS` | `900` | Ngân sách độ trễ engine báo cho client |
+| `LV_HEAR_BASE` | *(trống)* | URL đầy đủ của endpoint audio-LLM, ví dụ `http://192.168.0.52:8000/v1/audio/translate` |
+| `LV_HEAR_MODEL` | *(trống)* | Tên model gửi trong body, ví dụ `Qwen2.5-Omni-7B` |
+| `LV_HEAR_KEY` | *(trống)* | Bearer token của endpoint |
+
+**Đường audio-LLM (tuỳ chọn).** Đặt **cả ba** biến `LV_HEAR_*` thì mỗi cụm nói được gửi **một**
+request và trả về cùng lúc văn bản gốc + bản dịch + ngôn ngữ — thay cho chuỗi ASR → MT. Thiếu
+bất kỳ biến nào thì engine giữ nguyên đường cũ, nên bản offline và bản LAN không cần key vẫn
+chạy như trước. `/health` báo `providers.hear` khi bật, và tự hạ cấp về ASR → MT nếu endpoint
+lỗi/timeout/thiếu trường (không hiện lỗi cho người dùng, chỉ ghi `fallbacks`).
+
+Endpoint phải nhận `POST` JSON `{model, audio (base64 s16le), sample_rate, source_lang,
+target_lang}` và trả `{"source": "...", "translation": "...", "lang": "en"}`.
 
 ## 3. Cài app lên điện thoại B
 
@@ -198,7 +210,7 @@ Xem log engine ngay tại terminal đang chạy. App ghi log tag `LiveVoice` (`a
 ## 9. Chạy kiểm thử
 
 ```bash
-cd engine && pytest tests -q          # engine: kỳ vọng 44 passed, 4 skipped
+cd engine && pytest tests -q          # engine: kỳ vọng 69 passed, 4 skipped (provider audio-LLM tắt nếu thiếu biến môi trường)
 cd android && ./gradlew :app:assembleDebug
 ```
 

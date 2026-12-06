@@ -37,6 +37,14 @@ class Glossary private constructor(
     /** Một mục: các biến thể cần tìm -> cách viết đúng. */
     private class Rule(val wrong: List<String>, val right: String)
 
+    /**
+     * Các cách viết đúng, theo thứ tự khai báo.
+     *
+     * Dùng để đưa vào ngữ cảnh ASR ([com.livevoice.app.asr.AsrContext]): model chỉ sửa được
+     * đồng âm khi nó *đã biết* từ đúng, còn sửa hậu kỳ chỉ chữa được phần đã nghe ra gần đúng.
+     */
+    val terms: List<String> get() = rules.map { it.right }
+
     data class Result(
         /** Bản đã sửa. Bằng bản gốc khi không có gì đổi. */
         val text: String,

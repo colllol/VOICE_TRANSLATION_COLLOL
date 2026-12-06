@@ -2,6 +2,10 @@
 
 Mỗi lane có một `LaneWorker` riêng, tiêu thụ `asyncio.Queue` frame 20 ms.
 Phần nặng (VAD, ASR, MT, TTS) chạy trong thread pool để không chặn event loop.
+
+Nếu cấu hình audio-LLM (``ProviderSet.hear`` khác ``None``), mỗi cụm nói được
+gửi một request trả thẳng source + translation + lang; lỗi hoặc thiếu trường
+thì tự động rơi về đường ASR -> MT -> TTS vốn có.
 """
 
 from __future__ import annotations
@@ -95,65 +99,13 @@ class LaneWorker:
         audio_ms = utt.duration_ms
         wall_start = time.perf_counter()
 
-        try:
-            asr_res = self.providers.asr.transcribe(utt.pcm, SAMPLE_RATE, self.src_lang or None)
-        except ProviderUnavailable as exc:
-            self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
+        result = self._run_asr_mt(utt, utterance_id)
+        if result is None:
             return
-        except Exception as exc:  # noqa: BLE001
-            log.exception("asr lỗi")
-            self.emit(error(ERR_PROVIDER_UNAVAILABLE, f"ASR lỗi: {exc}"))
-            return
-
-        text = (asr_res.text or "").strip()
-        if not text:
-            return
-
-        self.emit(
-            asr_final(
-                self.session_id,
-                self.lane,
-                utterance_id,
-                text,
-                asr_res.lang,
-                asr_res.confidence,
-                utt.t_start_ms,
-                utt.t_end_ms,
-                asr_res.elapsed_ms,
-            )
-        )
-
-        if not self.providers.mt.supports(asr_res.lang, self.tgt_lang):
-            self.emit(error(ERR_UNSUPPORTED_LANG, f"{asr_res.lang}->{self.tgt_lang} không hỗ trợ"))
-            return
+        tgt_text, asr_ms, mt_ms, hear_ms = result
 
         try:
-            mt_res = self.providers.mt.translate(text, asr_res.lang, self.tgt_lang)
-        except ProviderUnavailable as exc:
-            self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
-            return
-        except Exception as exc:  # noqa: BLE001
-            log.exception("mt lỗi")
-            self.emit(error(ERR_PROVIDER_UNAVAILABLE, f"MT lỗi: {exc}"))
-            return
-
-        if not (mt_res.text or "").strip():
-            return
-
-        self.emit(
-            mt_final(
-                self.session_id,
-                self.lane,
-                utterance_id,
-                mt_res.text,
-                asr_res.lang,
-                self.tgt_lang,
-                mt_res.elapsed_ms,
-            )
-        )
-
-        try:
-            tts_res = self.providers.tts.synthesize(mt_res.text, self.tgt_lang)
+            tts_res = self.providers.tts.synthesize(tgt_text, self.tgt_lang)
         except ProviderUnavailable as exc:
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
             return
@@ -184,14 +136,140 @@ class LaneWorker:
         payload = metrics(
             self.session_id,
             utterance_id,
-            asr_res.elapsed_ms,
-            mt_res.elapsed_ms,
+            asr_ms,
+            mt_ms,
             tts_res.elapsed_ms,
             e2e_ms,
             rtf,
             tier,
         )
         payload["lane"] = self.lane
+        if hear_ms:
+            # Một request audio-LLM làm cả nhận dạng lẫn dịch: asrMs đã là
+            # thời gian của request đó, mtMs = 0. Ghi thêm để đọc log không nhầm.
+            payload["hearMs"] = hear_ms
+            payload["provider"] = self.providers.hear.name if self.providers.hear else ""
         self.emit(payload)
         self.on_metric(payload)
         self.on_utterance_done()
+
+    # ------------------------------------------------------------------
+    def _run_asr_mt(self, utt: Utterance, utterance_id: str) -> tuple[str, int, int, int] | None:
+        """Emit asr.final/mt.final và trả ``(tgt_text, asr_ms, mt_ms, hear_ms)``.
+
+        Trả ``None`` khi đã phát lỗi hoặc kết quả rỗng (không còn gì để TTS).
+        Đường audio-LLM chỉ được dùng khi nó trả đủ source + translation;
+        mọi lỗi/thiếu trường đều rơi về ASR -> MT như trước.
+        """
+        if self.providers.hear is not None:
+            heard = self._try_hear(utt, utterance_id)
+            if heard is not None:
+                return heard
+
+        try:
+            asr_res = self.providers.asr.transcribe(utt.pcm, SAMPLE_RATE, self.src_lang or None)
+        except ProviderUnavailable as exc:
+            self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
+            return None
+        except Exception as exc:  # noqa: BLE001
+            log.exception("asr lỗi")
+            self.emit(error(ERR_PROVIDER_UNAVAILABLE, f"ASR lỗi: {exc}"))
+            return None
+
+        text = (asr_res.text or "").strip()
+        if not text:
+            return None
+
+        self.emit(
+            asr_final(
+                self.session_id,
+                self.lane,
+                utterance_id,
+                text,
+                asr_res.lang,
+                asr_res.confidence,
+                utt.t_start_ms,
+                utt.t_end_ms,
+                asr_res.elapsed_ms,
+            )
+        )
+
+        if not self.providers.mt.supports(asr_res.lang, self.tgt_lang):
+            self.emit(error(ERR_UNSUPPORTED_LANG, f"{asr_res.lang}->{self.tgt_lang} không hỗ trợ"))
+            return None
+
+        try:
+            mt_res = self.providers.mt.translate(text, asr_res.lang, self.tgt_lang)
+        except ProviderUnavailable as exc:
+            self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
+            return None
+        except Exception as exc:  # noqa: BLE001
+            log.exception("mt lỗi")
+            self.emit(error(ERR_PROVIDER_UNAVAILABLE, f"MT lỗi: {exc}"))
+            return None
+
+        if not (mt_res.text or "").strip():
+            return None
+
+        self.emit(
+            mt_final(
+                self.session_id,
+                self.lane,
+                utterance_id,
+                mt_res.text,
+                asr_res.lang,
+                self.tgt_lang,
+                mt_res.elapsed_ms,
+            )
+        )
+        return mt_res.text, asr_res.elapsed_ms, mt_res.elapsed_ms, 0
+
+    # ------------------------------------------------------------------
+    def _try_hear(self, utt: Utterance, utterance_id: str) -> tuple[str, int, int, int] | None:
+        """Một request cho cả cụm; lỗi/thiếu trường -> ``None`` để hạ cấp.
+
+        Không phát `error` ở đây: đường dự phòng vẫn chạy được nên người dùng
+        không nên thấy lỗi chỉ vì audio-LLM tạm thời không phản hồi.
+        """
+        hear = self.providers.hear
+        assert hear is not None
+        try:
+            heard = hear.hear(utt.pcm, SAMPLE_RATE, self.src_lang or None, self.tgt_lang)
+        except ProviderUnavailable as exc:
+            log.warning("audio LLM không khả dụng, dùng asr->mt: %s", exc)
+            return None
+        except Exception as exc:  # noqa: BLE001 - provider lạ không được giết lane
+            log.warning("audio LLM lỗi, dùng asr->mt: %s", exc)
+            return None
+
+        src_text = (heard.source or "").strip()
+        tgt_text = (heard.translation or "").strip()
+        if not src_text or not tgt_text:
+            log.warning("audio LLM trả thiếu source/translation, dùng asr->mt")
+            return None
+
+        self.emit(
+            asr_final(
+                self.session_id,
+                self.lane,
+                utterance_id,
+                src_text,
+                heard.lang,
+                0.0,  # audio-LLM không trả confidence; 0 = chưa đo
+                utt.t_start_ms,
+                utt.t_end_ms,
+                heard.elapsed_ms,
+            )
+        )
+        self.emit(
+            mt_final(
+                self.session_id,
+                self.lane,
+                utterance_id,
+                tgt_text,
+                heard.lang,
+                self.tgt_lang,
+                0,  # không có lời gọi MT riêng
+            )
+        )
+        return tgt_text, heard.elapsed_ms, 0, heard.elapsed_ms

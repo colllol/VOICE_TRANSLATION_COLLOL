@@ -40,6 +40,11 @@ class Settings:
     mt_provider: str = field(default_factory=lambda: _env("LV_MT", "auto"))
     tts_provider: str = field(default_factory=lambda: _env("LV_TTS", "auto"))
 
+    # Optional one-request-per-utterance audio LLM (disabled unless all are set).
+    hear_base: str = field(default_factory=lambda: _env("LV_HEAR_BASE", ""))
+    hear_model: str = field(default_factory=lambda: _env("LV_HEAR_MODEL", ""))
+    hear_key: str = field(default_factory=lambda: _env("LV_HEAR_KEY", ""))
+
     # Tinh chỉnh model
     asr_model: str = field(default_factory=lambda: _env("LV_ASR_MODEL", "small"))
     asr_compute_type: str = field(default_factory=lambda: _env("LV_ASR_COMPUTE", "int8"))
@@ -66,6 +71,10 @@ class Settings:
     # Cho phép chạy model thật (tải weights). Tắt để test nhanh.
     allow_heavy: bool = field(default_factory=lambda: _env_bool("LV_ALLOW_HEAVY", True))
 
+    def hear_enabled(self) -> bool:
+        """Audio-LLM path is on only when all three LV_HEAR_* are configured."""
+        return bool(self.hear_base.strip() and self.hear_model.strip() and self.hear_key.strip())
+
     def describe(self) -> dict[str, str]:
         return {
             "vad": self.vad_provider,
@@ -73,6 +82,8 @@ class Settings:
             "mt": self.mt_provider,
             "tts": self.tts_provider,
             "budgetMs": str(self.budget_ms),
+            # "on" only when LV_HEAR_BASE/LV_HEAR_MODEL/LV_HEAR_KEY are all set.
+            "hear": "on" if self.hear_enabled() else "off",
         }
 
 

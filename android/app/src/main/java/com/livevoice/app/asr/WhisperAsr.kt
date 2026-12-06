@@ -41,15 +41,21 @@ class WhisperAsr(private val modelPath: String, private val useGpu: Boolean = fa
     /**
      * @param pcm mẫu float32 mono 16 kHz, biên độ [-1, 1]
      * @param language "" để tự nhận diện, hoặc "vi"/"en"
+     * @param prompt ngữ cảnh đưa vào decode; rỗng nghĩa là chạy như cũ
      * @return văn bản nhận được, hoặc "" nếu chưa nạp model / lỗi
      */
-    fun transcribe(pcm: FloatArray, language: String = "", threads: Int = defaultThreads()): String {
+    fun transcribe(
+        pcm: FloatArray,
+        language: String = "",
+        threads: Int = defaultThreads(),
+        prompt: String = "",
+    ): String {
         if (handle == 0L) {
             Log.e(TAG, "transcribe gọi khi chưa nạp model")
             return ""
         }
         if (pcm.isEmpty()) return ""
-        return WhisperJni.nativeTranscribe(handle, pcm, language, threads)
+        return WhisperJni.nativeTranscribe(handle, pcm, language, threads, prompt)
     }
 
     override fun close() {

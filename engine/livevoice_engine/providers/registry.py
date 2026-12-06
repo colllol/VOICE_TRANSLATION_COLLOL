@@ -6,6 +6,10 @@ Thứ tự ưu tiên khi `auto`:
   MT : opus-mt -> nllb -> fake
   TTS: google -> edge -> tone -> fake
 
+`hear` (audio LLM một-request-mỗi-cụm) là **tùy chọn**: chỉ bật khi có đủ
+`LV_HEAR_BASE`, `LV_HEAR_MODEL`, `LV_HEAR_KEY`. Thiếu bất kỳ biến nào thì
+`ProviderSet.hear` là `None` và pipeline giữ nguyên ASR -> MT -> TTS.
+
 Mọi lần hạ cấp được ghi lại trong `registry.fallbacks` để `/health` báo cáo trung thực.
 """
 
@@ -135,9 +139,27 @@ class ProviderRegistry:
         return FakeTts()
 
     # -- tập hợp -----------------------------------------------------------
+    def _hear(self):
+        if not self.settings.hear_enabled():
+            return None
+        try:
+            from .hear import HearAudioLlm
+
+            return HearAudioLlm(
+                base_url=self.settings.hear_base,
+                model=self.settings.hear_model,
+                api_key=self.settings.hear_key,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.fallbacks.append(f"hear-audio-llm -> asr/mt ({exc})")
+            log.warning("audio LLM unavailable: %s", exc)
+            return None
+
     def get(self) -> ProviderSet:
         if self._set is None:
-            self._set = ProviderSet(vad=self._vad(), asr=self._asr(), mt=self._mt(), tts=self._tts())
+            self._set = ProviderSet(
+                vad=self._vad(), asr=self._asr(), mt=self._mt(), tts=self._tts(), hear=self._hear()
+            )
         return self._set
 
     def reset(self) -> None:
