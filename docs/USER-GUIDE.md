@@ -58,6 +58,8 @@ Mục `fallbacks` là danh sách hạ cấp — đọc nó để biết engine c
 | `LV_TTS` | `auto` | `google` → `edge` → `tone` |
 | `LV_ALLOW_HEAVY` | `1` | Đặt `0` để chạy bằng provider giả (test giao thức, không cần model) |
 | `LV_BUDGET_MS` | `900` | Ngân sách độ trễ engine báo cho client |
+| `LV_SPEED_PROFILE` | *(trống = `off`)* | Đặt `fast` để đổi sang whisper `base` và giới hạn MT 128 token; `LV_ASR_MODEL` vẫn được ưu tiên nếu đã đặt |
+| `LV_WARMUP` | `0` | Đặt `1` để nạp sẵn model lúc khởi động, tránh câu đầu tiên chậm bất thường |
 | `LV_HEAR_BASE` | *(trống)* | URL đầy đủ của endpoint audio-LLM, ví dụ `http://192.168.0.52:8000/v1/audio/translate` |
 | `LV_HEAR_MODEL` | *(trống)* | Tên model gửi trong body, ví dụ `Qwen2.5-Omni-7B` |
 | `LV_HEAR_KEY` | *(trống)* | Bearer token của endpoint |
@@ -70,6 +72,27 @@ lỗi/timeout/thiếu trường (không hiện lỗi cho người dùng, chỉ g
 
 Endpoint phải nhận `POST` JSON `{model, audio (base64 s16le), sample_rate, source_lang,
 target_lang}` và trả `{"source": "...", "translation": "...", "lang": "en"}`.
+
+### Hiệu năng đo được của engine (trên PC, không phải trên điện thoại)
+
+Đo bằng `python -m tools.loopback_demo --source en --target vi --wav-in test/fixtures/wav/en_01.wav`,
+fixture dài 2,90 s, `rtf = e2eMs / audioMs`:
+
+| Cấu hình | asrMs | mtMs | ttsMs | e2eMs | RTF |
+|---|---:|---:|---:|---:|---:|
+| `small`, chưa warm-up | 3185 | 3378 | — | 9734 | **3,4964** |
+| `LV_SPEED_PROFILE=fast` + `LV_WARMUP=1` (`base`) | 759 | 244 | 860 | 4225 | **1,5176** |
+
+Con số 3378 ms của lần đo đầu gần như toàn bộ là **thời gian nạp model** của
+`transformers`, không phải thời gian dịch: khi model đã ấm, cùng câu đó chỉ mất
+168–244 ms. Vì vậy `LV_WARMUP=1` có tác dụng lớn nhất với câu đầu tiên.
+
+WER trên ba fixture `en_01..03` (âm thanh sạch do Edge TTS sinh, không phải micro thật):
+`small` 3,3 % / 2368 ms trung bình, `base` 0,0 % / 757 ms trung bình.
+
+Số đo trên **thiết bị** ở chế độ "Trên máy này" nằm ở
+[`docs/ONDEVICE-BENCH.md`](ONDEVICE-BENCH.md) — đó là nguồn đúng khi nói về app, vì
+engine PC và app Android dùng model khác nhau.
 
 ## 3. Cài app lên điện thoại B
 
