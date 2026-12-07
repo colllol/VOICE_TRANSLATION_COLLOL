@@ -360,14 +360,17 @@ private fun ColumnScope.SavedTranscriptPane(onCountChanged: (Int) -> Unit, onSha
                                     Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    expandedLines.forEach { l ->
+                                    // Mỗi câu trượt vào có trễ theo vị trí (stagger) — danh sách
+                                    // "bung" tuần tự thay vì nhảy ra cùng lúc.
+                                    expandedLines.forEachIndexed { idx, l ->
                                         TranscriptRow(
                                             TranscriptLine(
                                                 seq = l.seq,
                                                 atMs = l.elapsedMs,
                                                 source = l.sourceText,
                                                 translated = l.translatedText.orEmpty(),
-                                            )
+                                            ),
+                                            modifier = Modifier.staggerIn(idx.coerceAtMost(6)),
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -470,8 +473,8 @@ private fun savedExport(session: SessionRow, lines: List<LineRow>): String {
 }
 
 @Composable
-private fun TranscriptRow(line: TranscriptLine) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+private fun TranscriptRow(line: TranscriptLine, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(fmtClock(line.atMs), fontSize = 12.sp, color = GsTheme.cyan)
             Text(
@@ -887,9 +890,11 @@ fun GsActionButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interaction,
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = container,
@@ -897,7 +902,9 @@ fun GsActionButton(
             disabledContainerColor = GsTheme.cardBg,
             disabledContentColor = GsTheme.textHint,
         ),
-        modifier = modifier.height(44.dp),
+        modifier = modifier
+            .height(44.dp)
+            .pressScale(interaction, pressedScale = 0.94f),
         // Ba nút chia đều một hàng: nhãn dài sẽ xuống dòng rồi bị chiều cao 44 dp cắt mất
         // chữ cuối. Ép một dòng + đệm ngang hẹp để nhãn luôn vừa.
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),

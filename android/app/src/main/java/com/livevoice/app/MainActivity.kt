@@ -14,6 +14,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -58,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,6 +74,7 @@ import com.livevoice.app.asr.AsrModels
 import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
+import com.livevoice.app.ui.BreathingOrb
 import com.livevoice.app.ui.GsCard
 import com.livevoice.app.ui.GsSwitch
 import com.livevoice.app.ui.GsTheme
@@ -79,9 +85,11 @@ import com.livevoice.app.ui.IconGear
 import com.livevoice.app.ui.IconHistory
 import com.livevoice.app.ui.IconSpark
 import com.livevoice.app.ui.IconTranslate
+import com.livevoice.app.ui.PulsingDot
 import com.livevoice.app.ui.SettingsTab
-import com.livevoice.app.ui.StatusChip
 import com.livevoice.app.ui.SummaryTab
+import com.livevoice.app.ui.pressScale
+import com.livevoice.app.ui.staggerIn
 
 /**
  * Màn hình chính — khung kiểu Xiaomi Game Space:
@@ -396,7 +404,23 @@ private fun TitleChip() {
         ConnState.STOPPED -> GsTheme.textSecondary to "Đã dừng"
         ConnState.DISCONNECTED -> GsTheme.textSecondary to "Sẵn sàng"
     }
-    StatusChip(dot, label)
+    // Chấm có nhịp ping khi phiên đang sống (READY/CONNECTING) — trạng thái "đang chạy"
+    // phải tự chuyển động để người dùng liếc một cái cũng biết app còn hoạt động.
+    val live = ui.conn == ConnState.READY || ui.conn == ConnState.CONNECTING
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        PulsingDot(dot, active = live)
+        Text(
+            label,
+            color = dot,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
 }
 
 @Composable
@@ -417,7 +441,21 @@ private fun GsBottomBar(current: Tab, onPick: (Tab) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(24.dp)) {
+                    // Icon tab đang chọn phóng nhẹ bằng animation — sự chuyển động giúp
+                    // mắt khoá ngay vị trí tab mới mà không cần đọc nhãn.
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.15f else 1f,
+                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                        label = "tabIcon",
+                    )
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            },
+                    ) {
                         when (t) {
                             Tab.DICH -> IconTranslate(if (selected) GsTheme.accent else GsTheme.textSecondary, Modifier.fillMaxSize())
                             Tab.LICH_SU -> IconHistory(if (selected) GsTheme.accent else GsTheme.textSecondary, Modifier.fillMaxSize())
@@ -430,6 +468,16 @@ private fun GsBottomBar(current: Tab, onPick: (Tab) -> Unit) {
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         color = if (selected) GsTheme.accent else GsTheme.textSecondary,
+                    )
+                    // Chấm indicator dưới tab đang chọn, fade in/out mượt.
+                    Box(
+                        Modifier
+                            .padding(top = 2.dp)
+                            .size(if (selected) 5.dp else 0.dp)
+                            .background(
+                                GsTheme.accent.copy(alpha = if (selected) 1f else 0f),
+                                CircleShape,
+                            ),
                     )
                 }
             }
@@ -468,7 +516,7 @@ private fun TranslateScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // ---- Chạy ở đâu ----
-        GsCard {
+        GsCard(Modifier.staggerIn(0)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Chạy ở đâu", fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
                 GsOption("Trên máy này — không cần server", mode == TranslationService.MODE_LOCAL, !running) {
@@ -511,7 +559,7 @@ private fun TranslateScreen(
         // đang gọi và trả buffer rỗng cho app khác (log AudioRecordImpl [mute] f:0). Chọn
         // "âm thanh cuộc gọi" sẽ đọc phần tiếng app gọi phát ra qua MediaProjection.
         if (mode == TranslationService.MODE_LOCAL) {
-            GsCard {
+            GsCard(Modifier.staggerIn(1)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Nguồn âm thanh", fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
                     GsOption(
@@ -535,7 +583,7 @@ private fun TranslateScreen(
         }
 
         // ---- Cấu hình engine ----
-        GsCard {
+        GsCard(Modifier.staggerIn(2)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     if (mode == TranslationService.MODE_LOCAL) "Ngôn ngữ (chạy trên máy)"
@@ -561,7 +609,7 @@ private fun TranslateScreen(
 
         // ---- Chiều dịch (chỉ có nghĩa khi qua server) ----
         if (mode == TranslationService.MODE_WS) {
-            GsCard {
+            GsCard(Modifier.staggerIn(3)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Chiều dịch", fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
                     GsOption("A nghe B (dịch sang tiếng của A)", direction == Direction.IN, !running) {
@@ -580,12 +628,17 @@ private fun TranslateScreen(
         }
 
         // ---- Nút điều khiển: to và rõ, đây là hành động quan trọng nhất màn hình ----
+        // Hai nút là hai trạng thái của cùng một hành động, nên đổi bằng AnimatedContent
+        // (scale + fade) thay vì hiện/ẩn bật-tắt cứng — cặp nút "nảy" qua lại là hình ảnh
+        // quen thuộc của app hiện đại.
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val startInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = {
                     onStart(SessionConfig(host, port, srcLang, tgtLang, direction, mode, readAloud, source))
                 },
                 enabled = !running,
+                interactionSource = startInteraction,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GsTheme.accent,
                     contentColor = Color(0xFF0B0B0F),
@@ -596,11 +649,14 @@ private fun TranslateScreen(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp),
+                    .height(52.dp)
+                    .pressScale(startInteraction),
             ) { Text("Bắt đầu", fontWeight = FontWeight.Bold) }
+            val stopInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = onStop,
                 enabled = running,
+                interactionSource = stopInteraction,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GsTheme.red,
                     contentColor = Color.White,
@@ -609,23 +665,32 @@ private fun TranslateScreen(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp),
+                    .height(52.dp)
+                    .pressScale(stopInteraction),
             ) { Text("Dừng", fontWeight = FontWeight.Bold) }
         }
 
         // ---- HUD: capsule kiểu game booster, câu gốc cyan, bản dịch to trắng ----
-        GsCard {
+        // Orb "thở" + glow quay khi đang nghe: phần cứng dữ liệu cũng phải có trạng thái
+        // sống — người dùng nhìn orb là biết pipeline còn chạy mà không cần đọc chữ.
+        GsCard(Modifier.staggerIn(4)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("HUD", fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
-                Text("Nghe được:", fontSize = 12.sp, color = GsTheme.textHint)
-                Text(ui.hud.sourceText.ifEmpty { "—" }, fontSize = 16.sp, color = GsTheme.textSecondary)
-                Text("Bản dịch:", fontSize = 12.sp, color = GsTheme.textHint)
-                Text(
-                    ui.hud.translatedText.ifEmpty { "—" },
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = GsTheme.textPrimary,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BreathingOrb(active = running, modifier = Modifier.size(148.dp))
+                    Spacer(Modifier.size(14.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("HUD", fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
+                        Text("Nghe được:", fontSize = 12.sp, color = GsTheme.textHint)
+                        Text(ui.hud.sourceText.ifEmpty { "—" }, fontSize = 16.sp, color = GsTheme.textSecondary)
+                        Text("Bản dịch:", fontSize = 12.sp, color = GsTheme.textHint)
+                        Text(
+                            ui.hud.translatedText.ifEmpty { "—" },
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = GsTheme.textPrimary,
+                        )
+                    }
+                }
                 val m = ui.metrics
                 Text(
                     "e2e: ${m.e2eMs} ms · rtf: ${"%.2f".format(m.rtf)} · tier: ${m.tier.ifEmpty { "—" }}",
@@ -640,7 +705,7 @@ private fun TranslateScreen(
         // ---- Nút nổi (overlay) ----
         // Bubble chỉ vẽ được khi app có SYSTEM_ALERT_WINDOW. Chưa cấp thì vẫn chạy
         // dịch bình thường, chỉ mất phần bubble nổi.
-        GsCard {
+        GsCard(Modifier.staggerIn(5)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Nút nổi: ", fontWeight = FontWeight.SemiBold, color = GsTheme.textPrimary)
@@ -666,7 +731,7 @@ private fun TranslateScreen(
         }
 
         // ---- Trạng thái engine ----
-        GsCard {
+        GsCard(Modifier.staggerIn(6)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val e = ui.engine
                 if (e.asr.isNotEmpty() || e.nmt.isNotEmpty() || e.tts.isNotEmpty()) {
@@ -684,7 +749,7 @@ private fun TranslateScreen(
 
         // ---- Cảnh báo giọng tổng hợp ----
         if (ui.hud.syntheticVoice) {
-            GsCard {
+            GsCard(Modifier.staggerIn(7)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("⚠ Giọng tổng hợp tạm", fontWeight = FontWeight.Bold, color = GsTheme.amber)
                     Text(
