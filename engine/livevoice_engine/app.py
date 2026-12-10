@@ -45,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": __version__,
             "clientVersion": CLIENT_VERSION,
             "providers": providers.describe(),
-            "fallbacks": registry.fallbacks,
+            "fallbacks": registry.fallbacks + registry.runtime_fallbacks(),
             "budgetMs": cfg.budget_ms,
             "config": cfg.describe(),
             # Danh sách ngôn ngữ engine thực sự cam kết, cùng nguồn với

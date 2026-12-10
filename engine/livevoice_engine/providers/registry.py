@@ -29,6 +29,9 @@ class ProviderRegistry:
         self.settings = settings
         self.fallbacks: list[str] = []
         self._set: ProviderSet | None = None
+        # Được gán khi bật route model riêng cho tiếng Việt; lỗi nạp model này chỉ xảy ra
+        # ở lần đầu gặp câu tiếng Việt, nên không thể ghi vào fallbacks lúc khởi tạo.
+        self._asr_router: "LanguageRoutedAsr | None" = None
 
     # -- từng loại ---------------------------------------------------------
     def _vad(self) -> Vad:
@@ -59,12 +62,26 @@ class ProviderRegistry:
                 self.fallbacks.append("faster-whisper -> fake (LV_ALLOW_HEAVY=0)")
                 return FakeAsr()
             try:
-                from .whisper import FasterWhisperAsr
+                from .whisper import FasterWhisperAsr, LanguageRoutedAsr
 
-                return FasterWhisperAsr(
-                    model=self.settings.effective_asr_model(),
+                general_model = self.settings.effective_asr_model()
+                general = FasterWhisperAsr(
+                    model=general_model,
                     compute_type=self.settings.asr_compute_type,
                 )
+                vi_model = self.settings.effective_asr_model_vi()
+                if not vi_model or vi_model == general_model:
+                    return general
+                # Tiếng Việt nghe kém hơn hẳn với whisper đa ngữ, nên khi người dùng khai
+                # báo nguồn là ``vi`` thì dùng model fine-tune; model này nạp lười nên
+                # phiên không có tiếng Việt không phải trả giá.
+                routed = LanguageRoutedAsr(
+                    general=general,
+                    vi_model=vi_model,
+                    compute_type=self.settings.asr_compute_type,
+                )
+                self._asr_router = routed
+                return routed
             except Exception as exc:  # noqa: BLE001
                 self.fallbacks.append(f"faster-whisper -> fake ({exc})")
                 log.warning("faster-whisper unavailable: %s", exc)
@@ -161,6 +178,16 @@ class ProviderRegistry:
                 vad=self._vad(), asr=self._asr(), mt=self._mt(), tts=self._tts(), hear=self._hear()
             )
         return self._set
+
+    def runtime_fallbacks(self) -> list[str]:
+        """Hạ cấp xảy ra SAU khi khởi tạo, ví dụ model tiếng Việt nạp hỏng ở câu đầu.
+
+        Gộp vào ``/health`` để một lần hỏng lúc chạy không biến mất khỏi báo cáo.
+        """
+        extra: list[str] = []
+        if self._asr_router is not None and self._asr_router.fallback_reason:
+            extra.append(self._asr_router.fallback_reason)
+        return extra
 
     def warmup(self) -> None:
         """Nạp sẵn ASR + MT để cụm nói đầu tiên không phải trả phí tải model.

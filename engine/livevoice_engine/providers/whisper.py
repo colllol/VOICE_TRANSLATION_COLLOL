@@ -7,12 +7,15 @@ hiện + ``elapsed_ms`` đo thật bằng ``time.perf_counter``. ``lang=None`` (
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 
 import numpy as np
 
 from .base import AsrResult, ProviderUnavailable
+
+log = logging.getLogger(__name__)
 
 TARGET_RATE = 16_000
 
@@ -89,3 +92,56 @@ class FasterWhisperAsr:
             confidence=round(float(min(1.0, max(0.0, confidence))), 3),
             elapsed_ms=elapsed_ms,
         )
+
+
+class LanguageRoutedAsr:
+    """
+    Chọn model ASR theo ngôn ngữ nguồn đã biết trước khi giải mã.
+
+    Vì sao không tự nhận diện rồi đổi model: model chạy trước khi có kết quả language,
+    nên muốn dùng model riêng cho tiếng Việt thì phải đọc ngôn ngữ từ ``session.start``.
+    Khi để ``auto``, không có nhãn để route → dùng model chung như trước.
+
+    Model riêng được nạp lười (lần đầu gặp tiếng Việt) để không tải thêm weights khi
+    người dùng chỉ nói ngôn ngữ khác. Lỗi nạp model riêng được ghi vào ``fallback_reason``
+    rồi dùng model chung, nên cấu hình sai không làm chết cả phiên.
+    """
+
+    def __init__(
+        self,
+        general: FasterWhisperAsr,
+        vi_model: str,
+        compute_type: str,
+        device: str = "cpu",
+        download_root: str | None = None,
+        beam_size: int = 1,
+    ) -> None:
+        self._general = general
+        self._spec = (vi_model, compute_type, device, download_root, beam_size)
+        self._vi: FasterWhisperAsr | None = None
+        self.fallback_reason = ""
+        self.name = f"{general.name}|vi:{vi_model}"
+
+    def _vi_asr(self) -> FasterWhisperAsr:
+        if self._vi is None:
+            vi_model, compute_type, device, download_root, beam_size = self._spec
+            self._vi = FasterWhisperAsr(
+                model=vi_model,
+                compute_type=compute_type,
+                device=device,
+                download_root=download_root,
+                beam_size=beam_size,
+            )
+        return self._vi
+
+    def transcribe(self, pcm: bytes, sample_rate: int, lang: str | None) -> AsrResult:
+        code = (lang or "").strip().lower().split("-", 1)[0]
+        if code != "vi":
+            return self._general.transcribe(pcm, sample_rate, lang)
+        try:
+            return self._vi_asr().transcribe(pcm, sample_rate, lang)
+        except Exception as exc:  # noqa: BLE001 - model riêng hỏng thì vẫn dùng model chung
+            if not self.fallback_reason:
+                self.fallback_reason = f"faster-whisper vi model -> general ({exc})"
+                log.warning("Vietnamese ASR model unavailable: %s", exc)
+            return self._general.transcribe(pcm, sample_rate, lang)

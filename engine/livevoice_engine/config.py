@@ -48,6 +48,14 @@ class Settings:
     # Tinh chỉnh model
     asr_model: str = field(default_factory=lambda: _env("LV_ASR_MODEL", "small"))
     asr_compute_type: str = field(default_factory=lambda: _env("LV_ASR_COMPUTE", "int8"))
+    # Model chuyên cho tiếng Việt, dùng khi ngôn ngữ nguồn là ``vi``. Để trống = dùng
+    # chung ``asr_model`` như trước, nên mặc định không đổi hành vi.
+    #
+    # Vì sao cần: whisper đa ngữ nghe tiếng Việt kém hơn hẳn bản fine-tune cùng cỡ.
+    # Trên 3 fixture ``vi_01..03`` (CTranslate2, cùng tham số giải mã) WER trung bình
+    # ``small`` = 0,1303 còn ``PhoWhisper-small`` = 0,0000. Fixture là audio TTS nên con
+    # số này chỉ để so hai model với nhau, không dùng để công bố chất lượng tuyệt đối.
+    asr_model_vi: str = field(default_factory=lambda: _env("LV_ASR_MODEL_VI", ""))
     # Optional latency profile. Empty keeps the accuracy-first defaults above.
     speed_profile: str = field(default_factory=lambda: _env("LV_SPEED_PROFILE", "").strip().lower())
 
@@ -56,6 +64,10 @@ class Settings:
         if self.speed_profile == "fast" and os.environ.get("LV_ASR_MODEL", "").strip() == "":
             return "base"
         return self.asr_model
+
+    def effective_asr_model_vi(self) -> str:
+        """Model riêng cho tiếng Việt; rỗng nghĩa là không định tuyến."""
+        return self.asr_model_vi.strip()
 
     def effective_mt_max_new_tokens(self) -> int:
         """Bound short fast-profile translations without changing normal defaults."""
@@ -99,6 +111,7 @@ class Settings:
             "tts": self.tts_provider,
             "budgetMs": str(self.budget_ms),
             "asrModel": self.effective_asr_model(),
+            "asrModelVi": self.effective_asr_model_vi() or "off",
             "speedProfile": self.speed_profile or "off",
             # "on" only when LV_HEAR_BASE/LV_HEAR_MODEL/LV_HEAR_KEY are all set.
             "hear": "on" if self.hear_enabled() else "off",
