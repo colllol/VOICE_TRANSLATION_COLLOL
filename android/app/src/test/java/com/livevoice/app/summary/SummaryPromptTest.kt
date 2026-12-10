@@ -64,14 +64,23 @@ class SummaryPromptTest {
     }
 
     @Test
-    fun `cat bot tu dau khi hoi thoai qua dai`() {
-        // Mỗi dòng ~40 ký tự; 400 dòng vượt trần 12.000 ký tự nên phải cắt phần đầu.
+    fun `hoi thoai qua dai giu ca dau va cuoi`() {
+        // Mỗi dòng ~40 ký tự; 400 dòng vượt trần 12.000 ký tự nên phần giữa phải bị lược.
         val lines = (1..400).map { line(it, it * 1000L, "sentence number $it", "câu số $it") }
         val block = SummaryPrompt.buildTranscriptBlock(lines)
         assertTrue("phải có ghi chú lược bỏ", block.contains("đã lược bỏ"))
         assertTrue("câu cuối phải còn", block.contains("câu số 400"))
-        assertFalse("câu đầu phải bị cắt", block.contains("EN: sentence number 1 |"))
-        assertTrue("khối phải nằm trong trần", block.length < SummaryPrompt.MAX_TRANSCRIPT_CHARS + 200)
+        // Phần mở đầu chứa chủ đề/người tham gia, không được cắt như bản cũ.
+        assertTrue("câu đầu phải còn", block.contains("EN: sentence number 1 |"))
+        assertTrue("không được vượt trần", block.length < SummaryPrompt.MAX_TRANSCRIPT_CHARS + 200)
+        // Câu ở giữa (sau 6 câu đầu, trước phần đuôi) phải bị lược, không được lặp.
+        val occurrences = Regex("(?:sentence number|câu số) 50\\b").findAll(block).count()
+        assertEquals(0, occurrences)
+    }
+
+    @Test
+    fun `hoi thoai rong tra chuoi rong`() {
+        assertEquals("", SummaryPrompt.buildTranscriptBlock(emptyList()))
     }
 
     @Test

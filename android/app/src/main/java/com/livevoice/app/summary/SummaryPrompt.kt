@@ -71,9 +71,19 @@ Quy tắc bắt buộc:
     }
 
     /**
-     * Ghép các dòng thành khối hội thoại, cắt bớt từ đầu nếu quá [MAX_TRANSCRIPT_CHARS].
+     * Số câu đầu luôn được giữ dù hội thoại dài.
      *
-     * Cắt từ đầu vì phần cuối là phần người dùng vừa nghe và quan tâm nhất.
+     * Vì sao giữ đầu: phần mở đầu chứa thứ mà phần cuối không còn nhắc lại — chủ đề cuộc nói
+     * chuyện, ai tham gia, bối cảnh. Cắt sạch đầu thì bản tóm tắt mất chủ ngữ và model phải
+     * suy đoán, đúng thứ prompt này cấm.
+     */
+    const val HEAD_LINES = 6
+
+    /**
+     * Ghép các dòng thành khối hội thoại, giữ đầu + cuối và lược phần giữa khi quá dài.
+     *
+     * Trần chia hai phần: [HEAD_LINES] câu đầu lấy tối đa 1/5 ngân sách, phần còn lại dành cho
+     * các câu cuối — nơi người dùng vừa nghe và thường chứa việc cần làm.
      */
     fun buildTranscriptBlock(
         lines: List<TranscriptLine>,
@@ -81,17 +91,29 @@ Quy tắc bắt buộc:
         targetLang: String = "vi",
     ): String {
         if (lines.isEmpty()) return ""
+        val headBudget = MAX_TRANSCRIPT_CHARS / 5
+        val head = ArrayList<String>()
+        var headUsed = 0
+        for (line in lines.take(HEAD_LINES)) {
+            val text = formatLine(line, sourceLang, targetLang)
+            if (headUsed + text.length + 1 > headBudget) break
+            head += text
+            headUsed += text.length + 1
+        }
+        val tailBudget = MAX_TRANSCRIPT_CHARS - headUsed - 64
         val kept = ArrayDeque<String>()
         var used = 0
         for (line in lines.asReversed()) {
+            // Không lặp lại các câu đã nằm trong phần đầu.
+            if (lines.size - kept.size <= head.size) break
             val text = formatLine(line, sourceLang, targetLang)
-            if (used + text.length + 1 > MAX_TRANSCRIPT_CHARS) break
+            if (used + text.length + 1 > tailBudget) break
             kept.addFirst(text)
             used += text.length + 1
         }
-        val dropped = lines.size - kept.size
-        val head = if (dropped > 0) "(đã lược bỏ $dropped câu đầu tiên vì quá dài)\n" else ""
-        return head + kept.joinToString("\n")
+        val dropped = lines.size - head.size - kept.size
+        val gap = if (dropped > 0) "(… đã lược bỏ $dropped câu ở giữa …)" else null
+        return (head + listOfNotNull(gap) + kept).joinToString("\n")
     }
 
     /** Nội dung `user` message. */
