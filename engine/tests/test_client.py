@@ -87,10 +87,10 @@ def silence_frame() -> bytes:
 
 
 async def _send_utterance(client: LiveVoiceClient, lane: str = "in") -> None:
-    """10 frame nói (200 ms) + 14 frame im lặng (280 ms) để đóng một cụm."""
+    """10 frame nói (200 ms) + 25 frame im lặng (500 ms) để đóng một cụm."""
     for _ in range(10):
         await client.send_frame(lane, speech_frame())
-    for _ in range(14):
+    for _ in range(25):
         await client.send_frame(lane, silence_frame())
 
 

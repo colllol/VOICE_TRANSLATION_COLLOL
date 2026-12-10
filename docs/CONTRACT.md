@@ -62,11 +62,15 @@ Mọi thay đổi phải được manager duyệt và cập nhật đồng thờ
   "sessionId": "uuid",
   "engine": { "asr": "faster-whisper:small", "nmt": "nllb-200-distilled-600M", "tts": "google" },
   "budgetMs": 900,
-  "capabilities": ["partial", "barge_in"]
+  "capabilities": []
 }
 ```
+`capabilities` liệt kê những message **engine thật sự phát ra**. Hiện engine trả về
+mảng rỗng: `asr.partial` và `barge_in` mới chỉ là kiểu message được khai báo (và
+`asr.partial` có sẵn nhánh xử lý ở client), chưa có nơi nào phát sinh, nên không
+được quảng cáo. Client phải coi danh sách này là thông tin, không phải yêu cầu.
 
-### `asr.partial` (tuỳ chọn, bật/tắt bởi Adaptive)
+### `asr.partial` (dự trữ — chưa phát)
 ```json
 { "type": "asr.partial", "sessionId": "uuid", "lane": "in",
   "utteranceId": "u-1", "text": "hello wor", "lang": "en" }

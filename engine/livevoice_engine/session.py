@@ -111,7 +111,10 @@ class Session:
                 session_id=self.id,
                 engine=self.providers.describe(),
                 budget_ms=self.settings.budget_ms,
-                capabilities=["partial", "barge_in"],
+                # Chỉ khai báo thứ engine thật sự phát ra. `partial` và `barge_in`
+                # mới có message type trong protocol.py, chưa có producer/handler,
+                # nên không được quảng cáo (xem docs/CONTRACT.md §2).
+                capabilities=[],
             )
         )
 

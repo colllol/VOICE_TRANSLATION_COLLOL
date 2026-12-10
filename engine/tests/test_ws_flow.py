@@ -55,7 +55,7 @@ def test_full_round_trip(tmp_path):
             ready = ws.receive_json()
             assert ready["type"] == "session.ready"
             assert ready["sessionId"] == "sess-1"
-            assert ready["capabilities"] == ["partial", "barge_in"]
+            assert ready["capabilities"] == []
 
             seq = 0
             for _ in range(10):  # 200 ms nói
@@ -70,7 +70,7 @@ def test_full_round_trip(tmp_path):
                     }
                 )
                 seq += 1
-            for _ in range(14):  # 280 ms im lặng -> đóng cụm
+            for _ in range(25):  # 500 ms im lặng -> vượt hangover 400 ms
                 ws.send_json(
                     {
                         "type": "audio.frame",
@@ -116,7 +116,7 @@ def test_metrics_persisted(tmp_path):
                     {"type": "audio.frame", "sessionId": "sess-2", "lane": "in", "seq": seq, "pcm": speech_frame()}
                 )
                 seq += 1
-            for _ in range(14):
+            for _ in range(25):
                 ws.send_json(
                     {"type": "audio.frame", "sessionId": "sess-2", "lane": "in", "seq": seq, "pcm": silence_frame()}
                 )
