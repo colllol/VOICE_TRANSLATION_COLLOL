@@ -65,6 +65,28 @@ Hệ quả phải đọc trước khi tin số đo:
    (xem `docs/QUALITY-REPORT.md`). Nó cũng bị giới hạn trong bộ 6: hỏi ngôn ngữ ngoài
    danh mục sẽ trả `supports() == False`.
 
+### Nâng chất lượng riêng cho cặp vi↔en (tùy chọn)
+
+Hai biến sau **không đổi** đường đi pivot của 4 ngôn ngữ còn lại, và mặc định để trống:
+
+| Biến | Giá trị | Hiệu ứng |
+|---|---|---|
+| `LV_ASR_MODEL_VI` | `diepho/PhoWhisper-small-ct2` | Khi `session.start` khai báo nguồn `vi`, dùng model fine-tune thay vì whisper đa ngữ. WER trung bình trên 3 fixture `vi_01..03`: 0,1303 → 0,0000 |
+| `LV_MT_VI_EN` | `envit5` | Chỉ cặp `vi↔en` dùng EnViT5; các cặp khác vẫn OPUS-MT. chrF++ trung bình: `vi→en` 0,5671 → 0,6835, `en→vi` 0,3961 → 0,7419 |
+
+Số trên đo trên fixture TTS trong `test/quality/lang_cases.json`, dùng để **so hai cấu hình
+với nhau**, không phải chất lượng tuyệt đối của giọng thật. Điểm khác biệt có ý nghĩa nằm
+ở nghĩa: OPUS-MT bỏ "được dời" và "tomorrow", EnViT5 giữ lại cả hai.
+
+Cả hai model nạp lười ở câu đầu tiên thuộc ngôn ngữ/cặp tương ứng, nên phiên không dùng
+tiếng Việt không phải tải thêm weights. Lỗi nạp được hạ cấp về model cũ và báo qua
+`runtime_fallbacks()` trong `/health`.
+
+**Giấy phép**: hai repo CTranslate2 đã đo (`diepho/PhoWhisper-small-ct2`,
+`diepho/PhoWhisper-base-ct2`) đều khai **apache-2.0** trên HuggingFace;
+`VietAI/envit5-translation` là **openrail** (có điều khoản hạn chế mục đích dùng), nên
+phải bật có ý thức khi phát hành thương mại. OPUS-MT (`apache-2.0`) vẫn là mặc định.
+
 ## 4. Kiểm tra ngôn ngữ ở biên phiên
 
 `session.start` được kiểm **một lần** thay vì báo lỗi từng cụm nói:

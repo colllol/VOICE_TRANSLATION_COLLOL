@@ -54,7 +54,9 @@ Mục `fallbacks` là danh sách hạ cấp — đọc nó để biết engine c
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `LV_ASR_MODEL` | `small` | `tiny` / `base` / `small` / `medium` |
+| `LV_ASR_MODEL_VI` | *(trống = tắt)* | Model faster-whisper riêng cho tiếng Việt, ví dụ `diepho/PhoWhisper-small-ct2`. Đo trên 3 fixture: whisper `small` WER 0,1303 → PhoWhisper-small 0,0000. Nạp lười ở câu tiếng Việt đầu tiên |
 | `LV_MT` | `auto` (→ `opus`) | `opus` (chỉ cặp có model) hoặc `nllb` (đa ngôn ngữ, chậm hơn) |
+| `LV_MT_VI_EN` | *(trống = tắt)* | Đặt `envit5` để dịch vi↔en bằng VietAI EnViT5 thay vì OPUS-MT. Đo cùng 3 fixture: chrF++ vi→en 0,5671 → 0,6835; en→vi 0,3961 → 0,7419. Chỉ áp dụng hai hướng Việt–Anh; giấy phép là openrail (không phải MIT/Apache) nên là lựa chọn tùy chọn |
 | `LV_TTS` | `auto` | `google` → `edge` → `tone` |
 | `LV_ALLOW_HEAVY` | `1` | Đặt `0` để chạy bằng provider giả (test giao thức, không cần model) |
 | `LV_BUDGET_MS` | `900` | Ngân sách độ trễ engine báo cho client |
