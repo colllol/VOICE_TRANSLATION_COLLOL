@@ -27,7 +27,7 @@ class Segmenter:
     def __init__(
         self,
         vad: Vad,
-        hangover_ms: int = 240,
+        hangover_ms: int = 400,
         min_speech_ms: int = 200,
         max_utterance_ms: int = 12_000,
         pre_roll_frames: int = 2,

@@ -89,7 +89,7 @@ class Settings:
 
     # VAD
     vad_threshold: float = field(default_factory=lambda: float(_env("LV_VAD_THRESHOLD", "0.5")))
-    vad_hangover_ms: int = field(default_factory=lambda: _env_int("LV_VAD_HANGOVER_MS", 240))
+    vad_hangover_ms: int = field(default_factory=lambda: _env_int("LV_VAD_HANGOVER_MS", 400))
     vad_min_speech_ms: int = field(default_factory=lambda: _env_int("LV_VAD_MIN_SPEECH_MS", 200))
     vad_max_utterance_ms: int = field(
         default_factory=lambda: _env_int("LV_VAD_MAX_UTTERANCE_MS", 12000)

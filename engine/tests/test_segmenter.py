@@ -55,3 +55,21 @@ def test_pre_roll_captures_start_of_word():
     assert utt is not None
     # pre-roll 2 frame -> cụm phải dài hơn 10 frame
     assert utt.frames >= 11
+
+
+def test_default_hangover_gives_whisper_a_release_tail():
+    """240 ms hangover cắt quá sát khiến whisper lặp/bịa đuôi (đo trên vi_02)."""
+    seg = Segmenter(vad=FakeVad())
+
+    assert seg.hangover_frames == 20  # 400 ms / 20 ms
+
+    for _ in range(10):
+        assert seg.feed(speech_frame()) is None
+    out = None
+    for _ in range(21):
+        out = seg.feed(silence_frame())
+        if out is not None:
+            break
+
+    assert out is not None
+    assert out.duration_ms >= 440
