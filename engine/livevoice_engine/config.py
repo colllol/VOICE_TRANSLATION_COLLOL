@@ -39,6 +39,12 @@ class Settings:
     asr_provider: str = field(default_factory=lambda: _env("LV_ASR", "auto"))
     mt_provider: str = field(default_factory=lambda: _env("LV_MT", "auto"))
     tts_provider: str = field(default_factory=lambda: _env("LV_TTS", "auto"))
+    # Provider riêng cho cặp vi<->en. ``envit5`` bọc provider MT hiện có và chỉ đổi hai
+    # hướng Việt–Anh; mọi cặp khác vẫn đi đường cũ. Để trống = giữ nguyên hành vi.
+    # Đo trên 3 câu fixture: chrF++ vi->en 0,5671 -> 0,6065; en->vi 0,3961 -> 0,6496.
+    # EnViT5 là giấy phép openrail (có điều khoản hạn chế), nên là lựa chọn tùy chọn
+    # chứ không bật mặc định như OPUS-MT (apache-2.0).
+    mt_vi_en: str = field(default_factory=lambda: _env("LV_MT_VI_EN", "").strip().lower())
 
     # Optional one-request-per-utterance audio LLM (disabled unless all are set).
     hear_base: str = field(default_factory=lambda: _env("LV_HEAR_BASE", ""))
@@ -112,6 +118,7 @@ class Settings:
             "budgetMs": str(self.budget_ms),
             "asrModel": self.effective_asr_model(),
             "asrModelVi": self.effective_asr_model_vi() or "off",
+            "mtViEn": self.mt_vi_en or "off",
             "speedProfile": self.speed_profile or "off",
             # "on" only when LV_HEAR_BASE/LV_HEAR_MODEL/LV_HEAR_KEY are all set.
             "hear": "on" if self.hear_enabled() else "off",

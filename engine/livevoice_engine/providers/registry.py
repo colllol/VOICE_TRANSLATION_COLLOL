@@ -32,6 +32,8 @@ class ProviderRegistry:
         # Được gán khi bật route model riêng cho tiếng Việt; lỗi nạp model này chỉ xảy ra
         # ở lần đầu gặp câu tiếng Việt, nên không thể ghi vào fallbacks lúc khởi tạo.
         self._asr_router: "LanguageRoutedAsr | None" = None
+        # Được gán khi LV_MT_VI_EN=envit5; cùng lý do: lỗi nạp model chỉ lộ ra ở câu đầu.
+        self._mt_router: "EnViT5Mt | None" = None
 
     # -- từng loại ---------------------------------------------------------
     def _vad(self) -> Vad:
@@ -105,6 +107,15 @@ class ProviderRegistry:
                     # định tuyến chạy được trên máy thiếu extras), nên kiểm tra khả
                     # dụng ở đây — vẫn hạ cấp lúc khởi động như trước.
                     mt.ensure_available()
+                    if self.settings.mt_vi_en == "envit5":
+                        # Chỉ đổi hai hướng Việt–Anh. Model nặng được nạp lười ở câu đầu
+                        # tiên, nên khởi động không chờ tải weights; nếu thiếu model thì
+                        # EnViT5Mt tự trả lại `mt` và báo qua runtime_fallbacks().
+                        from .envit5 import EnViT5Mt
+
+                        wrapped = EnViT5Mt(fallback=mt)
+                        self._mt_router = wrapped
+                        return wrapped
                     return mt
                 except Exception as exc:  # noqa: BLE001
                     self.fallbacks.append(f"opus-mt -> nllb ({exc})")
@@ -187,6 +198,8 @@ class ProviderRegistry:
         extra: list[str] = []
         if self._asr_router is not None and self._asr_router.fallback_reason:
             extra.append(self._asr_router.fallback_reason)
+        if self._mt_router is not None and self._mt_router.fallback_reason:
+            extra.append(self._mt_router.fallback_reason)
         return extra
 
     def warmup(self) -> None:
