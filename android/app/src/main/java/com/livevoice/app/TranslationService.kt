@@ -156,7 +156,7 @@ class TranslationService : Service() {
 
         // Nhật ký hội thoại reset mỗi phiên: bản tóm tắt phải ứng với đúng phiên người dùng
         // đang chạy, không lẫn câu của lần trước.
-        Transcript.start()
+        Transcript.start(sourceLang, targetLang)
         // Lịch sử bền vững: mỗi phiên là một dòng trong `session`. Ghi ngay tại đây để id phiên
         // tồn tại trước câu đầu tiên (khóa ngoại của `transcript_line` cần nó). Hỏng database thì
         // trả null và phiên vẫn dịch bình thường, chỉ không lưu lại được.

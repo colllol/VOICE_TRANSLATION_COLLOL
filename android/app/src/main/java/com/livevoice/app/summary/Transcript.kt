@@ -43,17 +43,34 @@ object Transcript {
     private var nextSeq = 1
     private var startedAtMs = 0L
 
+    /**
+     * Cặp ngôn ngữ của phiên đang chạy.
+     *
+     * Vì sao nằm ở đây: bản tóm tắt phải in nhãn đúng chiều (vi→en thì cột gốc là VI, cột dịch
+     * là EN). Trước đây prompt dán cứng "EN:"/"VI:" nên phiên vi→en bị dán nhãn ngược và model
+     * viết biên bản sai. Ngôn ngữ thuộc về phiên, nên nó thuộc về nhật ký phiên.
+     */
+    @Volatile
+    var sourceLang: String = "en"
+        private set
+
+    @Volatile
+    var targetLang: String = "vi"
+        private set
+
     private val _lines = MutableStateFlow<List<TranscriptLine>>(emptyList())
 
     /** Danh sách câu đã hoàn tất, cũ → mới. Compose đọc trực tiếp được. */
     val lines: StateFlow<List<TranscriptLine>> = _lines.asStateFlow()
 
     /** Gọi khi bắt đầu phiên mới: xoá sạch để tóm tắt không lẫn phiên trước. */
-    fun start() {
+    fun start(sourceLang: String = "en", targetLang: String = "vi") {
         synchronized(lock) {
             buf.clear()
             nextSeq = 1
             startedAtMs = System.currentTimeMillis()
+            this.sourceLang = sourceLang
+            this.targetLang = targetLang
             _lines.value = emptyList()
         }
     }

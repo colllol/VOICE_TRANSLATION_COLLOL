@@ -17,13 +17,18 @@ object SummaryPrompt {
      */
     const val MAX_TRANSCRIPT_CHARS = 12_000
 
-    private const val SYSTEM = """Bạn là thư ký ghi biên bản cuộc hội thoại được phiên dịch trực tiếp.
-Nhiệm vụ: đọc phần hội thoại (câu gốc và bản dịch tiếng Việt) rồi viết bản tóm tắt bằng tiếng Việt.
+    /**
+     * Prompt hệ thống. Ngôn ngữ của hai cột được nêu theo phiên: bản dịch không phải lúc nào
+     * cũng là tiếng Việt (người dùng có thể dịch vi→en), nên câu mô tả phải bám theo cặp thật.
+     */
+    private fun systemPrompt(srcTag: String, dstTag: String): String = """Bạn là thư ký ghi biên bản cuộc hội thoại được phiên dịch trực tiếp.
+Nhiệm vụ: đọc phần hội thoại (cột $srcTag là câu gốc, cột $dstTag là bản dịch) rồi viết bản tóm tắt bằng tiếng Việt.
 Quy tắc bắt buộc:
 - Chỉ dùng thông tin có trong hội thoại, không suy đoán, không thêm kiến thức bên ngoài.
 - Nếu hội thoại không nêu rõ ai làm gì, ghi "không rõ người phụ trách" thay vì tự gán.
 - Chỗ nào bản dịch tối nghĩa thì dựa vào câu gốc; vẫn tối nghĩa thì ghi nguyên văn và đánh dấu (?) .
 - Không nhận xét về chất lượng bản dịch, không thêm lời chào hỏi hay kết luận thừa.
+- Bản tóm tắt luôn viết bằng tiếng Việt, kể cả khi cột $dstTag là tiếng Anh hay ngôn ngữ khác.
 Định dạng trả về, đúng bốn mục, tiêu đề giữ nguyên:
 ## Tóm tắt
 (3-6 gạch đầu dòng nội dung chính, theo trình tự thời gian)
@@ -34,14 +39,35 @@ Quy tắc bắt buộc:
 ## Còn bỏ ngỏ
 (câu hỏi chưa được trả lời hoặc thông tin còn thiếu; nếu không có thì ghi "Không có")"""
 
-    /** Định dạng một dòng hội thoại: "12. [03:07] EN: ... | VI: ..." */
-    fun formatLine(line: TranscriptLine): String {
+    /**
+     * Nhãn ngắn cho một mã ngôn ngữ: "vi-VN" -> "VI", "" -> "?", "auto" -> "AUTO".
+     *
+     * Vì sao không hard-code EN/VI: chiều dịch do người dùng chọn, nên nhãn phải theo phiên.
+     * Dán nhãn ngược (câu tiếng Việt ghi "EN:") làm model hiểu sai ai đang nói gì và viết sai
+     * biên bản; lỗi này không lộ ra ở phần dịch mà chỉ ở bản tóm tắt.
+     */
+    fun langTag(code: String): String {
+        val base = code.trim().substringBefore('-').substringBefore('_').lowercase()
+        return if (base.isEmpty()) "?" else base.uppercase()
+    }
+
+    /**
+     * Định dạng một dòng hội thoại: "12. [03:07] EN: ... | VI: ...".
+     *
+     * Hai tham số ngôn ngữ có mặc định chỉ để giữ tương thích cho lời gọi cũ; luồng thật luôn
+     * truyền cặp ngôn ngữ của phiên đang chạy.
+     */
+    fun formatLine(
+        line: TranscriptLine,
+        sourceLang: String = "en",
+        targetLang: String = "vi",
+    ): String {
         val mm = line.atMs / 60_000
         val ss = (line.atMs % 60_000) / 1000
         val stamp = "%02d:%02d".format(mm, ss)
         val src = line.source.ifBlank { "(không nghe rõ)" }
         val dst = line.translated.ifBlank { "(chưa dịch được)" }
-        return "${line.seq}. [$stamp] EN: $src | VI: $dst"
+        return "${line.seq}. [$stamp] ${langTag(sourceLang)}: $src | ${langTag(targetLang)}: $dst"
     }
 
     /**
@@ -49,12 +75,16 @@ Quy tắc bắt buộc:
      *
      * Cắt từ đầu vì phần cuối là phần người dùng vừa nghe và quan tâm nhất.
      */
-    fun buildTranscriptBlock(lines: List<TranscriptLine>): String {
+    fun buildTranscriptBlock(
+        lines: List<TranscriptLine>,
+        sourceLang: String = "en",
+        targetLang: String = "vi",
+    ): String {
         if (lines.isEmpty()) return ""
         val kept = ArrayDeque<String>()
         var used = 0
         for (line in lines.asReversed()) {
-            val text = formatLine(line)
+            val text = formatLine(line, sourceLang, targetLang)
             if (used + text.length + 1 > MAX_TRANSCRIPT_CHARS) break
             kept.addFirst(text)
             used += text.length + 1
@@ -65,8 +95,11 @@ Quy tắc bắt buộc:
     }
 
     /** Nội dung `user` message. */
-    fun buildUserMessage(lines: List<TranscriptLine>): String =
-        "Hội thoại cần tóm tắt:\n\n" + buildTranscriptBlock(lines)
+    fun buildUserMessage(
+        lines: List<TranscriptLine>,
+        sourceLang: String = "en",
+        targetLang: String = "vi",
+    ): String = "Hội thoại cần tóm tắt:\n\n" + buildTranscriptBlock(lines, sourceLang, targetLang)
 
     /** Escape tối thiểu theo chuẩn JSON cho một chuỗi. */
     fun jsonEscape(s: String): String {
@@ -92,13 +125,22 @@ Quy tắc bắt buộc:
      * Body JSON của request. `temperature` thấp vì đây là biên bản, không phải sáng tác.
      * `stream=false` để đọc một lần cho đơn giản — tóm tắt ngắn, không cần chữ chạy.
      */
-    fun buildRequestBody(model: String, lines: List<TranscriptLine>): String = buildString {
+    fun buildRequestBody(
+        model: String,
+        lines: List<TranscriptLine>,
+        sourceLang: String = "en",
+        targetLang: String = "vi",
+    ): String = buildString {
+        val srcTag = langTag(sourceLang)
+        val dstTag = langTag(targetLang)
         append("{\"model\":\"").append(jsonEscape(model)).append("\",")
         append("\"temperature\":0.2,")
         append("\"stream\":false,")
         append("\"messages\":[")
-        append("{\"role\":\"system\",\"content\":\"").append(jsonEscape(SYSTEM)).append("\"},")
-        append("{\"role\":\"user\",\"content\":\"").append(jsonEscape(buildUserMessage(lines))).append("\"}")
+        append("{\"role\":\"system\",\"content\":\"")
+        append(jsonEscape(systemPrompt(srcTag, dstTag))).append("\"},")
+        append("{\"role\":\"user\",\"content\":\"")
+        append(jsonEscape(buildUserMessage(lines, sourceLang, targetLang))).append("\"}")
         append("]}")
     }
 }

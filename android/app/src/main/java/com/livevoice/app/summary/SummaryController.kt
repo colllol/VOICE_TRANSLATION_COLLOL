@@ -73,9 +73,15 @@ object SummaryController {
 
         val myGen = generation.incrementAndGet()
         _state.value = State.Running
+        // Chốt cặp ngôn ngữ cùng lúc với ảnh chụp hội thoại: nếu người dùng bắt đầu phiên mới
+        // trong lúc chờ model, kết quả vẫn được dán nhãn theo phiên đã gửi đi.
+        val srcLang = Transcript.sourceLang
+        val tgtLang = Transcript.targetLang
         exec.execute {
             val t0 = System.currentTimeMillis()
-            val result = Summarizer(cfg).summarizeBlocking(lines) { call -> inFlight = call }
+            val result = Summarizer(cfg).summarizeBlocking(lines, srcLang, tgtLang) { call ->
+                inFlight = call
+            }
             val elapsed = System.currentTimeMillis() - t0
             main.post {
                 if (generation.get() != myGen) return@post

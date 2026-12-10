@@ -71,17 +71,22 @@ class Summarizer(
     }
 
     /**
+     * @param sourceLang ngôn ngữ của cột gốc trong phiên (nhãn prompt + mô tả cho model).
+     * @param targetLang ngôn ngữ của cột dịch; có thể không phải tiếng Việt (chiều vi→en).
      * @param onCall nhận `Call` để bên gọi huỷ được giữa chừng (nút "Huỷ" trên UI).
      */
     fun summarizeBlocking(
         lines: List<TranscriptLine>,
+        sourceLang: String = "en",
+        targetLang: String = "vi",
         onCall: (Call) -> Unit = {},
     ): Result<String> {
         if (lines.isEmpty()) return Result.failure(SummaryException("Chưa có câu nào để tóm tắt."))
 
         // Không log nội dung hội thoại, chỉ log mã/kích thước: log là chỗ rò rỉ dữ liệu riêng tư
         // dễ bị bỏ qua nhất.
-        val body = SummaryPrompt.buildRequestBody(cfg.model, lines).toRequestBody(JSON)
+        val body = SummaryPrompt.buildRequestBody(cfg.model, lines, sourceLang, targetLang)
+            .toRequestBody(JSON)
         val builder = Request.Builder().url(endpoint(cfg.baseUrl)).post(body)
         if (cfg.apiKey.isNotBlank()) builder.header("Authorization", "Bearer ${cfg.apiKey}")
         // OpenRouter dùng header này để xếp hạng app; nhà cung cấp khác bỏ qua.

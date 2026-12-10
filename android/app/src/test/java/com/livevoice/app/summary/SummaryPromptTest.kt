@@ -24,6 +24,38 @@ class SummaryPromptTest {
     }
 
     @Test
+    fun `nhan ngon ngu theo chieu cua phien`() {
+        val viToEn = line(1, 0, "chào buổi sáng", "good morning")
+        assertEquals(
+            "1. [00:00] VI: chào buổi sáng | EN: good morning",
+            SummaryPrompt.formatLine(viToEn, "vi", "en"),
+        )
+        assertEquals(
+            "1. [00:00] EN: hello | VI: xin chào",
+            SummaryPrompt.formatLine(line(1, 0, "hello", "xin chào"), "en", "vi"),
+        )
+        // Mã vùng/thường không được lọt vào nhãn: engine chuẩn hoá trước khi gửi sang app.
+        assertEquals("VI", SummaryPrompt.langTag("vi-VN"))
+        assertEquals("EN", SummaryPrompt.langTag("EN_us"))
+        assertEquals("?", SummaryPrompt.langTag(""))
+    }
+
+    @Test
+    fun `body tóm tat dung chieu dich vi sang en`() {
+        val body = SummaryPrompt.buildRequestBody(
+            "m",
+            listOf(line(1, 0, "chào buổi sáng", "good morning")),
+            "vi",
+            "en",
+        )
+        assertTrue(body.contains("VI: chào buổi sáng | EN: good morning"))
+        assertTrue(body.contains("cột VI là câu gốc"))
+        assertTrue(body.contains("cột EN là bản dịch"))
+        // Dù dịch sang tiếng Anh, biên bản vẫn bằng tiếng Việt.
+        assertTrue(body.contains("Bản tóm tắt luôn viết bằng tiếng Việt"))
+    }
+
+    @Test
     fun `cau thieu ban dich duoc danh dau ro`() {
         val text = SummaryPrompt.formatLine(line(1, 0, "hello", ""))
         assertTrue(text.contains("(chưa dịch được)"))
