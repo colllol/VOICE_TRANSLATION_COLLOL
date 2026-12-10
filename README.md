@@ -45,9 +45,10 @@ Có **hai chế độ**, cùng một giao diện:
 - **LAN** — engine Python chạy trên máy của A:
   Silero VAD → Faster-Whisper → OPUS-MT (pivot qua `en`) → Edge TTS, rồi trả PCM về loa A.
   NLLB là provider dự phòng; `google-tts` chỉ dùng khi có `GOOGLE_APPLICATION_CREDENTIALS`.
-  Cho tiếng Việt có thể bật model riêng chất lượng cao hơn (tùy chọn):
-  `LV_ASR_MODEL_VI=diepho/PhoWhisper-small-ct2` cho ASR và `LV_MT_VI_EN=envit5` cho MT —
-  xem `docs/USER-GUIDE.md` để biết số đo.
+  Cho tiếng Việt có thể bật model dịch riêng chất lượng cao hơn (tùy chọn):
+  `LV_MT_VI_EN=envit5` cho MT — xem `docs/USER-GUIDE.md` để biết số đo.
+  `LV_ASR_MODEL_VI=diepho/PhoWhisper-small-ct2` hiện **chưa khuyến khích**: model này bịa
+  thêm câu khi audio đã qua VAD, xem cảnh báo trong `docs/LANGUAGES.md`.
 
 ```
 [Trên máy này]  mic → VAD/gom câu → whisper.cpp → OPUS-MT → TTS hệ thống → overlay

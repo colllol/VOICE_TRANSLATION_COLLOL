@@ -71,12 +71,20 @@ Hai biến sau **không đổi** đường đi pivot của 4 ngôn ngữ còn l�
 
 | Biến | Giá trị | Hiệu ứng |
 |---|---|---|
-| `LV_ASR_MODEL_VI` | `diepho/PhoWhisper-small-ct2` | Khi `session.start` khai báo nguồn `vi`, dùng model fine-tune thay vì whisper đa ngữ. WER trung bình trên 3 fixture `vi_01..03`: 0,1303 → 0,0000 |
+| `LV_ASR_MODEL_VI` | `diepho/PhoWhisper-small-ct2` | Khi `session.start` khai báo nguồn `vi`, dùng model fine-tune thay vì whisper đa ngữ. **Chưa khuyến khích**: xem cảnh báo bên dưới. |
 | `LV_MT_VI_EN` | `envit5` | Chỉ cặp `vi↔en` dùng EnViT5; các cặp khác vẫn OPUS-MT. chrF++ trung bình: `vi→en` 0,5671 → 0,6835, `en→vi` 0,3961 → 0,7419 |
 
 Số trên đo trên fixture TTS trong `test/quality/lang_cases.json`, dùng để **so hai cấu hình
 với nhau**, không phải chất lượng tuyệt đối của giọng thật. Điểm khác biệt có ý nghĩa nằm
 ở nghĩa: OPUS-MT bỏ "được dời" và "tomorrow", EnViT5 giữ lại cả hai.
+
+**Cảnh báo về `LV_ASR_MODEL_VI`**: WER 0,0000 ở trên chỉ đo khi transcribe nguyên file WAV
+(whole-file). Trên đường thật của engine — audio đã qua VAD, cắt theo utterance — PhoWhisper
+small nghe sai ("cuộc **học**" thay vì "cuộc **họp**", mất chữ đầu "ng**gửi**") và bịa thêm
+câu không có trong audio (hallucination), trong khi whisper-small mặc định sạch. Decode guards
+(temperature, compression_ratio, no_speech/log_prob thresholds) không khắc phục được; thêm
+đệm im lặng đuôi cũng không ổn định (cửa sổ hẹp, chạy lại cho kết quả khác nhau). Giữ mặc định
+whisper-small cho đến khi có benchmark VAD-cut riêng.
 
 Cả hai model nạp lười ở câu đầu tiên thuộc ngôn ngữ/cặp tương ứng, nên phiên không dùng
 tiếng Việt không phải tải thêm weights. Lỗi nạp được hạ cấp về model cũ và báo qua
