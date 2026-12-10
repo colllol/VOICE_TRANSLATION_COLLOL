@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -818,12 +819,18 @@ class TranslationService : Service() {
      *      dự phòng và ta ghi log rõ nó hỏng vì lý do gì.
      */
     private fun openPlaybackRecord(projection: MediaProjection): AudioRecord? {
+        // Loại chính app này khỏi mix thu: loa đọc bản dịch (AudioPlayer dùng USAGE_MEDIA ở
+        // đường WS) nằm trong đúng tập usage được phép thu, nên không loại thì app nghe lại
+        // chính bản dịch của mình và dịch vòng tròn. Đường TTS on-device đã tách sang
+        // STREAM_NOTIFICATION, nhưng excludeUid là chốt chặn cho mọi nguồn phát nội bộ khác.
+        val selfUid = Process.myUid()
         val makers = listOf<() -> AudioPlaybackCaptureConfiguration>(
             {
                 AudioPlaybackCaptureConfiguration.Builder(projection)
                     .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                     .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
                     .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .excludeUid(selfUid)
                     .build()
             },
             {
@@ -831,6 +838,7 @@ class TranslationService : Service() {
                     .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                     .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                     .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .excludeUid(selfUid)
                     .build()
             },
         )
