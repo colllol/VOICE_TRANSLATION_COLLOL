@@ -14,21 +14,69 @@ import java.util.zip.GZIPOutputStream
  * Mã hoá / giải mã SDP để **trao đổi thủ công** — không cần server signaling.
  *
  * Luồng dùng: người gọi bấm "Tạo lời mời" → app lấy `localDescription.sdp`, gọi
- * [encodeOffer] và hiện chuỗi (kèm QR) để gửi qua Zalo/SMS. Người nhận dán chuỗi vào app,
+ * [encodeOfferChecked] (có số đo + cảnh báo — xem mục "Ngưỡng phải có tác dụng") và hiện chuỗi
+ * (kèm QR) để gửi qua Zalo/SMS. Người nhận dán chuỗi vào app,
  * gọi [decodeOffer] rồi đưa kết quả cho `setRemoteDescription`; sau đó tạo answer và gửi
- * ngược lại bằng [encodeAnswer]/[decodeAnswer].
+ * ngược lại bằng [encodeAnswerChecked]/[decodeAnswer].
  *
- * Vì sao nén: SDP audio một chiều của libwebrtc dài ~1,6 KB, dán vào chat thì bị xuống dòng,
- * bị cắt, hoặc người nhận copy thiếu. Gzip + base64url đưa một offer thật (có cả ICE
- * candidate) xuống **~1.070 ký tự** — vừa một tin nhắn, vừa đủ nhỏ để in QR.
+ * Vì sao nén: SDP audio một chiều của libwebrtc dài 1,2–2,6 KB, dán vào chat thì bị xuống
+ * dòng, bị cắt, hoặc người nhận copy thiếu. Gzip + base64url đưa một offer thật (có cả ICE
+ * candidate) xuống **~1,0–1,4 nghìn ký tự** (bảng đo bên dưới) — vừa một tin nhắn, vừa đủ nhỏ
+ * để in QR.
  *
  * Vì sao base64**url** và bỏ `=`: chuỗi chỉ còn `A-Z a-z 0-9 - _` nên không bị chat app nào
  * đổi ký tự, không bị coi là link, và dán vào QR/URL đều an toàn.
  *
+ * ## Ngưỡng độ dài: số đo, không phải ước lượng
+ *
+ * Ngưỡng cũ (1.200) là con số **ước lượng** và sai: offer thật trên Redmi K70 (self-test
+ * `LV-SELFTEST`, task t8) mã hoá còn 1.236 ký tự, nên mọi offer thật đều bị báo "vượt
+ * ngưỡng". Một cảnh báo luôn bật thì người dùng sẽ học cách bỏ qua nó.
+ *
+ * Bảng dưới đây do [SignalingCodecTest.do_dai_theo_cau_hinh_candidate] in ra (nằm trong
+ * `system-out` của báo cáo test, không chép tay), trên SDP audio đầy đủ với candidate đúng
+ * hình dạng `org.webrtc` sinh ra (có `ufrag`, `network-id`, `network-cost`, `tcptype`, tên
+ * mDNS `.local`):
+ *
+ * | Cấu hình candidate        | SDP thô | Sau mã hoá |
+ * |---------------------------|--------:|-----------:|
+ * | không candidate (trickle) |   1.370 |        923 |
+ * | chỉ host IPv4             |   1.492 |      1.031 |
+ * | host + srflx (STUN)       |   1.645 |      1.087 |
+ * | host + srflx + relay      |   1.797 |      1.140 |
+ * | thêm IPv6 (6 candidate)   |   2.305 |      1.259 |
+ * | thực tế: +TCP +mDNS (8)   |   2.590 |      1.356 |
+ * | 40 relay (bất thường)     |   7.472 |      1.790 |
+ *
+ * Máy thật (Redmi K70, t8): offer 1.191 ký tự, sau khi ghép candidate 1.980 ký tự → **1.236**
+ * ký tự; answer 1.627 → 1.086. Hai phép đo khớp nhau: cấu hình candidate thực tế rơi vào
+ * 1,24–1,36 nghìn ký tự, chứ không phải 1,07 nghìn như fixture 2 candidate của test cũ.
+ *
+ * **Quyết định: chọn cách (a)** — nâng [MAX_RECOMMENDED_CHARS] lên 1.600 và **giữ nguyên định
+ * dạng dây**. Lý do:
+ * - Trần thực tế đo được (1.356) vẫn dưới 1.600, và 1.600 vẫn dưới trần byte của QR phiên bản
+ *   40 mức sửa lỗi Q (1.663 byte; mỗi ký tự base64url là 1 byte ASCII) nên QR vẫn in và quét
+ *   được trên điện thoại.
+ * - Cách (b) tách candidate ra khỏi SDP cần giao thức hai bước, và bản build đã phát cho người
+ *   dùng sẽ không đọc được chuỗi mới — đổi định dạng dây là cái giá không đáng cho vài trăm
+ *   byte.
+ * - Cách (c) giới hạn số candidate có thể bỏ mất đúng cái relay duy nhất đi qua được NAT chặn,
+ *   tức là đánh đổi khả năng kết nối lấy vài trăm byte.
+ * - Đánh đổi của (a): chuỗi dài hơn ~30% so với ngưỡng 1.200 cũ nên QR dày hơn một chút; đổi
+ *   lại không phải sửa giao thức và không mất candidate nào.
+ *
+ * ## Ngưỡng phải có tác dụng, không được im lặng
+ *
+ * UI **phải** dùng [encodeOfferChecked] / [encodeAnswerChecked] (trả [Encoded]) thay vì bản
+ * trả `String`: [Encoded.size] cho độ dài, [Size.fitsChatMessage] và [Size.overflow] cho biết
+ * có vượt ngưỡng hay không, và [Encoded.warning] là câu cảnh báo sẵn để hiện cho người dùng
+ * ("gửi bằng QR thay vì dán vào chat"). Bản trả `String` ([encodeOffer]) chỉ còn là đường
+ * tương thích — nó **không** báo gì khi chuỗi vượt ngưỡng.
+ *
  * Quyết định về ICE candidate (ghi theo yêu cầu của task):
  * - Định dạng trên dây **chỉ có một chuỗi SDP**, không có mảng candidate riêng.
  * - Trên Android, `localDescription.sdp` sau khi `onIceGatheringChange(COMPLETE)` **đã chứa**
- *   các dòng `a=candidate:`; nên đường đi thường chỉ cần `encodeOffer(sdp)`.
+ *   các dòng `a=candidate:`; nên đường đi thường chỉ cần `encodeOfferChecked(sdp)`.
  * - Tham số `iceCandidates` tồn tại cho trường hợp trickle: candidate về qua `onIceCandidate`
  *   trước khi gathering xong. Chúng được **ghép thẳng vào SDP** ([mergeCandidates]) trước khi
  *   nén, nên bên nhận luôn chỉ phải xử lý một SDP tự chứa — không cần API ghép riêng, không
@@ -51,10 +99,14 @@ object SignalingCodec {
     const val MAX_ENCODED_CHARS = 8_192
 
     /**
-     * Ngưỡng "vừa một tin nhắn chat". Offer audio thật (có candidate) đo được ~1.070 ký tự;
-     * vượt ngưỡng này thì UI nên cảnh báo người dùng gửi bằng QR thay vì copy.
+     * Ngưỡng "một tin nhắn / một QR còn dễ gửi". Đo được (xem bảng ở đầu file): offer thực tế
+     * nhất là 1.356 ký tự, máy thật 1.236; ngưỡng đặt trên trần đó ~18% để không cảnh báo oan,
+     * nhưng vẫn dưới trần byte của QR v40 mức sửa lỗi Q (1.663) để QR còn quét được.
+     *
+     * Vượt ngưỡng **không** phải lỗi: chuỗi vẫn hợp lệ và vẫn giải mã được. Nó chỉ là tín hiệu
+     * để UI khuyên người dùng gửi bằng QR ([Encoded.warning]).
      */
-    const val MAX_RECOMMENDED_CHARS = 1_200
+    const val MAX_RECOMMENDED_CHARS = 1_600
 
     /** SDP sau khi giải nén không được vượt quá ngưỡng này (chặn bom nén). */
     private const val MAX_SDP_BYTES = 64 * 1024
@@ -72,13 +124,75 @@ object SignalingCodec {
     /** Kết quả giải mã: loại + SDP đã chuẩn hoá (CRLF, tự chứa candidate). */
     data class Message(val kind: Kind, val sdp: String)
 
+    /**
+     * Số đo độ dài của một chuỗi đã mã hoá, để UI quyết định cách gửi.
+     *
+     * [chars] là độ dài đúng của chuỗi người dùng sẽ dán/in — không cắt khoảng trắng, vì đây là
+     * chuỗi do codec tạo ra.
+     */
+    data class Size(val chars: Int, val limit: Int) {
+
+        /** `true` nếu chuỗi nằm trong ngưỡng [limit]. */
+        val fitsChatMessage: Boolean get() = chars <= limit
+
+        /** Số ký tự vượt ngưỡng; `0` khi vừa. Dùng để nói rõ "dài hơn bao nhiêu". */
+        val overflow: Int get() = (chars - limit).coerceAtLeast(0)
+    }
+
+    /**
+     * Kết quả mã hoá kèm số đo — thứ UI phải dùng thay cho [encodeOffer] (xem ghi chú đầu file).
+     *
+     * Có [warning] để không thể "quên" cảnh báo: UI chỉ cần hiện nó khi khác `null`.
+     */
+    data class Encoded(val kind: Kind, val text: String, val size: Size) {
+
+        val fitsChatMessage: Boolean get() = size.fitsChatMessage
+
+        /** Câu cảnh báo sẵn cho UI, `null` khi chuỗi vừa ngưỡng. */
+        val warning: String?
+            get() = if (fitsChatMessage) {
+                null
+            } else {
+                "Chuỗi dài ${size.chars} ký tự, vượt ngưỡng ${size.limit} " +
+                    "(${size.overflow} ký tự). Hãy gửi bằng QR thay vì dán vào chat."
+            }
+    }
+
     // ---------------------------------------------------------------- encode
 
-    /** Mã hoá offer. [iceCandidates] xem ghi chú đầu file; để trống nếu SDP đã có candidate. */
+    /**
+     * Mã hoá offer và trả kèm số đo. **Đây là API UI nên dùng.**
+     *
+     * [iceCandidates] xem ghi chú đầu file; để trống nếu SDP đã có candidate.
+     */
+    fun encodeOfferChecked(sdp: String, iceCandidates: List<String> = emptyList()): Encoded =
+        encodeChecked(Kind.OFFER, sdp, iceCandidates)
+
+    /** Mã hoá answer và trả kèm số đo. */
+    fun encodeAnswerChecked(sdp: String, iceCandidates: List<String> = emptyList()): Encoded =
+        encodeChecked(Kind.ANSWER, sdp, iceCandidates)
+
+    /** Mã hoá một thông điệp bất kỳ và trả kèm số đo. */
+    fun encodeChecked(
+        kind: Kind,
+        sdp: String,
+        iceCandidates: List<String> = emptyList(),
+    ): Encoded {
+        val text = encode(kind, sdp, iceCandidates)
+        return Encoded(kind, text, measure(text))
+    }
+
+    /** Đo một chuỗi đã mã hoá (kể cả chuỗi cũ người dùng dán lại). Không ném. */
+    fun measure(text: String): Size = Size(chars = text.length, limit = MAX_RECOMMENDED_CHARS)
+
+    /**
+     * Mã hoá offer, chỉ trả chuỗi — đường **tương thích**, không cảnh báo khi vượt ngưỡng.
+     * Code mới dùng [encodeOfferChecked].
+     */
     fun encodeOffer(sdp: String, iceCandidates: List<String> = emptyList()): String =
         encode(Kind.OFFER, sdp, iceCandidates)
 
-    /** Mã hoá answer. */
+    /** Mã hoá answer, chỉ trả chuỗi — xem [encodeOffer]. */
     fun encodeAnswer(sdp: String, iceCandidates: List<String> = emptyList()): String =
         encode(Kind.ANSWER, sdp, iceCandidates)
 
@@ -159,8 +273,13 @@ object SignalingCodec {
         return Message(kind, sdp)
     }
 
-    /** `true` nếu chuỗi vừa một tin nhắn chat (xem [MAX_RECOMMENDED_CHARS]). */
-    fun fitsChatMessage(encoded: String): Boolean = encoded.length <= MAX_RECOMMENDED_CHARS
+    /**
+     * `true` nếu chuỗi vừa ngưỡng (xem [MAX_RECOMMENDED_CHARS]).
+     *
+     * Giữ lại cho code đang dùng (self-test log `fits1200`), nhưng chỉ trả một boolean nên dễ bị
+     * bỏ qua; UI nên dùng [encodeOfferChecked] để có số đo và câu cảnh báo.
+     */
+    fun fitsChatMessage(encoded: String): Boolean = measure(encoded).fitsChatMessage
 
     // ------------------------------------------------------- ICE candidates
 

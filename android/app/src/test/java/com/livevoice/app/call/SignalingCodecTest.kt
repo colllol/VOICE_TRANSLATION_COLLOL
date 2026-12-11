@@ -125,6 +125,66 @@ class SignalingCodecTest {
     private val srflxCandidate =
         "a=candidate:842163049 1 udp 1677729535 203.0.113.42 51234 typ srflx raddr 192.168.1.10 rport 51234 generation 0 network-cost 999"
 
+    // ------------------------------------------------ candidate "như máy thật"
+    //
+    // org.webrtc không sinh dòng candidate ngắn như fixture ở trên: nó thêm `ufrag`,
+    // `network-id`, `network-cost`, đôi khi cả `tcptype` và tên mDNS `.local` cho host
+    // candidate. Đo bằng dòng ngắn sẽ ra số nhỏ hơn thực tế, nên các case đo dưới đây dùng
+    // đúng hình dạng đó.
+
+    /** Một dòng `a=candidate:` đúng như libwebrtc in ra trong `localDescription.sdp`. */
+    private fun candidate(
+        id: Long,
+        proto: String,
+        priority: Long,
+        ip: String,
+        port: Int,
+        type: String,
+        raddr: String? = null,
+        rport: Int? = null,
+        tcptype: String? = null,
+        networkId: Int = 1,
+    ): String = buildString {
+        append("a=candidate:$id 1 $proto $priority $ip $port typ $type")
+        if (raddr != null && rport != null) append(" raddr $raddr rport $rport")
+        if (tcptype != null) append(" tcptype $tcptype")
+        append(" generation 0 ufrag 4ZcD network-id $networkId network-cost 10")
+    }
+
+    private val candHost = candidate(1510613869, "udp", 2122260223, "192.168.1.10", 51234, "host")
+    private val candHostMdns = candidate(
+        1467250027, "udp", 2122260223,
+        "8f2a3b1c-4d5e-4f6a-9b8c-1d2e3f4a5b6c.local", 51234, "host",
+    )
+    private val candHostTcp = candidate(
+        3255617281, "tcp", 1518280447, "192.168.1.10", 9, "host", tcptype = "active",
+    )
+    private val candSrflx =
+        candidate(842163049, "udp", 1677729535, "203.0.113.42", 51234, "srflx", "192.168.1.10", 51234)
+    private val candRelay =
+        candidate(2543431378, "udp", 41885439, "198.51.100.7", 49152, "relay", "203.0.113.42", 51234)
+    private val candHostV6 =
+        candidate(3085643721, "udp", 2122194687, "2001:db8:85a3::8a2e:370:7334", 51235, "host", networkId = 2)
+    private val candSrflxV6 =
+        candidate(1293820114, "udp", 1677729535, "2001:db8:85a3::8a2e:370:7335", 51235, "srflx", "2001:db8:85a3::8a2e:370:7334", 51235, networkId = 2)
+    private val candRelayV6 =
+        candidate(3762018555, "udp", 41885439, "2001:db8:85a3::8a2e:370:7336", 49153, "relay", "2001:db8:85a3::8a2e:370:7335", 51235, networkId = 2)
+
+    /** SDP + danh sách candidate, đúng đường đi `encodeOffer(sdp, candidates)`. */
+    private fun withCandidates(vararg candidates: String): String =
+        SignalingCodec.mergeCandidates(trickleOfferSdp, candidates.toList())
+
+    /**
+     * Cấu hình bất thường: nhiều TURN relay (Wi-Fi + 4G + VPN + TURN nhiều region). Dùng để
+     * kiểm tra hành vi **khi vượt ngưỡng**, không phải cấu hình phổ biến.
+     */
+    private fun manyRelayCandidates(count: Int): List<String> = (0 until count).map { i ->
+        candidate(
+            2_000_000_000L + i, "udp", 41885439, "198.51.100.${i + 1}", 49152 + i,
+            "relay", "203.0.113.${i + 1}", 51234 + i,
+        )
+    }
+
     private fun countOf(haystack: String, needle: String): Int =
         haystack.split(needle).size - 1
 
@@ -221,7 +281,8 @@ class SignalingCodecTest {
         )
         assertTrue(
             "Offer thật (${offerSdp.length} ký tự) nén còn ${encoded.length} ký tự — " +
-                "phải <= ${SignalingCodec.MAX_RECOMMENDED_CHARS} để không bị chat cắt",
+                "phải <= ${SignalingCodec.MAX_RECOMMENDED_CHARS} để còn dễ gửi; " +
+                "ca nhiều candidate nhất được đo riêng ở do_dai_theo_cau_hinh_candidate",
             encoded.length <= SignalingCodec.MAX_RECOMMENDED_CHARS
         )
         // Nén thật sự có tác dụng: chuỗi cuối phải ngắn hơn SDP gốc, không phải chỉ đổi định dạng.
@@ -245,6 +306,107 @@ class SignalingCodecTest {
             "Chuỗi mã hoá chỉ được chứa [A-Za-z0-9_-]: $body",
             body.all { (it.isLetterOrDigit() && it.code < 128) || it == '-' || it == '_' }
         )
+    }
+
+    @Test
+    fun do_dai_theo_cau_hinh_candidate() {
+        // Bảng số trong KDoc của SignalingCodec được sinh từ đây — không chép tay, để lần sau
+        // ai đổi fixture thì con số trong tài liệu cũng đổi theo.
+        val cases = listOf(
+            "không candidate (trickle)" to withCandidates(),
+            "chỉ host IPv4" to withCandidates(candHost),
+            "host+srflx (STUN)" to withCandidates(candHost, candSrflx),
+            "host+srflx+relay (STUN+TURN)" to withCandidates(candHost, candSrflx, candRelay),
+            "host+srflx+relay+IPv6" to withCandidates(
+                candHost, candSrflx, candRelay, candHostV6, candSrflxV6, candRelayV6,
+            ),
+            "thực tế: +TCP+mDNS (8)" to withCandidates(
+                candHost, candHostMdns, candHostTcp, candSrflx, candRelay,
+                candHostV6, candSrflxV6, candRelayV6,
+            ),
+        )
+
+        println("=== SignalingCodec: độ dài theo cấu hình candidate ===")
+        for ((label, sdp) in cases) {
+            val encoded = SignalingCodec.encodeOffer(sdp)
+            val size = SignalingCodec.measure(encoded)
+            println(String.format("%-32s sdp=%4d enc=%4d", label, sdp.length, encoded.length))
+            assertEquals("Round-trip phải giữ nguyên SDP: $label", sdp, SignalingCodec.decodeOffer(encoded))
+            // Mọi cấu hình candidate thực tế đều phải vừa ngưỡng — nếu không thì ngưỡng lại sai
+            // và cảnh báo lại thành vô dụng.
+            assertTrue(
+                "Cấu hình '$label' cho ${size.chars} ký tự, phải <= ${size.limit}",
+                size.fitsChatMessage,
+            )
+            assertEquals("Số đo phải khớp độ dài chuỗi: $label", encoded.length, size.chars)
+        }
+
+        // Ca vượt ngưỡng: mạng nhiều interface + TURN nhiều relay. Không phải chuyện hiếm trên
+        // máy có Wi-Fi + 4G + VPN, nên ngưỡng phải có hành vi rõ ràng ở đây.
+        val hugeSdp = withCandidates(*manyRelayCandidates(40).toTypedArray())
+        val huge = SignalingCodec.encodeOffer(hugeSdp)
+        println(String.format("%-32s sdp=%4d enc=%4d", "40 relay (vượt ngưỡng)", hugeSdp.length, huge.length))
+        assertEquals("Round-trip phải giữ nguyên cả SDP rất dài", hugeSdp, SignalingCodec.decodeOffer(huge))
+        assertFalse(
+            "40 relay phải vượt ngưỡng, nếu không thì ngưỡng cao tới mức không bao giờ cảnh báo",
+            SignalingCodec.measure(huge).fitsChatMessage,
+        )
+    }
+
+    @Test
+    fun canh_bao_vuot_nguong_co_tac_dung() {
+        // Ngưỡng phải có tác dụng thật: vừa thì không ồn, vượt thì trả cờ + câu cảnh báo, chứ
+        // không im lặng như bản chỉ trả String.
+        val realisticSdp = withCandidates(
+            candHost, candHostMdns, candHostTcp, candSrflx, candRelay,
+            candHostV6, candSrflxV6, candRelayV6,
+        )
+        val realistic = SignalingCodec.encodeOfferChecked(realisticSdp)
+
+        assertTrue(
+            "Offer thực tế (${realistic.size.chars} ký tự) phải vừa ngưỡng ${realistic.size.limit}",
+            realistic.fitsChatMessage,
+        )
+        assertNull("Vừa ngưỡng thì không được cảnh báo", realistic.warning)
+        assertEquals("Vừa ngưỡng thì overflow = 0", 0, realistic.size.overflow)
+        assertEquals(SignalingCodec.Kind.OFFER, realistic.kind)
+        // Bản trả Encoded và bản trả String phải cho ra đúng một chuỗi: định dạng dây không đổi.
+        assertEquals(
+            "encodeOfferChecked không được đổi định dạng dây so với encodeOffer",
+            SignalingCodec.encodeOffer(realisticSdp),
+            realistic.text,
+        )
+
+        // Vượt ngưỡng: cờ bật, overflow nói rõ dài hơn bao nhiêu, cảnh báo có số thật.
+        val oversizedSdp = withCandidates(*manyRelayCandidates(40).toTypedArray())
+        val oversized = SignalingCodec.encodeOfferChecked(oversizedSdp)
+
+        assertFalse("40 relay phải bị coi là vượt ngưỡng", oversized.fitsChatMessage)
+        assertTrue("overflow phải > 0 khi vượt ngưỡng", oversized.size.overflow > 0)
+        assertEquals(
+            "overflow phải bằng chars - limit",
+            oversized.size.chars - SignalingCodec.MAX_RECOMMENDED_CHARS,
+            oversized.size.overflow,
+        )
+
+        val warning = oversized.warning
+        assertNotNull("Vượt ngưỡng phải có câu cảnh báo cho UI", warning)
+        assertTrue(
+            "Cảnh báo phải nêu độ dài thật (${oversized.size.chars}) để người dùng hiểu: $warning",
+            warning!!.contains(oversized.size.chars.toString()),
+        )
+        assertTrue("Cảnh báo phải khuyên gửi bằng QR: $warning", warning.contains("QR"))
+
+        // Quan trọng: vượt ngưỡng KHÔNG phải lỗi — không cắt, không ném, vẫn round-trip đúng.
+        assertEquals(
+            "Chuỗi vượt ngưỡng vẫn phải giải mã đúng nguyên văn (không cắt bớt)",
+            oversizedSdp,
+            SignalingCodec.decodeOffer(oversized.text),
+        )
+
+        // measure() và fitsChatMessage() phải cùng một nguồn sự thật với Encoded.
+        assertEquals(oversized.size, SignalingCodec.measure(oversized.text))
+        assertEquals(oversized.fitsChatMessage, SignalingCodec.fitsChatMessage(oversized.text))
     }
 
     @Test
