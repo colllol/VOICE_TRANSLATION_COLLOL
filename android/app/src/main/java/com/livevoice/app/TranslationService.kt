@@ -130,14 +130,28 @@ class TranslationService : Service() {
                 // `CallTranslation` hạ `inCall` rồi gọi `stop(force = true)`, tức là gửi lại
                 // `ACTION_STOP` **vô điều kiện** (bỏ qua phép thử `running`) và lần này đi vào
                 // nhánh `stopSelf()`.
-                if (CallTranslation.inCall) {
-                    Log.i(TAG, "đang trong cuộc gọi — dừng dịch nhưng giữ service/foreground")
-                } else {
-                    stopSelf()
-                }
+                stopSelfUnlessInCall("dừng dịch")
             }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Rút service — nhưng **không** phải giữa cuộc gọi WebRTC.
+     *
+     * V3-2: các nhánh thoát sớm trong [startSession] (không mở được MediaProjection, thiếu
+     * RECORD_AUDIO, thiếu model ASR) đều chạy được GIỮA cuộc gọi, vì service được bật đúng lúc
+     * CONNECTED ([CallTranslation]). Rút foreground service type `microphone` ở Android 14 là
+     * cắt micro của **cả tiến trình**: cuộc gọi vẫn báo "connected" nhưng bên kia không còn nghe
+     * thấy mình. Lỗi của lớp dịch không được phép làm hỏng cuộc gọi, nên mọi đường thoát đi qua
+     * đây thay vì gọi `stopSelf()` trực tiếp.
+     */
+    private fun stopSelfUnlessInCall(reason: String) {
+        if (CallTranslation.inCall) {
+            Log.w(TAG, "$reason — đang trong cuộc gọi, giữ service/foreground")
+        } else {
+            stopSelf()
+        }
     }
 
     private fun startSession(intent: Intent) {
@@ -159,7 +173,7 @@ class TranslationService : Service() {
         val projection = if (source == SOURCE_CALL) {
             // Không cần RECORD_AUDIO cho đường này, nhưng vẫn cần notification + foreground.
             openProjection(intent) ?: run {
-                stopSelf()
+                stopSelfUnlessInCall("không có MediaProjection")
                 return
             }
         } else {
@@ -168,7 +182,7 @@ class TranslationService : Service() {
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
                 SessionBus.setError("Thiếu quyền RECORD_AUDIO — không thể thu âm.")
-                stopSelf()
+                stopSelfUnlessInCall("thiếu RECORD_AUDIO")
                 return
             }
             null
@@ -458,7 +472,7 @@ class TranslationService : Service() {
         }
 
         // Dừng thu giữa câu: vẫn chấm câu đang dở thay vì nuốt mất.
-        segmenter.flush()?.let { submitUtterance(it) }
+        flushSegmenter(segmenter, "thu local")
 
         runCatching { record.stop() }
         record.release()
@@ -484,7 +498,30 @@ class TranslationService : Service() {
                 Log.w(TAG, "hàng đợi đầy — bỏ câu cũ (tổng $droppedUtterances)")
             }
         }
-        ex.execute { runUtterance(utterance) }
+        // V3-1: bản cũ gọi thẳng `ex.execute`, và đó là chỗ chết người. `stopSession()` shutdown
+        // worker TRƯỚC khi luồng thu kịp thoát (bản cũ còn không join), nên khi người dùng gác
+        // máy đúng lúc đang có câu dở, `execute` ném RejectedExecutionException **trên luồng thu**
+        // — không phải main thread, nên không có ai bắt và Android coi là crash rồi giết cả tiến
+        // trình. Mất câu cuối là chuyện nhỏ; mất tiến trình giữa cuộc gọi là chuyện lớn.
+        runCatching { ex.execute { runUtterance(utterance) } }
+            .onFailure { t ->
+                Log.w(TAG, "worker đã dừng — bỏ câu cuối (${utterance.size} mẫu): ${t.javaClass.simpleName}")
+            }
+    }
+
+    /**
+     * Chấm câu đang dở của [segmenter] rồi đẩy vào hàng đợi — dùng chung cho **cả ba** vòng thu:
+     * [captureLoopLocal], [captureLoopPlayback] và [captureLoopRemote].
+     *
+     * Vì sao phải đi qua đây thay vì gọi `segmenter.flush()` tại chỗ: đây là đoạn cuối cùng còn
+     * chạy được SAU khi `stopSession()` đã `shutdown()` worker, nên nó là nguồn
+     * `RejectedExecutionException` thứ hai (V3-1). Trước bản này chỉ nhánh remote được bọc, hai
+     * nhánh micro và playback vẫn để exception thoát ra khỏi luồng thu thường → Android giết
+     * tiến trình. Một helper cho cả ba để không nhánh nào bị bỏ sót lần sau.
+     */
+    private fun flushSegmenter(segmenter: UtteranceSegmenter, where: String) {
+        runCatching { segmenter.flush()?.let { submitUtterance(it) } }
+            .onFailure { t -> Log.w(TAG, "$where: không chấm được câu cuối: ${t.javaClass.simpleName}", t) }
     }
 
     private var droppedUtterances = 0
@@ -836,7 +873,7 @@ class TranslationService : Service() {
             carry = if (offset < pcm.size) pcm.copyOfRange(offset, pcm.size) else ByteArray(0)
         }
 
-        segmenter.flush()?.let { submitUtterance(it) }
+        flushSegmenter(segmenter, "thu âm thanh cuộc gọi")
 
         runCatching { record.stop() }
         record.release()
@@ -982,7 +1019,9 @@ class TranslationService : Service() {
             // thoát, nên lần đẩy cuối sẽ bị chặn nếu không bỏ qua cờ đó (R2-3).
             runCatching { push(resampler.flush(), force = true) }
                 .onFailure { t -> Log.w(TAG, "flush nốt frame cuối lỗi", t) }
-            segmenter.flush()?.let { submitUtterance(it) }
+            // V3-1: đây chính là chỗ review vòng 3 chỉ ra — câu dở của người kia phải được chấm
+            // qua helper có bọc, không gọi thẳng `submitUtterance`.
+            flushSegmenter(segmenter, "nghe track remote")
             Log.i(
                 TAG,
                 "kết thúc nghe track remote (frames=$frames, bytes=${sink.receivedBytes}, " +
@@ -1098,8 +1137,16 @@ class TranslationService : Service() {
         // Đóng phiên lịch sử TRƯỚC khi dừng worker: câu cuối cùng trong hàng đợi còn có thể
         // được xử lý trong 2 s awaitTermination bên dưới, và nó cần phiên còn mở để ghi vào.
         // Vì vậy đóng sau khi worker đã cạn — xem cuối hàm.
-        captureThread?.interrupt()
+        val capture = captureThread
         captureThread = null
+        capture?.interrupt()
+        // V3-1: phải ĐỢI luồng thu thoát hẳn TRƯỚC khi shutdown worker. Bản cũ chỉ interrupt
+        // rồi bỏ tham chiếu ngay, nên luồng thu vẫn còn chạy tới `flushSegmenter` → `submitUtterance`
+        // → `ex.execute` sau khi worker đã đóng. Kể cả đã bọc runCatching thì câu dở vẫn bị bỏ,
+        // tức là mất đúng phần mà R2-3 muốn cứu. Join có hạn 500 ms: luồng thu chỉ cần thoát
+        // vòng đọc và chấm câu cuối, không có việc gì giữ nó lâu hơn.
+        runCatching { capture?.join(CAPTURE_JOIN_MS) }
+            .onFailure { t -> Log.w(TAG, "không join được luồng thu: ${t.javaClass.simpleName}") }
         // Đóng phiên chia sẻ: giữ lại sẽ để biểu tượng "đang chia sẻ" trên thanh trạng thái
         // và hệ thống có thể chặn lần bắt đầu sau.
         runCatching { projectionRef?.stop() }
@@ -1226,6 +1273,15 @@ class TranslationService : Service() {
          * đã nói xong một câu ngắn.
          */
         private const val IDLE_FLUSH_MS = 1200L
+
+        /**
+         * Chờ tối đa bao lâu để luồng thu thoát hẳn khi dừng phiên (V3-1).
+         *
+         * Luồng thu chỉ có hai việc khi thoát: ra khỏi vòng `read()` và chấm câu đang dở. Cả hai
+         * đều xong trong vài chục ms; 500 ms là mức chờ rộng rãi để không bao giờ chặn main
+         * thread lâu, mà vẫn đủ để `flushSegmenter` chạy TRƯỚC khi worker bị `shutdown()`.
+         */
+        private const val CAPTURE_JOIN_MS = 500L
 
         const val ACTION_START = "com.livevoice.START"
         const val ACTION_STOP = "com.livevoice.STOP"
