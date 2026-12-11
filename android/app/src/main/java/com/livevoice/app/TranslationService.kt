@@ -24,6 +24,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.call.CallAudioHub
+import com.livevoice.app.call.PcmResampler
+import com.livevoice.app.call.RemoteAudioSink
 import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.AndroidTts
 import com.livevoice.app.local.CaptureResampler
@@ -127,7 +130,8 @@ class TranslationService : Service() {
         val sourceLang = intent.getStringExtra(EXTRA_SRC) ?: "en"
         val targetLang = intent.getStringExtra(EXTRA_TGT) ?: "vi"
         val direction = Direction.fromWire(intent.getStringExtra(EXTRA_DIR) ?: "in")
-        // Nguồn âm thanh: micro (mặc định) hoặc âm thanh phát ra từ app khác (Meet/Zalo).
+        // Nguồn âm thanh: micro (mặc định), âm thanh phát ra từ app khác (Meet/Zalo), hoặc
+        // tiếng của người kia trong cuộc gọi WebRTC 1-1 (track remote — không mở AudioRecord).
         val source = if (mode == MODE_LOCAL) intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_MIC else SOURCE_MIC
 
         // Thứ tự bắt buộc: Android 14+ chỉ cho tạo phiên chia sẻ sau khi service đã vào
@@ -163,7 +167,13 @@ class TranslationService : Service() {
         // trả null và phiên vẫn dịch bình thường, chỉ không lưu lại được.
         val logSessionId = TranscriptLog.beginSession(
             mode = mode,
-            audioSource = if (source == SOURCE_CALL) "playback" else "microphone",
+            audioSource = when (source) {
+                SOURCE_CALL -> "playback"
+                // Cuộc gọi WebRTC 1-1: PCM lấy từ track remote, không phải loa/mic của máy —
+                // ghi đúng nguồn để người đọc lịch sử không tưởng là bản ghi vi phạm.
+                SOURCE_CALL_REMOTE -> "webrtc-remote-track"
+                else -> "microphone"
+            },
             sourceLang = sourceLang,
             targetLang = targetLang,
         )
@@ -225,7 +235,9 @@ class TranslationService : Service() {
         val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang, glossary)
         val report = pipeline.load()
         // Đặt trước khi mở luồng thu: runUtterance đọc cờ này cho mỗi câu.
-        capturingCall = source == SOURCE_CALL
+        // Cuộc gọi WebRTC cũng là "trong cuộc gọi": TTS phải phát trên luồng riêng để không
+        // bao giờ quay lại thành input ASR (xem RemoteAudioSink — nguồn là track remote).
+        capturingCall = source == SOURCE_CALL || source == SOURCE_CALL_REMOTE
 
         if (!report.asrOk) {
             // Nói rõ thiếu gì, ở đâu — "không nạp được model" là câu vô dụng khi cần sửa.
@@ -291,10 +303,16 @@ class TranslationService : Service() {
         if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
 
         capturing = true
-        captureThread = if (source == SOURCE_CALL && projection != null) {
-            Thread({ captureLoopPlayback(projection, sourceLang) }, "lv-audio-capture").apply { start() }
-        } else {
-            Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
+        captureThread = when {
+            // Cuộc gọi WebRTC 1-1: KHÔNG mở AudioRecord, KHÔNG bật playback capture.
+            // WebRTC đã sở hữu micro qua JavaAudioDeviceModule (VOICE_COMMUNICATION) và PCM
+            // của người kia chỉ có một nguồn đúng: AudioTrackSink.onData của track remote.
+            source == SOURCE_CALL_REMOTE ->
+                Thread({ captureLoopRemote(sourceLang) }, "lv-audio-capture").apply { start() }
+            source == SOURCE_CALL && projection != null ->
+                Thread({ captureLoopPlayback(projection, sourceLang) }, "lv-audio-capture").apply { start() }
+            else ->
+                Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
         }
     }
 
@@ -802,6 +820,122 @@ class TranslationService : Service() {
     }
 
     /**
+     * Thu tiếng của **người kia** trong cuộc gọi WebRTC 1-1 để dịch tại chỗ.
+     *
+     * Khác cả [captureLoopLocal] và [captureLoopPlayback] ở chỗ **không mở AudioRecord nào**:
+     * - Micro đã thuộc `JavaAudioDeviceModule` của WebRTC (`VOICE_COMMUNICATION` + AEC/NS phần
+     *   cứng). Mở thêm recorder thứ hai là tranh thiết bị: một trong hai bên nhận toàn số 0.
+     * - Playback capture cũng không dùng: nó thu *mọi* thứ phát ra loa, tức là thu cả bản dịch
+     *   TTS của chính app → app tự dịch lời mình, đúng thứ yêu cầu #4 cấm.
+     *
+     * PCM lấy từ [RemoteAudioSink] — sink gắn vào đúng `org.webrtc.AudioTrack` của track remote,
+     * nên chỉ chứa tiếng người kia, đã qua jitter buffer, không phụ thuộc loa/tai nghe/âm lượng.
+     *
+     * Phần nặng (downmix, hạ 48k→16k, cắt frame 20 ms) nằm ở **luồng này**, không phải audio
+     * thread của WebRTC: `onData` chỉ copy byte rồi xếp hàng.
+     */
+    private fun captureLoopRemote(sourceLang: String) {
+        val sink = RemoteAudioSink()
+        val segmenter = UtteranceSegmenter()
+        val resampler = PcmResampler()
+        val floats = FloatArray(SAMPLES_PER_FRAME)
+
+        // Nối vào track remote đã công bố (nếu UI công bố sau thì CallAudioHub.attach đẩy vào
+        // sink này; nếu công bố trước thì bind() gắn ngay).
+        CallAudioHub.bind(sink)
+        val pendingTrack = CallAudioHub.currentTrack()
+        Log.i(
+            TAG,
+            "bắt đầu nghe track remote (model '$sourceLang', track=" +
+                (pendingTrack?.let { "đã có (id=${it.id()})" } ?: "chưa có — chờ") + ")",
+        )
+
+        var frames = 0
+        var silentFrames = 0
+        var heardAudio = false
+        var waitedMs = 0L
+        var warnedNoAudio = false
+        val waitWarnMs = TRACK_WAIT_WARN_MS
+
+        try {
+            while (capturing) {
+                val block = sink.take(TAKE_TIMEOUT_MS)
+                if (block == null) {
+                    // Không có block: chưa có track, hoặc track im lặng. Chỉ nhắc MỘT lần và chỉ
+                    // khi chưa từng nghe được tiếng — im lặng giữa hai câu không phải lỗi.
+                    waitedMs += TAKE_TIMEOUT_MS
+                    if (!warnedNoAudio && !heardAudio && waitedMs >= waitWarnMs) {
+                        warnedNoAudio = true
+                        Log.w(TAG, "chưa có PCM từ track remote sau ${waitedMs} ms (track=${sink.isAttached})")
+                        SessionBus.update { s ->
+                            s.copy(errorMsg = appendNote(s.errorMsg, NO_REMOTE_AUDIO_NOTE))
+                        }
+                    }
+                    continue
+                }
+                waitedMs = 0L
+                try {
+                    // `bytes` chứ không phải pcm.size: buffer lấy từ pool có thể dài hơn block.
+                    val out = resampler.feed(block.pcm, block.sampleRate, block.channels, block.bytes)
+                    for (frame in out) {
+                        if (!capturing) break
+                        if (isDigitalZero(frame, frame.size)) {
+                            silentFrames++
+                        } else {
+                            silentFrames = 0
+                            heardAudio = true
+                        }
+                        // Đã có tiếng thì gỡ ghi chú "chưa nghe thấy âm thanh" cũ, nếu không nó
+                        // nằm mãi cạnh một bản dịch đúng và người dùng tưởng app hỏng.
+                        if (warnedNoAudio && heardAudio) {
+                            warnedNoAudio = false
+                            SessionBus.update { s ->
+                                s.copy(errorMsg = removeNote(s.errorMsg, NO_REMOTE_AUDIO_NOTE))
+                            }
+                        }
+                        // Frame cuối của flush có thể ngắn hơn 640 byte; đọc theo đúng độ dài
+                        // thật thay vì đệm 0 cho đủ (đệm 0 = thêm im lặng giả vào câu).
+                        val samples = frame.size / 2
+                        PcmFrames.pcm16ToFloat(frame, frame.size, floats)
+                        val startsSpeech = PcmFrames.hasSpeech(frame, frame.size)
+                        val keepsSpeech = PcmFrames.hasSpeech(
+                            frame, frame.size, 0, PcmFrames.SOFT_THRESHOLD,
+                        )
+                        frames++
+                        if (frames % 200 == 0) {
+                            Log.i(
+                                TAG,
+                                "remote: frames=$frames bytes=${sink.receivedBytes} " +
+                                    "silent=$silentFrames dropped=${sink.droppedBlocks}",
+                            )
+                        }
+                        val utterance = segmenter.accept(
+                            if (samples == SAMPLES_PER_FRAME) floats else floats.copyOf(samples),
+                            startsSpeech,
+                            keepsSpeech,
+                        )
+                        if (utterance != null) submitUtterance(utterance)
+                    }
+                } finally {
+                    // Trả buffer về pool ngay cả khi resample ném: mất buffer ở đây là audio
+                    // thread phải cấp phát mới giữa lúc đang chạy.
+                    sink.recycle(block.pcm)
+                }
+            }
+        } finally {
+            // Gỡ sink khỏi track và bỏ block còn lại. KHÔNG dispose track: nó thuộc CallSession.
+            CallAudioHub.unbind(sink)
+            sink.close()
+            segmenter.flush()?.let { submitUtterance(it) }
+            Log.i(
+                TAG,
+                "kết thúc nghe track remote (frames=$frames, bytes=${sink.receivedBytes}, " +
+                    "bỏ ${sink.droppedBlocks} block, format lạ ${sink.wrongFormatBlocks})",
+            )
+        }
+    }
+
+    /**
      * Mở AudioRecord đọc âm thanh phát ra.
      *
      * Vì sao phải thử nhiều cấu hình thay vì một: `AudioService.isPolicyRegisterAllowed`
@@ -1083,5 +1217,30 @@ class TranslationService : Service() {
         private const val NO_CALL_AUDIO_NOTE =
             "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng nào " +
                 "cho phép; hãy chắc là loa đang mở và người kia đang nói."
+
+        /**
+         * Cuộc gọi WebRTC 1-1 (P2P): PCM lấy từ `org.webrtc.AudioTrack` của track remote.
+         *
+         * Vì sao là nguồn **riêng** chứ không dùng lại [SOURCE_CALL]: `SOURCE_CALL` là đường
+         * playback-capture cho app gọi khác (Meet/Zalo) — nó mở AudioRecord và cần
+         * MediaProjection. Cuộc gọi WebRTC thì ngược lại: micro đã thuộc WebRTC, không được mở
+         * recorder thứ hai, và tiếng người kia lấy thẳng từ track đã giải mã.
+         */
+        const val SOURCE_CALL_REMOTE = "call-remote"
+
+        /** Nhịp chờ block PCM ở luồng ASR — cũng là bước cộng dồn khi track im lặng. */
+        private const val TAKE_TIMEOUT_MS = 200L
+
+        /** 15 s chưa nhận được PCM nào từ track remote thì nhắc (không kết luận hỏng). */
+        private const val TRACK_WAIT_WARN_MS = 15_000L
+
+        /**
+         * Cảnh báo riêng cho track remote. Không dùng [NO_CALL_AUDIO_NOTE] vì câu đó nói về
+         * chia sẻ âm thanh hệ thống — với cuộc gọi WebRTC thì sai hướng dẫn: người dùng không
+         * phải mở loa hay cấp MediaProjection, mà là chưa có kết nối/đối phương chưa nói.
+         */
+        private const val NO_REMOTE_AUDIO_NOTE =
+            "Chưa nhận được tiếng của người kia. Kiểm tra kết nối cuộc gọi (đã CONNECTED chưa) " +
+                "và thử nói vài câu."
     }
 }
