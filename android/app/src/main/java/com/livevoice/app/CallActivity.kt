@@ -93,11 +93,25 @@ class CallActivity : ComponentActivity() {
                 override fun onLocalOffer(sdp: String) {
                     // Hiện đúng chuỗi người dùng phải gửi đi, không phải SDP thô: chuỗi `LV1.`
                     // ngắn hơn nhiều và dán được vào chat/email.
-                    ui = ui.copy(localOffer = SignalingCodec.encodeOffer(sdp), localAnswer = "")
+                    //
+                    // R2-4: dùng bản *Checked* để ngưỡng 1_600 đo được ở t10 có tác dụng thật.
+                    // Bản `encodeOffer` im lặng khi vượt ngưỡng, nên trước đây người dùng chỉ
+                    // thấy "kết nối mãi không được" khi ứng dụng chat cắt chuỗi. KHÔNG cắt chuỗi
+                    // ở đây: cắt là mất candidate và cuộc gọi hỏng theo cách khó thấy hơn.
+                    val encoded = SignalingCodec.encodeOfferChecked(sdp)
+                    ui = ui.copy(
+                        localOffer = encoded.text,
+                        localAnswer = "",
+                        sdpWarning = encoded.warning ?: "",
+                    )
                 }
 
                 override fun onLocalAnswer(sdp: String) {
-                    ui = ui.copy(localAnswer = SignalingCodec.encodeAnswer(sdp))
+                    val encoded = SignalingCodec.encodeAnswerChecked(sdp)
+                    ui = ui.copy(
+                        localAnswer = encoded.text,
+                        sdpWarning = encoded.warning ?: "",
+                    )
                 }
 
                 override fun onRemoteAudioTrack(track: AudioTrack) {
@@ -139,6 +153,7 @@ class CallActivity : ComponentActivity() {
                                 localAnswer = "",
                                 paste = "",
                                 remoteAudio = false,
+                                sdpWarning = "",
                             )
                         },
                     )

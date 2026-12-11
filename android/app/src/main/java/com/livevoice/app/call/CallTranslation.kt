@@ -56,10 +56,12 @@ object CallTranslation {
                 // Đánh dấu ngay từ lúc dựng tài nguyên: micro của máy đã thuộc WebRTC, nên service
                 // không được rút foreground dù phiên dịch chưa bắt đầu (F6).
                 //
-                // Cố ý KHÔNG start service ở đây: `captureLoopRemote` chờ track remote tối đa 15 s
-                // rồi tự kết thúc. Trao đổi SDP là thủ công — người dùng phải chép chuỗi sang kênh
-                // chat khác, nên khoảng CONNECTING có thể dài hàng chục giây. Bật dịch ở CONNECTED
-                // là mốc duy nhất chắc chắn track sắp có.
+                // Cố ý KHÔNG start service ở đây: `captureLoopRemote` chờ track remote theo từng
+                // nhịp `TAKE_TIMEOUT_MS` (200 ms). Sau 15 s không có PCM nào nó **chỉ cảnh báo**
+                // trên UI (`NO_REMOTE_AUDIO_NOTE`) rồi **tiếp tục chờ** — vòng lặp không tự kết
+                // thúc, chỉ dừng khi phiên dừng. Vì vậy bật dịch ở CONNECTED không phải để khỏi
+                // hết giờ, mà vì đó là mốc duy nhất chắc chắn track đã tồn tại: bật sớm chỉ tổ
+                // dựng pipeline ASR/MT trong khi người dùng còn đang chép SDP qua kênh khác.
                 inCall = true
                 config = translation
                 if (translation == null) {
@@ -81,7 +83,12 @@ object CallTranslation {
 
             CallController.CallState.IDLE, CallController.CallState.FAILED -> {
                 inCall = false
-                stop(context)
+                // `force`: phải hạ service vô điều kiện. Giữa cuộc gọi, `ACTION_STOP` đã bị
+                // service cố ý bỏ qua phần `stopSelf()` (R2-2) để không cắt micro của cuộc gọi;
+                // nếu lần cuối này còn phép thử `running` thì không ai gửi lệnh nữa và foreground
+                // service ở lại mãi với notification. Lúc này `inCall` đã false nên service sẽ
+                // thật sự dừng (xem `stopSession()` trong `TranslationService`).
+                stop(context, force = true)
                 config = null
             }
         }
@@ -127,9 +134,18 @@ object CallTranslation {
             }
     }
 
-    /** Tắt phiên dịch (cuộc gọi kết thúc, hoặc người dùng bấm dừng). Idempotent. */
-    fun stop(context: Context) {
-        if (!running) return
+    /**
+     * Tắt phiên dịch (cuộc gọi kết thúc, hoặc người dùng bấm dừng). Idempotent.
+     *
+     * [force] bỏ qua phép thử `running`. Cần vì `TranslationService` **giữ lại chính nó** khi
+     * nhận `ACTION_STOP` giữa cuộc gọi (R2-2): rút foreground type `microphone` giữa cuộc gọi là
+     * Android 14 cắt micro của cả tiến trình. Nghĩa là sau một lần "dừng dịch" giữa cuộc gọi,
+     * `running` đã `false` nhưng service **vẫn sống** — nếu lần dừng cuối vẫn thử `running` thì
+     * chẳng ai gửi lệnh thứ hai và service nằm lại mãi với notification. Vì vậy lúc cuộc gọi
+     * kết thúc phải gửi **vô điều kiện**.
+     */
+    fun stop(context: Context, force: Boolean = false) {
+        if (!running && !force) return
         running = false
         val intent = Intent(context, TranslationService::class.java).apply {
             action = TranslationService.ACTION_STOP

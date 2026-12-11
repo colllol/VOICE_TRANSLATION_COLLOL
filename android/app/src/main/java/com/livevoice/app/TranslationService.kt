@@ -121,7 +121,21 @@ class TranslationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startSession(intent)
-            ACTION_STOP -> { stopSession(); stopSelf() }
+            ACTION_STOP -> {
+                stopSession()
+                // R2-2: giữa cuộc gọi WebRTC, `stopSelf()` là rút foreground service type
+                // `microphone` — Android 14 cắt micro của **cả tiến trình**, nên "dừng dịch"
+                // giữa cuộc gọi làm cuộc gọi mất tiếng phía mình trong khi vẫn "connected".
+                // Chỉ dừng lớp dịch ở đây; service tự tắt khi cuộc gọi kết thúc — lúc đó
+                // `CallTranslation` hạ `inCall` rồi gọi `stop(force = true)`, tức là gửi lại
+                // `ACTION_STOP` **vô điều kiện** (bỏ qua phép thử `running`) và lần này đi vào
+                // nhánh `stopSelf()`.
+                if (CallTranslation.inCall) {
+                    Log.i(TAG, "đang trong cuộc gọi — dừng dịch nhưng giữ service/foreground")
+                } else {
+                    stopSelf()
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -247,8 +261,17 @@ class TranslationService : Service() {
                     "Chép ggml-*.bin vào thư mục đó rồi thử lại."
             )
             pipeline.close()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // R2-1: nhánh này cũng chạy được GIỮA cuộc gọi, vì service được bật đúng lúc
+            // CONNECTED (CallTranslation). Rút foreground type `microphone` giữa cuộc gọi là
+            // Android 14 cắt micro của cả tiến trình → mất tiếng phía mình dù cuộc gọi vẫn
+            // "connected". Thiếu model ASR chỉ là thiếu bản dịch, không phải lý do làm hỏng
+            // cuộc gọi: báo lỗi cho UI rồi giữ nguyên service.
+            if (CallTranslation.inCall) {
+                Log.w(TAG, "thiếu model ASR cho '$sourceLang' — giữ cuộc gọi, chỉ không dịch")
+            } else {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
             return
         }
         this.pipeline = pipeline
@@ -860,9 +883,13 @@ class TranslationService : Service() {
 
         // Đẩy các frame 20 ms vào bộ chia câu. Tách thành hàm cục bộ vì còn dùng lại ở lần
         // `flush()` cuối phiên: phần đuôi ngắn hơn 320 sample không được phép bỏ (F5).
-        fun push(out: List<ByteArray>) {
+        //
+        // [force] dành riêng cho lần flush cuối (R2-3): `stopSession()` đặt `capturing = false`
+        // TRƯỚC khi luồng này thoát, nên nếu vẫn kiểm tra `capturing` thì đuôi ≤20 ms — đúng là
+        // âm tiết cuối người kia vừa nói — bị bỏ đúng lúc cần nhất.
+        fun push(out: List<ByteArray>, force: Boolean = false) {
             for (frame in out) {
-                if (!capturing) return
+                if (!capturing && !force) return
                 if (isDigitalZero(frame, frame.size)) {
                     silentFrames++
                 } else {
@@ -951,7 +978,9 @@ class TranslationService : Service() {
             sink.close()
             // F5: frame cuối ngắn hơn 320 sample vẫn nằm trong resampler. Không đẩy nốt thì đuôi
             // câu (tới 20 ms) bị mất — với câu ngắn, đó đúng là âm tiết cuối người kia vừa nói.
-            runCatching { push(resampler.flush()) }
+            // `force = true` vì `stopSession()` đã đặt `capturing = false` trước khi luồng này
+            // thoát, nên lần đẩy cuối sẽ bị chặn nếu không bỏ qua cờ đó (R2-3).
+            runCatching { push(resampler.flush(), force = true) }
                 .onFailure { t -> Log.w(TAG, "flush nốt frame cuối lỗi", t) }
             segmenter.flush()?.let { submitUtterance(it) }
             Log.i(

@@ -296,9 +296,13 @@ object CallLoopbackSelfTest {
             Log.i(TAG, "caller gathered=$offerGathered after " +
                 "${SystemClock.elapsedRealtime() - offerT0} ms; SDP kem candidate ${offerFull.length} chars")
 
-            val encOffer = SignalingCodec.encodeOffer(offerFull)
-            Log.i(TAG, "encodeOffer -> ${encOffer.length} chars " +
-                "fits1200=${SignalingCodec.fitsChatMessage(encOffer)}")
+            val encOfferChecked = SignalingCodec.encodeOfferChecked(offerFull)
+            val encOffer = encOfferChecked.text
+            // Nhãn lấy từ chính ngưỡng đang dùng (`size.limit`) thay vì viết cứng số — lần trước
+            // nhãn còn "fits1200" trong khi ngưỡng đã là 1600 (R2-6). Viết thế này thì đổi ngưỡng
+            // là nhãn tự đúng, không có cơ hội lệch nữa.
+            Log.i(TAG, "encodeOffer -> ${encOfferChecked.size.chars} chars " +
+                "fits${encOfferChecked.size.limit}=${encOfferChecked.fitsChatMessage}")
             val decOffer = SignalingCodec.decodeOffer(encOffer)
                 ?: return logFail("decodeOffer tra null")
             Log.i(TAG, "decodeOffer -> ${decOffer.length} chars roundTrip=" +
@@ -314,9 +318,10 @@ object CallLoopbackSelfTest {
                 "${SystemClock.elapsedRealtime() - answerT0} ms; answer ${answer.length} -> " +
                 "${answerFull.length} chars")
 
-            val encAnswer = SignalingCodec.encodeAnswer(answerFull)
-            Log.i(TAG, "encodeAnswer -> ${encAnswer.length} chars " +
-                "fits1200=${SignalingCodec.fitsChatMessage(encAnswer)}")
+            val encAnswerChecked = SignalingCodec.encodeAnswerChecked(answerFull)
+            val encAnswer = encAnswerChecked.text
+            Log.i(TAG, "encodeAnswer -> ${encAnswerChecked.size.chars} chars " +
+                "fits${encAnswerChecked.size.limit}=${encAnswerChecked.fitsChatMessage}")
             val decAnswer = SignalingCodec.decodeAnswer(encAnswer)
                 ?: return logFail("decodeAnswer tra null")
             Log.i(TAG, "decodeAnswer roundTrip=${decAnswer == answerFull}")

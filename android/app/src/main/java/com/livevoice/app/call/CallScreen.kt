@@ -169,6 +169,11 @@ internal fun CallScreen(
         if (ui.error.isNotEmpty()) {
             Text(ui.error, fontSize = 12.sp, color = Color(0xFFFF6B6B))
         }
+        // Cảnh báo độ dài chuỗi SDP: khác màu lỗi vì cuộc gọi vẫn dùng được, chỉ là kênh gửi
+        // (chat) có thể không chở nổi chuỗi này.
+        if (ui.sdpWarning.isNotEmpty()) {
+            Text(ui.sdpWarning, fontSize = 12.sp, color = Color(0xFFFFC857))
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             "Lưu ý: hai máy phải cùng một mạng hoặc có TURN thì mới nối được. " +
@@ -258,6 +263,13 @@ internal data class CallUi(
     val state: CallController.CallState = CallController.CallState.IDLE,
     val localOffer: String = "",
     val localAnswer: String = "",
+    /**
+     * Cảnh báo về độ dài chuỗi SDP đã mã hoá (R2-4). Rỗng khi chuỗi vừa ngưỡng.
+     *
+     * Vì sao phải hiện: chuỗi quá dài thì ứng dụng chat cắt hoặc từ chối dán, người dùng chỉ
+     * thấy "kết nối mãi không được" mà không biết vì sao. Chuỗi **không** bị cắt ở đây.
+     */
+    val sdpWarning: String = "",
     val paste: String = "",
     val error: String = "",
     val muted: Boolean = false,
