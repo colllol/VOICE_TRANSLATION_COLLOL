@@ -3,6 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- WebRTC: NetworkMonitorAutoDetect theo doi doi mang (Wi-Fi <-> 4G) de cap nhat candidate.
+         Thieu quyen nay thi rot mang la rot cuoc goi (docs/WEBRTC-DECISION.md §3). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Nut loa ngoai (AudioManager.setSpeakerphoneOn) - quyen normal, khong prompt. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Bắt âm thanh cuộc gọi (Meet/Zalo): Android chỉ cho app đọc phần âm thanh mà
@@ -40,6 +45,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Mot foreground service cho moi mode: ws / local / call. Mode call (WebRTC 1-1)
+             dung lai type "microphone" o day, KHONG tao service thu hai — hai FGS cung giu
+             micro se tranh nhau quyen so huu AudioRecord (docs/WEBRTC-DECISION.md §3, R6). -->
         <service
             android:name=".TranslationService"
             android:exported="false"
