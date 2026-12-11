@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Điểm vào cuộc gọi 1-1 WebRTC. Shortcut tĩnh: nhấn giữ biểu tượng LiveVoice trên launcher.
+     Cần thiết vì màn hình cuộc gọi nằm ngoài MainActivity (không đụng phần self-test). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="webrtc_call"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_call_short"
+        android:shortcutLongLabel="@string/shortcut_call_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.livevoice.app"
+            android:targetClass="com.livevoice.app.CallActivity" />
+    </shortcut>
+</shortcuts>

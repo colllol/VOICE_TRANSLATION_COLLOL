@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nhãn shortcut mở màn hình cuộc gọi 1-1 (nhấn giữ biểu tượng app). -->
+    <string name="shortcut_call_short">Gọi 1-1</string>
+    <string name="shortcut_call_long">Gọi 1-1 qua WebRTC</string>
+</resources>

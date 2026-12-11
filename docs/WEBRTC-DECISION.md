@@ -99,10 +99,83 @@ Bối cảnh hiện tại **[ĐỌC CODE — `TranslationService.kt`]**: mode `l
 
 ---
 
+## 6. Số đo trên máy thật (t8 — loopback trên Redmi K70, logcat `LV-SELFTEST`)
+
+Ba số đo dưới đây **thay đổi yêu cầu kỹ thuật** so với phần suy luận ở trên; chúng đến từ self-test
+loopback chạy trên thiết bị thật (t8), không phải từ đọc code.
+
+### 6.1. Tắt màn hình = cuộc gọi chết im lặng (không phải lỗi WebRTC)
+
+| Đo | Kết quả |
+|---|---|
+| PCM khi máy doze/khoá màn hình | toàn 0 — `rawPeak = 2` |
+| ICE sau khi khoá màn hình | chuyển `DISCONNECTED` sau ~5 s |
+| `AudioRecord` trực tiếp với `VOICE_COMMUNICATION` / `MIC` / `VOICE_RECOGNITION` khi loa đang phát | cả ba đều `rms=0 peak=0 nonzero=0` |
+| Bật lại màn hình | có tiếng ngay lập tức |
+
+Nguyên nhân là **hệ điều hành ngắt micro của tiến trình khi không còn foreground service kiểu
+`microphone`**, không phải libwebrtc. Hệ quả bắt buộc:
+
+- Cuộc gọi phải chạy trong **foreground service type `microphone`** và **không được `stopForeground`**
+  khi đang gọi.
+- Vòng đời FGS gắn với **cuộc gọi** (`CONNECTED → IDLE`), không gắn với phiên dịch.
+- Nếu chỉ chạy từ Activity thì người dùng tắt màn hình là mất tiếng **mà không có lỗi nào**.
+
+Đã làm theo hướng này: `CallTranslation` bật/tắt service theo trạng thái cuộc gọi; `CallSession`
+giữ thêm `PARTIAL_WAKE_LOCK`; `CallActivity` đặt `FLAG_KEEP_SCREEN_ON`.
+
+### 6.2. AEC khử rất mạnh — và khử luôn tiếng loa của chính máy
+
+Cùng một giây có loa phát tone:
+
+| Source | rms |
+|---|---|
+| `VOICE_COMMUNICATION` | ≈ 21,7 |
+| `MIC` | ≈ 3368,6 |
+| `VOICE_RECOGNITION` | ≈ 272,6 |
+
+Trong loopback: pha im lặng `rms = 118,8`, nhưng **pha loa phát tone `rms` tụt còn `5,5`**.
+
+Nghĩa là khi đang gọi, tiếng TTS phát ra loa bị AEC khử khỏi **luồng gửi đi**, nên bên kia **không
+nghe được bản dịch**. Vì vậy R2 ở trên được chốt lại: trong chế độ gọi, TTS **chỉ để người dùng tự
+nghe** (và nên phát qua loa trong/tai nghe riêng); **không** thiết kế theo hướng "đọc to bản dịch để
+bên kia nghe". Nếu muốn bên kia nghe bản dịch thì phải đưa TTS vào chính `AudioTrack` của WebRTC
+(qua `AudioDeviceModule`/mixer), không phải phát ra loa.
+
+Điều kiện để AEC hoạt động đúng như số đo trên: **`AudioManager.setMode(MODE_IN_COMMUNICATION)`
+phải thực sự có hiệu lực**. Một số ROM từ chối đổi mode mà không báo lỗi, nên `CallSession` đọc lại
+`audioManager.mode` sau khi đặt và log cảnh báo nếu máy không nhận.
+
+### 6.3. Định dạng PCM remote thật
+
+| Thuộc tính | Giá trị đo được |
+|---|---|
+| Bit depth | 16-bit |
+| Sample rate | 48 000 Hz |
+| Kênh | **1 (mono)** — không phải stereo như giả định ban đầu |
+| `framesPerCallback` | 480 (10 ms) |
+| `wrongFormatBlocks` | 0 |
+| `captureTimeNs` | **luôn = 0** → tuyệt đối không dùng timestamp này để đồng bộ |
+
+Số liệu tham chiếu (8 giây loopback): 811 callback, 97 320 B/s (lý thuyết 96 000), resample ra
+**406 frame × 640 B**, RMS ra 84,4 (không phải 0), setup 323 ms, block đầu sau `CONNECTED` chỉ 14 ms,
+`droppedBlocks = 0`.
+
+Nhánh downmix stereo của `PcmResampler` **không được dùng tới trên máy này** nhưng vẫn phải giữ để
+phòng máy khác trả stereo — chỉ cần biết nó **chưa được chứng minh trên phần cứng thật**. Đường mono
+48 kHz / block 960 B đã có test JVM bám đúng hình dạng đo được
+(`PcmResamplerTest.mono_48k_block_10ms_dung_nhu_may_that`).
+
+---
+
 ## Không chắc chắn (phải kiểm khi làm t3/t4)
 
-1. **Định dạng PCM thực tế trong `onData`** (sampleRate 48 kHz? mono hay stereo?) chưa đo trên máy thật — API trả tham số runtime, nhưng chưa xác nhận Opus 1-1 mặc định cho ra mono 48 kHz hay stereo. Ảnh hưởng: cần downmix đúng số kênh.
-2. **Hành vi 2 `AudioRecord` cùng app trên ROM thật** (Redmi K70 trong repo, MIUI/HyperOS): chỉ suy từ log `[mute] f:0` của app khác; **chưa đo** trường hợp WebRTC + `openRecord()` cùng lúc.
+1. ~~**Định dạng PCM thực tế trong `onData`**~~ — **ĐÃ ĐO (t8, xem 6.3)**: 16-bit / 48 000 Hz / **mono** /
+   480 mẫu mỗi callback; `captureTimeNs` luôn 0. Còn lại: chưa đo máy khác có trả stereo không, nên
+   nhánh downmix vẫn giữ nhưng chưa được chứng minh trên phần cứng.
+2. ~~**Hành vi 2 `AudioRecord` cùng app trên ROM thật**~~ — **ĐÃ ĐO (t8, xem 6.1)**: vấn đề thật không
+   phải tranh chấp giữa hai `AudioRecord` mà là **hệ điều hành ngắt micro khi mất FGS `microphone`**;
+   cả ba source đều trả `rms=0` khi màn hình tắt dù loa đang phát. Tránh bằng FGS gắn vòng đời cuộc gọi.
 3. **`p_align = 16384` có được giữ sau khi Android Gradle Plugin xử lý `.so`** (strip/zipalign) chưa kiểm bằng `zipalign -c -P 16` trên APK build thật.
 4. **Kích thước APK tăng thực tế** (≈ +13 MB) là ước tính; chưa build thử với dependency mới.
 5. **License**: POM ghi BSD-3-Clause nhưng chưa đối chiếu file `LICENSE` trong repo `webrtc-sdk/android`; nghĩa vụ thực tế là giữ copyright notice trong app/release notes.

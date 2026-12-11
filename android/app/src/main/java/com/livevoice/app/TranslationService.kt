@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
 import com.livevoice.app.call.CallAudioHub
+import com.livevoice.app.call.CallTranslation
 import com.livevoice.app.call.PcmResampler
 import com.livevoice.app.call.RemoteAudioSink
 import com.livevoice.app.data.TranscriptLog
@@ -857,6 +858,50 @@ class TranslationService : Service() {
         var warnedNoAudio = false
         val waitWarnMs = TRACK_WAIT_WARN_MS
 
+        // Đẩy các frame 20 ms vào bộ chia câu. Tách thành hàm cục bộ vì còn dùng lại ở lần
+        // `flush()` cuối phiên: phần đuôi ngắn hơn 320 sample không được phép bỏ (F5).
+        fun push(out: List<ByteArray>) {
+            for (frame in out) {
+                if (!capturing) return
+                if (isDigitalZero(frame, frame.size)) {
+                    silentFrames++
+                } else {
+                    silentFrames = 0
+                    heardAudio = true
+                }
+                // Đã có tiếng thì gỡ ghi chú "chưa nghe thấy âm thanh" cũ, nếu không nó
+                // nằm mãi cạnh một bản dịch đúng và người dùng tưởng app hỏng.
+                if (warnedNoAudio && heardAudio) {
+                    warnedNoAudio = false
+                    SessionBus.update { s ->
+                        s.copy(errorMsg = removeNote(s.errorMsg, NO_REMOTE_AUDIO_NOTE))
+                    }
+                }
+                // Frame cuối của flush có thể ngắn hơn 640 byte; đọc theo đúng độ dài
+                // thật thay vì đệm 0 cho đủ (đệm 0 = thêm im lặng giả vào câu).
+                val samples = frame.size / 2
+                PcmFrames.pcm16ToFloat(frame, frame.size, floats)
+                val startsSpeech = PcmFrames.hasSpeech(frame, frame.size)
+                val keepsSpeech = PcmFrames.hasSpeech(
+                    frame, frame.size, 0, PcmFrames.SOFT_THRESHOLD,
+                )
+                frames++
+                if (frames % 200 == 0) {
+                    Log.i(
+                        TAG,
+                        "remote: frames=$frames bytes=${sink.receivedBytes} " +
+                            "silent=$silentFrames dropped=${sink.droppedBlocks}",
+                    )
+                }
+                val utterance = segmenter.accept(
+                    if (samples == SAMPLES_PER_FRAME) floats else floats.copyOf(samples),
+                    startsSpeech,
+                    keepsSpeech,
+                )
+                if (utterance != null) submitUtterance(utterance)
+            }
+        }
+
         try {
             while (capturing) {
                 val block = sink.take(TAKE_TIMEOUT_MS)
@@ -876,46 +921,24 @@ class TranslationService : Service() {
                 waitedMs = 0L
                 try {
                     // `bytes` chứ không phải pcm.size: buffer lấy từ pool có thể dài hơn block.
-                    val out = resampler.feed(block.pcm, block.sampleRate, block.channels, block.bytes)
-                    for (frame in out) {
-                        if (!capturing) break
-                        if (isDigitalZero(frame, frame.size)) {
-                            silentFrames++
-                        } else {
-                            silentFrames = 0
-                            heardAudio = true
+                    push(resampler.feed(block.pcm, block.sampleRate, block.channels, block.bytes))
+                } catch (t: Throwable) {
+                    // F2: trước đây ngoại lệ ở đây thoát khỏi vòng lặp và giết luồng thu trong
+                    // im lặng, để lại `capturing = true` — phiên trông như đang chạy nhưng không
+                    // còn frame nào đi tiếp. Giờ: ghi log, báo lỗi lên UI và dừng phiên cho khớp
+                    // trạng thái thật, thay vì để người dùng chờ một bản dịch không bao giờ tới.
+                    Log.e(TAG, "lỗi khi xử lý PCM track remote — dừng phiên", t)
+                    SessionBus.setError("Lỗi xử lý âm thanh cuộc gọi: ${t.javaClass.simpleName}")
+                    Handler(Looper.getMainLooper()).post {
+                        if (capturing) {
+                            stopSession()
+                            // Trong cuộc gọi thì KHÔNG stopSelf: service đang giữ foreground
+                            // type `microphone` cho micro của WebRTC (F6). Huỷ service giữa cuộc
+                            // gọi là tắt micro của cả tiến trình trên Android 14.
+                            if (!CallTranslation.inCall) stopSelf()
                         }
-                        // Đã có tiếng thì gỡ ghi chú "chưa nghe thấy âm thanh" cũ, nếu không nó
-                        // nằm mãi cạnh một bản dịch đúng và người dùng tưởng app hỏng.
-                        if (warnedNoAudio && heardAudio) {
-                            warnedNoAudio = false
-                            SessionBus.update { s ->
-                                s.copy(errorMsg = removeNote(s.errorMsg, NO_REMOTE_AUDIO_NOTE))
-                            }
-                        }
-                        // Frame cuối của flush có thể ngắn hơn 640 byte; đọc theo đúng độ dài
-                        // thật thay vì đệm 0 cho đủ (đệm 0 = thêm im lặng giả vào câu).
-                        val samples = frame.size / 2
-                        PcmFrames.pcm16ToFloat(frame, frame.size, floats)
-                        val startsSpeech = PcmFrames.hasSpeech(frame, frame.size)
-                        val keepsSpeech = PcmFrames.hasSpeech(
-                            frame, frame.size, 0, PcmFrames.SOFT_THRESHOLD,
-                        )
-                        frames++
-                        if (frames % 200 == 0) {
-                            Log.i(
-                                TAG,
-                                "remote: frames=$frames bytes=${sink.receivedBytes} " +
-                                    "silent=$silentFrames dropped=${sink.droppedBlocks}",
-                            )
-                        }
-                        val utterance = segmenter.accept(
-                            if (samples == SAMPLES_PER_FRAME) floats else floats.copyOf(samples),
-                            startsSpeech,
-                            keepsSpeech,
-                        )
-                        if (utterance != null) submitUtterance(utterance)
                     }
+                    break
                 } finally {
                     // Trả buffer về pool ngay cả khi resample ném: mất buffer ở đây là audio
                     // thread phải cấp phát mới giữa lúc đang chạy.
@@ -926,6 +949,10 @@ class TranslationService : Service() {
             // Gỡ sink khỏi track và bỏ block còn lại. KHÔNG dispose track: nó thuộc CallSession.
             CallAudioHub.unbind(sink)
             sink.close()
+            // F5: frame cuối ngắn hơn 320 sample vẫn nằm trong resampler. Không đẩy nốt thì đuôi
+            // câu (tới 20 ms) bị mất — với câu ngắn, đó đúng là âm tiết cuối người kia vừa nói.
+            runCatching { push(resampler.flush()) }
+                .onFailure { t -> Log.w(TAG, "flush nốt frame cuối lỗi", t) }
             segmenter.flush()?.let { submitUtterance(it) }
             Log.i(
                 TAG,
@@ -1081,7 +1108,16 @@ class TranslationService : Service() {
         SessionBus.setConn(ConnState.DISCONNECTED)
         // Gỡ nút nổi cùng lúc với phiên: tránh bubble mồ côi trỏ vào state đã chết.
         OverlayService.hide(this)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        // F6: giữa cuộc gọi WebRTC, micro thuộc `JavaAudioDeviceModule` của CallSession chứ không
+        // thuộc service này. Từ Android 14, rút foreground service type `microphone` là hệ thống
+        // **cắt micro của cả tiến trình** — dừng lớp dịch giữa cuộc gọi sẽ làm cuộc gọi mất tiếng
+        // phía mình. Vì thế chỉ rút foreground khi không còn cuộc gọi; lúc đó `CallTranslation`
+        // cũng đã hạ cờ `inCall` trước khi gọi tới đây.
+        if (CallTranslation.inCall) {
+            Log.i(TAG, "giữ foreground vì đang trong cuộc gọi (micro thuộc WebRTC)")
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
     }
 
     override fun onDestroy() {

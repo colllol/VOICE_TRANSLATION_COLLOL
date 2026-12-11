@@ -7,6 +7,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -149,6 +150,12 @@ class CallSession(
     @Volatile
     private var speakerphone: Boolean? = null
 
+    /** `MODE_IN_COMMUNICATION` đã bật cho session này chưa; chỉ đổi mode khi cờ này lật. */
+    private var callAudioModeEntered = false
+
+    /** Giữ CPU chạy khi màn hình tắt trong cuộc gọi (xem [enterCallAudioMode]). */
+    private var wakeLock: PowerManager.WakeLock? = null
+
     private val gatheringTimeout = Runnable {
         // Het han cho: gui SDP hien tai (da co candidate host / srflx nao gom duoc).
         emitLocalDescription()
@@ -230,7 +237,10 @@ class CallSession(
 
     /**
      * Loa ngoài. Cần quyền `MODIFY_AUDIO_SETTINGS` (quyền normal, đã khai trong manifest).
-     * Không đụng `AudioManager.setMode` — giữ `MODE_NORMAL` để TTS/ASR cũ vẫn chạy như trước.
+     *
+     * Chế độ âm thanh cuộc gọi (`MODE_IN_COMMUNICATION`) do [enterCallAudioMode] bật khi session
+     * dựng tài nguyên và [exitCallAudioMode] trả lại `MODE_NORMAL` khi kết thúc — xem chú thích
+     * ở đó để biết vì sao không thể chỉ đặt cờ `isSpeakerphoneOn`.
      */
     fun setSpeakerphoneOn(on: Boolean) {
         speakerphone = on
@@ -288,6 +298,7 @@ class CallSession(
 
         // ADM tuong minh: kiem soat source (VOICE_COMMUNICATION = co AEC cua he thong) va co
         // the mute micro khi TTS dang noi. WebRTC khong tu goi AudioManager.setMode.
+        enterCallAudioMode()
         val adm = JavaAudioDeviceModule.builder(appContext)
             .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             .setUseHardwareAcousticEchoCanceler(JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported())
@@ -596,6 +607,8 @@ class CallSession(
         }
         audioDeviceModule = null
 
+        exitCallAudioMode()
+
         Log.i(TAG, "Da dispose cuoc goi; micro duoc nha")
         signalingThread.quitSafely()
     }
@@ -634,8 +647,107 @@ class CallSession(
         }
     }
 
+    /**
+     * Vào chế độ âm thanh cuộc gọi: `MODE_IN_COMMUNICATION`.
+     *
+     * Vì sao bắt buộc, không chỉ đặt `isSpeakerphoneOn`: trên `MODE_NORMAL` Android không chuyển
+     * tuyến ra loa ngoài theo ý ta cho luồng `VOICE_COMMUNICATION` — `isSpeakerphoneOn = true`
+     * vẫn phát qua tai nghe thoại. Đổi mode mới thực sự mở tuyến loa ngoài, đồng thời bật đường
+     * tiếng thoại (độ trễ thấp) mà WebRTC cần.
+     *
+     * Chỉ gọi trên signaling thread, và chỉ đổi mode **một lần** cho mỗi session; [exitCallAudioMode]
+     * trả lại `MODE_NORMAL` đúng một lần. Nếu đặt mode hỏng (một số ROM chặn) thì vẫn giữ cuộc gọi
+     * chạy được — chỉ mất loa ngoài, nên nhánh lỗi chỉ ghi log.
+     */
+    private fun enterCallAudioMode() {
+        if (callAudioModeEntered) return
+        acquireWakeLock()
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val previous = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+            .onSuccess {
+                callAudioModeEntered = true
+                // Đọc lại chứ không tin lệnh đã đặt: AEC phần cứng chỉ chạy đúng khi mode thật
+                // sự là IN_COMMUNICATION (đo t8: VOICE_COMMUNICATION rms 21,7 vs MIC 3368,6 —
+                // tức là mode sai thì lọc gần như khử sạch mọi thứ). Một số ROM từ chối đặt mode
+                // mà không ném lỗi, nên phải log giá trị thật để còn đối chiếu logcat.
+                val actual = runCatching { audioManager.mode }.getOrDefault(-1)
+                if (actual == AudioManager.MODE_IN_COMMUNICATION) {
+                    Log.i(TAG, "mode am thanh $previous -> MODE_IN_COMMUNICATION (xac nhan)")
+                } else {
+                    Log.w(
+                        TAG,
+                        "dat MODE_IN_COMMUNICATION nhung may bao mode=$actual " +
+                            "(AEC co the xu ly sai)",
+                    )
+                }
+            }
+            .onFailure { t -> Log.w(TAG, "khong dat duoc MODE_IN_COMMUNICATION", t) }
+    }
+
+    /**
+     * Trả chế độ âm thanh về `MODE_NORMAL` sau cuộc gọi.
+     *
+     * Bắt buộc phải làm dù chỉ để "sạch": để nguyên `MODE_IN_COMMUNICATION` thì phiên dịch
+     * `MODE_LOCAL` tiếp theo (micro → ASR) chạy ở chế độ thoại và loa ngoài còn bật, tức là bản
+     * đọc TTS bị đổi tuyến ngoài ý muốn. `isSpeakerphoneOn` cũng hạ về `false` vì đó là trạng
+     * thái mặc định của app ngoài cuộc gọi.
+     */
+    private fun exitCallAudioMode() {
+        releaseWakeLock()
+        if (!callAudioModeEntered) return
+        callAudioModeEntered = false
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+            audioManager.mode = AudioManager.MODE_NORMAL
+        }.onSuccess {
+            Log.i(TAG, "mode am thanh -> MODE_NORMAL")
+        }.onFailure { t ->
+            Log.w(TAG, "khong tra duoc MODE_NORMAL", t)
+        }
+    }
+
     private fun post(block: () -> Unit) {
         signalingHandler.post(block)
+    }
+
+    /**
+     * Giữ CPU chạy suốt cuộc gọi.
+     *
+     * Vì sao cần dù đã có foreground service: đo trên Redmi K70 (t8) cho thấy khi máy doze, PCM
+     * từ `AudioRecord` về toàn số 0 và ICE rơi `DISCONNECTED` sau ~5 s, bật màn hình là có tiếng
+     * ngay. FGS type `microphone` giữ tiến trình khỏi bị đóng băng, còn wake lock partial giữ CPU
+     * khỏi ngủ sâu giữa hai lần callback âm thanh — hai lớp cho hai cơ chế khác nhau.
+     *
+     * Không giới hạn thời gian: vòng đời khoá đúng bằng vòng đời session, và [exitCallAudioMode]
+     * luôn nhả trong `disposeNative()`. Khoá bị rò là pin tụt, nên mọi nhánh thoát đều đi qua đó.
+     */
+    private fun acquireWakeLock() {
+        if (wakeLock != null) return
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        runCatching {
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.onSuccess { lock ->
+            wakeLock = lock
+            Log.i(TAG, "giu CPU thuc (partial wake lock)")
+        }.onFailure { t ->
+            // Không có wake lock thì cuộc gọi vẫn chạy khi màn hình sáng; chỉ mất trường hợp
+            // tắt màn hình. Ghi log để không phải đoán vì sao im tiếng trên máy khoá màn hình.
+            Log.w(TAG, "khong lay duoc wake lock", t)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        val lock = wakeLock ?: return
+        wakeLock = null
+        runCatching { if (lock.isHeld) lock.release() }
+            .onSuccess { Log.i(TAG, "nha wake lock") }
+            .onFailure { t -> Log.w(TAG, "nha wake lock loi", t) }
     }
 
     /** Adapter rong cho [SdpObserver]; phai `open` vi duoc dung lam lop cha cua object expression. */
@@ -648,6 +760,9 @@ class CallSession(
 
     private companion object {
         const val TAG = "LiveVoiceCall"
+
+        /** Tên wake lock hiện trong `dumpsys power`; đặt rõ để còn truy được khi pin tụt. */
+        const val WAKE_LOCK_TAG = "LiveVoice:call"
 
         /** `PeerConnectionFactory.initialize` chi can chay mot lan moi process. */
         val nativeInitialized = AtomicBoolean(false)

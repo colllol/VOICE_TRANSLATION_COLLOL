@@ -20,6 +20,16 @@
          màn hình cài đặt qua ACTION_MANAGE_OVERLAY_PERMISSION (xem MainActivity). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Giữ CPU chạy khi tắt màn hình trong cuộc gọi. Đo trên Redmi K70 (t8): tắt màn hình là
+         AudioRecord trả toàn số 0 và ICE rơi DISCONNECTED sau ~5 s — tức là máy ngủ làm chết
+         cuộc gọi. Foreground service type microphone là chốt chính; wake lock partial là lớp thứ
+         hai để tiến trình không bị treo giữa lúc đang đàm thoại. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 12+: chuyển tuyến âm thanh sang tai nghe Bluetooth cần quyền runtime này. Không
+         có thì cuộc gọi vẫn chạy, chỉ không route được sang tai nghe BT (CallActivity xin khi
+         cần và bỏ qua nếu người dùng từ chối). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
     <!-- OD-4: Android 11+ chỉ thấy engine TTS nếu khai báo visibility. -->
@@ -43,7 +53,28 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Điểm vào màn hình cuộc gọi: nhấn giữ biểu tượng app -> "Gọi 1-1 (WebRTC)".
+                 Không thêm tab/nút vào MainActivity để khỏi đụng phần self-test mà nhánh khác
+                 đang sửa; shortcut tĩnh là điểm vào thật, dùng được trên mọi launcher hiện đại. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Màn hình cuộc gọi 1-1: nơi DUY NHẤT tạo CallController. exported=true vì điểm vào
+             là shortcut tĩnh trên launcher (và để kiểm được bằng `adb shell am start`): trên
+             HyperOS/Android 14, shell (uid 2000) bị từ chối start activity không exported
+             (SecurityException "not exported from uid"), nên để false là màn hình gọi không có
+             đường vào nào kiểm chứng được. Không có intent-filter nên chỉ explicit intent mới
+             tới được, và mở lên cũng chỉ hiện UI — không tự gọi, không tự cấp quyền micro.
+             configChanges để xoay máy không dựng lại Activity giữa cuộc gọi (dựng lại = mất
+             controller = rớt cuộc gọi). -->
+        <activity
+            android:name=".CallActivity"
+            android:exported="true"
+            android:label="Gọi 1-1"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:launchMode="singleTop" />
 
         <!-- Mot foreground service cho moi mode: ws / local / call. Mode call (WebRTC 1-1)
              dung lai type "microphone" o day, KHONG tao service thu hai — hai FGS cung giu

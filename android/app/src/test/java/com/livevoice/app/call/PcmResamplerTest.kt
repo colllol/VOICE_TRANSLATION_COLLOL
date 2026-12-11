@@ -75,6 +75,38 @@ class PcmResamplerTest {
     // ---------------------------------------------------------------- test
 
     @Test
+    fun mono_48k_block_10ms_dung_nhu_may_that() {
+        // Hình dạng đo được trên Redmi K70 (t8): PCM remote là 16-bit / 48 000 Hz / **1 kênh**,
+        // mỗi callback `onData` 480 mẫu = 960 byte = 10 ms, 8 giây cho 811 callback và
+        // 97 320 B/s (lý thuyết 96 000). Đây là cấu hình thật của đường đang chạy, nên phải có
+        // test bám đúng nó — không chỉ bám giả định stereo ban đầu.
+        val rate = 48_000
+        val blockBytes = 480 * 2 // mono 16-bit, 10 ms
+        val pcm = mono(sine(440.0, 0.5, rate, rate * 8)) // 8 giây
+        val rs = PcmResampler()
+        val frames = ArrayList<ByteArray>()
+        var off = 0
+        var callbacks = 0
+        while (off < pcm.size) {
+            val n = minOf(blockBytes, pcm.size - off)
+            frames += rs.feed(pcm, rate, 1, n, off)
+            off += n
+            callbacks++
+        }
+        frames += rs.flush()
+
+        assertEquals("phải đúng 800 callback cho 8 s ở 10 ms", 800, callbacks)
+        frames.dropLast(1).forEach { assertEquals(640, it.size) }
+        val total = frames.sumOf { samples(it) }
+        // 8 s × 16 000 mẫu/s, sai số cho phép bằng một frame.
+        assertTrue("ra $total mẫu, mong đợi ~128000", abs(total - 128_000) <= 320)
+        assertEquals("không được có frame rỗng", 0, frames.count { it.isEmpty() })
+        // Tín hiệu phải còn tiếng: mất sạch mẫu (bug downmix/mono) sẽ ra toàn 0.
+        val flat = frames.reduce { a, b -> a + b }
+        assertTrue("đỉnh ${peak(flat)} — tín hiệu bị mất", peak(flat) > 0.3 * 32767)
+    }
+
+    @Test
     fun frame_dung_320_mau_va_khong_mat_mau() {
         // 1 giây 48 kHz stereo → 1 giây 16 kHz mono, chia đúng frame 20 ms (320 mẫu = 640 byte).
         // Đây là kích thước UtteranceSegmenter/PcmFrames đang dùng cho đường micro; lệch cỡ

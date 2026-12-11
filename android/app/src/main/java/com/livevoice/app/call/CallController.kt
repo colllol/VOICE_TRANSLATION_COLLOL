@@ -65,6 +65,24 @@ class CallController(context: Context) {
     @Volatile
     var iceConfig: CallSession.IceConfig = CallSession.IceConfig()
 
+    /**
+     * Ngôn ngữ cho lớp dịch của cuộc gọi kế tiếp: **người kia nói gì** → **mình đọc bằng tiếng
+     * nào**. Phải đặt trước [startCall]/[acceptOffer]; `null` = gọi được nhưng không dịch.
+     *
+     * Vì sao ở controller chứ không ở UI: việc bật dịch xảy ra khi `PeerConnection` báo
+     * CONNECTED, tức là sau khi người dùng đã bấm nút và có thể đã rời màn hình. Đặt cấu hình
+     * ở đây thì đường nối không phụ thuộc vòng đời Activity.
+     */
+    @Volatile
+    var translationConfig: TranslationConfig? = null
+
+    /** Chiều dịch của cuộc gọi: tiếng người kia (nguồn) → tiếng mình (đích). */
+    data class TranslationConfig(
+        val remoteLang: String,
+        val myLang: String,
+        val readAloud: Boolean = true,
+    )
+
     /** Trạng thái mới nhất. */
     @Volatile
     var state: CallState = CallState.IDLE
@@ -151,7 +169,7 @@ class CallController(context: Context) {
         try {
             val obj = JSONObject(json)
             candidateSdp = obj.optString("candidate", "")
-            sdpMid = if (obj.isNull("sdpMid")) null else obj.optString("sdpMid", null)
+            sdpMid = if (obj.isNull("sdpMid")) null else obj.optString("sdpMid").ifBlank { null }
             sdpMLineIndex = obj.optInt("sdpMLineIndex", 0)
         } catch (t: Throwable) {
             Log.w(TAG, "JSON candidate khong hop le", t)
@@ -213,15 +231,20 @@ class CallController(context: Context) {
                 synchronized(lock) {
                     if (session?.isDisposed == true) session = null
                 }
+                // Track remote đã chết cùng session: gỡ sink TRƯỚC khi báo trạng thái, để
+                // captureLoopRemote không chờ một track không còn ai đẩy dữ liệu vào.
+                CallAudioHub.detach()
             }
-            emitState(
-                when (state) {
-                    CallSession.State.IDLE -> CallState.IDLE
-                    CallSession.State.CONNECTING -> CallState.CONNECTING
-                    CallSession.State.CONNECTED -> CallState.CONNECTED
-                    CallSession.State.FAILED -> CallState.FAILED
-                },
-            )
+            val mapped = when (state) {
+                CallSession.State.IDLE -> CallState.IDLE
+                CallSession.State.CONNECTING -> CallState.CONNECTING
+                CallSession.State.CONNECTED -> CallState.CONNECTED
+                CallSession.State.FAILED -> CallState.FAILED
+            }
+            // Vòng đời lớp dịch bám vòng đời cuộc gọi, không bám màn hình gọi (F1c/F6).
+            // Gọi TRƯỚC emitState để khi UI nhận CONNECTED thì service đã được yêu cầu chạy.
+            CallTranslation.onCallState(appContext, mapped, translationConfig)
+            emitState(mapped)
         }
 
         override fun onLocalDescription(kind: CallSession.DescriptionKind, sdp: String) {
@@ -235,6 +258,10 @@ class CallController(context: Context) {
 
         override fun onRemoteAudioTrack(track: AudioTrack) {
             remoteAudioTrack = track
+            // Điểm nối PCM của đối phương vào pipeline ASR on-device. Đặt ở controller (không
+            // phải UI) để track đến lúc nào cũng được gắn sink, kể cả khi màn hình gọi đã đóng
+            // hoặc listener của UI đăng ký muộn.
+            CallAudioHub.attach(track)
             mainHandler.post { listener?.onRemoteAudioTrack(track) }
         }
 
