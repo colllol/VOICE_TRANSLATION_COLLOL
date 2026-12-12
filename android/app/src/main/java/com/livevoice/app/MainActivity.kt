@@ -583,9 +583,10 @@ private fun TranslateScreen(
                     ) { source = TranslationService.SOURCE_CALL }
                     if (source == TranslationService.SOURCE_CALL) {
                         Text(
-                            "Bấm Bắt đầu rồi đồng ý hộp thoại \"Bắt đầu ghi hoặc chia sẻ\" của " +
-                                "hệ thống. Android bắt buộc phải có sự đồng ý này mới cho đọc " +
-                                "tiếng của ứng dụng khác; app không ghi màn hình, chỉ lấy âm thanh.",
+                            "Chỉ dùng được với ứng dụng phát tiếng dạng media/game (YouTube, " +
+                                "trình duyệt, app xem phim). Android chặn tiếng cuộc gọi của " +
+                                "Telegram/Zalo/Messenger nên nguồn này sẽ không nghe thấy gì khi " +
+                                "đang gọi. Với cuộc gọi, hãy bật loa ngoài và chọn “Micro của máy”.",
                             fontSize = 12.sp, color = GsTheme.textSecondary,
                         )
                     }

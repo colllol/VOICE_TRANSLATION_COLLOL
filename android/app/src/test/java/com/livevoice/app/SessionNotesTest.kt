@@ -12,8 +12,10 @@ class SessionNotesTest {
 
     private val ttsNote = "Chưa đọc thành tiếng được: máy chưa có gói ngôn ngữ 'vi-VN' cho TTS."
     private val noAudioNote =
-        "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng nào cho phép; " +
-            "hãy chắc là loa đang mở và người kia đang nói."
+        "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng phát " +
+            "theo dạng media/game; tiếng cuộc gọi (Telegram, Zalo, Messenger…) bị chặn nên " +
+            "app không bao giờ nhận được. Hãy bật loa ngoài rồi chuyển nguồn sang " +
+            "“Micro của máy”."
 
     @Test
     fun `ghi chu dau tien khong co xuong dong thua`() {

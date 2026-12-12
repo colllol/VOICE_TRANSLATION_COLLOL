@@ -1336,8 +1336,10 @@ class TranslationService : Service() {
          * so khớp sẽ trượt và cảnh báo lại dính lại.
          */
         private const val NO_CALL_AUDIO_NOTE =
-            "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng nào " +
-                "cho phép; hãy chắc là loa đang mở và người kia đang nói."
+            "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng phát " +
+                "theo dạng media/game; tiếng cuộc gọi (Telegram, Zalo, Messenger…) bị chặn nên " +
+                "app không bao giờ nhận được. Hãy bật loa ngoài rồi chuyển nguồn sang " +
+                "“Micro của máy”."
 
         /**
          * Cuộc gọi WebRTC 1-1 (P2P): PCM lấy từ `org.webrtc.AudioTrack` của track remote.
