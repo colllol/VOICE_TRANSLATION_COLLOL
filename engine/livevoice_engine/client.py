@@ -66,6 +66,7 @@ class LiveVoiceClient:
         on_ready(msg)                       # session.ready
         on_asr_partial(msg)                 # asr.partial (nếu có)
         on_asr_final(msg)                   # asr.final
+        on_mt_partial(msg)                  # mt.partial (bản dịch nháp khi còn nói)
         on_mt_final(msg)                    # mt.final
         on_tts_chunk(pcm, sample_rate, voice_id)  # tts.chunk (pcm đã giải base64)
         on_metrics(msg)                     # metrics
@@ -98,6 +99,7 @@ class LiveVoiceClient:
         self.on_ready: Callback | None = None
         self.on_asr_partial: Callback | None = None
         self.on_asr_final: Callback | None = None
+        self.on_mt_partial: Callback | None = None
         self.on_mt_final: Callback | None = None
         self.on_tts_chunk: Callback | None = None
         self.on_metrics: Callback | None = None
@@ -307,6 +309,8 @@ class LiveVoiceClient:
             await self._invoke(self.on_asr_partial, msg)
         elif mtype == "asr.final":
             await self._invoke(self.on_asr_final, msg)
+        elif mtype == "mt.partial":
+            await self._invoke(self.on_mt_partial, msg)
         elif mtype == "mt.final":
             await self._invoke(self.on_mt_final, msg)
         elif mtype == "tts.chunk":

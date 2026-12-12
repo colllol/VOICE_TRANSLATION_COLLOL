@@ -44,7 +44,7 @@ class ProviderRegistry:
 
                 return SileroVad(
                     threshold=self.settings.vad_threshold,
-                    hangover_ms=self.settings.vad_hangover_ms,
+                    hangover_ms=0,
                 )
             except Exception as exc:  # noqa: BLE001
                 self.fallbacks.append(f"silero-vad -> energy ({exc})")
@@ -81,6 +81,7 @@ class ProviderRegistry:
                     general=general,
                     vi_model=vi_model,
                     compute_type=self.settings.asr_compute_type,
+                    beam_size=self.settings.asr_beam_size_vi,
                 )
                 self._asr_router = routed
                 return routed
@@ -186,9 +187,42 @@ class ProviderRegistry:
     def get(self) -> ProviderSet:
         if self._set is None:
             self._set = ProviderSet(
-                vad=self._vad(), asr=self._asr(), mt=self._mt(), tts=self._tts(), hear=self._hear()
+                vad=self._vad(),
+                asr=self._asr(),
+                mt=self._mt(),
+                tts=self._tts(),
+                hear=self._hear(),
+                asr_partial=self._asr_partial(),
             )
         return self._set
+
+    def _asr_partial(self):
+        """Model ASR phụ cho chữ tạm; ``None`` khi tắt partial hoặc không nạp được.
+
+        Không dùng chung model với ``asr``: partial phải giải mã xong trong khoảng
+        ngắn hơn nhịp gửi (mặc định 450 ms). Nạp hỏng thì tắt partial — mất phần
+        "hiện chữ sớm", không mất bản dịch cuối.
+        """
+        if not self.settings.partial_enabled:
+            return None
+        name = self.settings.partial_model.strip()
+        if not name:
+            # Dùng lại chính instance của bản cuối: không tốn thêm RAM và chữ tạm
+            # khớp chất lượng với bản cuối. `transcribe_words()` đã bật word
+            # timestamps nên dùng chung model vẫn có mốc thời gian.
+            return self._asr()
+        try:
+            from .whisper import FasterWhisperAsr
+
+            return FasterWhisperAsr(
+                model=name,
+                compute_type=self.settings.asr_compute_type,
+                beam_size=1,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.fallbacks.append(f"partial ASR tắt ({exc})")
+            log.warning("không nạp được model partial %r: %s", name, exc)
+            return None
 
     def runtime_fallbacks(self) -> list[str]:
         """Hạ cấp xảy ra SAU khi khởi tạo, ví dụ model tiếng Việt nạp hỏng ở câu đầu.
@@ -213,11 +247,25 @@ class ProviderRegistry:
             return
         providers = self.get()
         mt = providers.mt
-        if mt.supports("en", "vi"):
+        # Cả hai chiều, vì OPUS-MT là hai model riêng (en->vi và vi->en). Bản cũ chỉ
+        # làm nóng en->vi nên câu vi->en đầu tiên vẫn phải nạp model và độ trễ đo được
+        # là ~3,9 s thay vì ~0,35 s — trong cuộc gọi, câu đầu tiên là câu quan trọng nhất.
+        for src, tgt, sample in (("en", "vi", "Hello."), ("vi", "en", "Xin chào.")):
+            if not mt.supports(src, tgt):
+                continue
             try:
-                mt.translate("Hello.", "en", "vi")
+                mt.translate(sample, src, tgt)
             except Exception as exc:  # noqa: BLE001
-                log.warning("warmup mt bỏ qua: %s", exc)
+                log.warning("warmup mt %s->%s bỏ qua: %s", src, tgt, exc)
+        # Model ASR riêng cho tiếng Việt (nếu cấu hình) cũng nạp lười ở lần dùng đầu.
+        try:
+            if self.settings.effective_asr_model_vi():
+                import numpy as np
+
+                silence = np.zeros(8_000, dtype=np.int16).tobytes()
+                providers.asr.transcribe(silence, 16_000, "vi")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("warmup asr vi bỏ qua: %s", exc)
 
     def reset(self) -> None:
         self._set = None

@@ -94,6 +94,34 @@ class FasterWhisperAsr:
         )
 
 
+    def transcribe_words(
+        self, pcm: bytes, sample_rate: int, lang: str | None
+    ) -> tuple[list[tuple[float, str]], str]:
+        """Giải mã kèm mốc thời gian từng từ: ``[(end_seconds, word), ...], lang``.
+
+        Dùng cho chữ tạm. Có ``word_timestamps`` thì mới biết từ nào đã nằm đủ xa
+        mép phải của cửa sổ audio để coi là đã ổn định; nếu không có mốc thời gian
+        thì mọi từ đều có thể bị giải mã lại thành chữ khác ở lượt sau.
+        """
+        audio = pcm_to_float(pcm, sample_rate)
+        if audio.size == 0:
+            return [], lang or "auto"
+        language = None if lang in (None, "", "auto") else lang
+        segments, info = self._model.transcribe(
+            audio,
+            language=language,
+            beam_size=self.beam_size,
+            vad_filter=False,
+            condition_on_previous_text=False,
+            word_timestamps=True,
+        )
+        words: list[tuple[float, str]] = []
+        for seg in segments:
+            for w in seg.words or []:
+                words.append((float(w.end), w.word))
+        return words, info.language or (lang or "auto")
+
+
 class LanguageRoutedAsr:
     """
     Chọn model ASR theo ngôn ngữ nguồn đã biết trước khi giải mã.
@@ -133,6 +161,13 @@ class LanguageRoutedAsr:
                 beam_size=beam_size,
             )
         return self._vi
+
+    def transcribe_words(
+        self, pcm: bytes, sample_rate: int, lang: str | None
+    ) -> tuple[list[tuple[float, str]], str]:
+        code = (lang or "").strip().lower().split("-", 1)[0]
+        target = self._general if code != "vi" else self._vi_asr()
+        return target.transcribe_words(pcm, sample_rate, lang)
 
     def transcribe(self, pcm: bytes, sample_rate: int, lang: str | None) -> AsrResult:
         code = (lang or "").strip().lower().split("-", 1)[0]
