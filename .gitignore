@@ -11,6 +11,9 @@ htmlcov/
 
 # Android
 android/.gradle/
+# Cache Gradle riêng dùng khi build offline trong repo (GRADLE_USER_HOME) — ~1,3 GB,
+# không bao giờ được commit; build script tự tạo lại khi cần.
+android/.gradle-user/
 android/build/
 android/app/build/
 android/mtcore/build/

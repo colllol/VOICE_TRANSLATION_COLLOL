@@ -24,6 +24,10 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.livevoice.app.asr.PcmFrames
 import com.livevoice.app.asr.UtteranceSegmenter
+import com.livevoice.app.call.CallAudioHub
+import com.livevoice.app.call.CallTranslation
+import com.livevoice.app.call.PcmResampler
+import com.livevoice.app.call.RemoteAudioSink
 import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.AndroidTts
 import com.livevoice.app.local.CaptureResampler
@@ -117,9 +121,37 @@ class TranslationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startSession(intent)
-            ACTION_STOP -> { stopSession(); stopSelf() }
+            ACTION_STOP -> {
+                stopSession()
+                // R2-2: giữa cuộc gọi WebRTC, `stopSelf()` là rút foreground service type
+                // `microphone` — Android 14 cắt micro của **cả tiến trình**, nên "dừng dịch"
+                // giữa cuộc gọi làm cuộc gọi mất tiếng phía mình trong khi vẫn "connected".
+                // Chỉ dừng lớp dịch ở đây; service tự tắt khi cuộc gọi kết thúc — lúc đó
+                // `CallTranslation` hạ `inCall` rồi gọi `stop(force = true)`, tức là gửi lại
+                // `ACTION_STOP` **vô điều kiện** (bỏ qua phép thử `running`) và lần này đi vào
+                // nhánh `stopSelf()`.
+                stopSelfUnlessInCall("dừng dịch")
+            }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Rút service — nhưng **không** phải giữa cuộc gọi WebRTC.
+     *
+     * V3-2: các nhánh thoát sớm trong [startSession] (không mở được MediaProjection, thiếu
+     * RECORD_AUDIO, thiếu model ASR) đều chạy được GIỮA cuộc gọi, vì service được bật đúng lúc
+     * CONNECTED ([CallTranslation]). Rút foreground service type `microphone` ở Android 14 là
+     * cắt micro của **cả tiến trình**: cuộc gọi vẫn báo "connected" nhưng bên kia không còn nghe
+     * thấy mình. Lỗi của lớp dịch không được phép làm hỏng cuộc gọi, nên mọi đường thoát đi qua
+     * đây thay vì gọi `stopSelf()` trực tiếp.
+     */
+    private fun stopSelfUnlessInCall(reason: String) {
+        if (CallTranslation.inCall) {
+            Log.w(TAG, "$reason — đang trong cuộc gọi, giữ service/foreground")
+        } else {
+            stopSelf()
+        }
     }
 
     private fun startSession(intent: Intent) {
@@ -127,7 +159,8 @@ class TranslationService : Service() {
         val sourceLang = intent.getStringExtra(EXTRA_SRC) ?: "en"
         val targetLang = intent.getStringExtra(EXTRA_TGT) ?: "vi"
         val direction = Direction.fromWire(intent.getStringExtra(EXTRA_DIR) ?: "in")
-        // Nguồn âm thanh: micro (mặc định) hoặc âm thanh phát ra từ app khác (Meet/Zalo).
+        // Nguồn âm thanh: micro (mặc định), âm thanh phát ra từ app khác (Meet/Zalo), hoặc
+        // tiếng của người kia trong cuộc gọi WebRTC 1-1 (track remote — không mở AudioRecord).
         val source = if (mode == MODE_LOCAL) intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_MIC else SOURCE_MIC
 
         // Thứ tự bắt buộc: Android 14+ chỉ cho tạo phiên chia sẻ sau khi service đã vào
@@ -140,7 +173,7 @@ class TranslationService : Service() {
         val projection = if (source == SOURCE_CALL) {
             // Không cần RECORD_AUDIO cho đường này, nhưng vẫn cần notification + foreground.
             openProjection(intent) ?: run {
-                stopSelf()
+                stopSelfUnlessInCall("không có MediaProjection")
                 return
             }
         } else {
@@ -149,7 +182,7 @@ class TranslationService : Service() {
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
                 SessionBus.setError("Thiếu quyền RECORD_AUDIO — không thể thu âm.")
-                stopSelf()
+                stopSelfUnlessInCall("thiếu RECORD_AUDIO")
                 return
             }
             null
@@ -163,7 +196,13 @@ class TranslationService : Service() {
         // trả null và phiên vẫn dịch bình thường, chỉ không lưu lại được.
         val logSessionId = TranscriptLog.beginSession(
             mode = mode,
-            audioSource = if (source == SOURCE_CALL) "playback" else "microphone",
+            audioSource = when (source) {
+                SOURCE_CALL -> "playback"
+                // Cuộc gọi WebRTC 1-1: PCM lấy từ track remote, không phải loa/mic của máy —
+                // ghi đúng nguồn để người đọc lịch sử không tưởng là bản ghi vi phạm.
+                SOURCE_CALL_REMOTE -> "webrtc-remote-track"
+                else -> "microphone"
+            },
             sourceLang = sourceLang,
             targetLang = targetLang,
         )
@@ -225,7 +264,9 @@ class TranslationService : Service() {
         val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang, glossary)
         val report = pipeline.load()
         // Đặt trước khi mở luồng thu: runUtterance đọc cờ này cho mỗi câu.
-        capturingCall = source == SOURCE_CALL
+        // Cuộc gọi WebRTC cũng là "trong cuộc gọi": TTS phải phát trên luồng riêng để không
+        // bao giờ quay lại thành input ASR (xem RemoteAudioSink — nguồn là track remote).
+        capturingCall = source == SOURCE_CALL || source == SOURCE_CALL_REMOTE
 
         if (!report.asrOk) {
             // Nói rõ thiếu gì, ở đâu — "không nạp được model" là câu vô dụng khi cần sửa.
@@ -234,8 +275,17 @@ class TranslationService : Service() {
                     "Chép ggml-*.bin vào thư mục đó rồi thử lại."
             )
             pipeline.close()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // R2-1: nhánh này cũng chạy được GIỮA cuộc gọi, vì service được bật đúng lúc
+            // CONNECTED (CallTranslation). Rút foreground type `microphone` giữa cuộc gọi là
+            // Android 14 cắt micro của cả tiến trình → mất tiếng phía mình dù cuộc gọi vẫn
+            // "connected". Thiếu model ASR chỉ là thiếu bản dịch, không phải lý do làm hỏng
+            // cuộc gọi: báo lỗi cho UI rồi giữ nguyên service.
+            if (CallTranslation.inCall) {
+                Log.w(TAG, "thiếu model ASR cho '$sourceLang' — giữ cuộc gọi, chỉ không dịch")
+            } else {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
             return
         }
         this.pipeline = pipeline
@@ -291,10 +341,16 @@ class TranslationService : Service() {
         if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
 
         capturing = true
-        captureThread = if (source == SOURCE_CALL && projection != null) {
-            Thread({ captureLoopPlayback(projection, sourceLang) }, "lv-audio-capture").apply { start() }
-        } else {
-            Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
+        captureThread = when {
+            // Cuộc gọi WebRTC 1-1: KHÔNG mở AudioRecord, KHÔNG bật playback capture.
+            // WebRTC đã sở hữu micro qua JavaAudioDeviceModule (VOICE_COMMUNICATION) và PCM
+            // của người kia chỉ có một nguồn đúng: AudioTrackSink.onData của track remote.
+            source == SOURCE_CALL_REMOTE ->
+                Thread({ captureLoopRemote(sourceLang) }, "lv-audio-capture").apply { start() }
+            source == SOURCE_CALL && projection != null ->
+                Thread({ captureLoopPlayback(projection, sourceLang) }, "lv-audio-capture").apply { start() }
+            else ->
+                Thread({ captureLoopLocal(sourceLang) }, "lv-audio-capture").apply { start() }
         }
     }
 
@@ -416,7 +472,7 @@ class TranslationService : Service() {
         }
 
         // Dừng thu giữa câu: vẫn chấm câu đang dở thay vì nuốt mất.
-        segmenter.flush()?.let { submitUtterance(it) }
+        flushSegmenter(segmenter, "thu local")
 
         runCatching { record.stop() }
         record.release()
@@ -442,7 +498,30 @@ class TranslationService : Service() {
                 Log.w(TAG, "hàng đợi đầy — bỏ câu cũ (tổng $droppedUtterances)")
             }
         }
-        ex.execute { runUtterance(utterance) }
+        // V3-1: bản cũ gọi thẳng `ex.execute`, và đó là chỗ chết người. `stopSession()` shutdown
+        // worker TRƯỚC khi luồng thu kịp thoát (bản cũ còn không join), nên khi người dùng gác
+        // máy đúng lúc đang có câu dở, `execute` ném RejectedExecutionException **trên luồng thu**
+        // — không phải main thread, nên không có ai bắt và Android coi là crash rồi giết cả tiến
+        // trình. Mất câu cuối là chuyện nhỏ; mất tiến trình giữa cuộc gọi là chuyện lớn.
+        runCatching { ex.execute { runUtterance(utterance) } }
+            .onFailure { t ->
+                Log.w(TAG, "worker đã dừng — bỏ câu cuối (${utterance.size} mẫu): ${t.javaClass.simpleName}")
+            }
+    }
+
+    /**
+     * Chấm câu đang dở của [segmenter] rồi đẩy vào hàng đợi — dùng chung cho **cả ba** vòng thu:
+     * [captureLoopLocal], [captureLoopPlayback] và [captureLoopRemote].
+     *
+     * Vì sao phải đi qua đây thay vì gọi `segmenter.flush()` tại chỗ: đây là đoạn cuối cùng còn
+     * chạy được SAU khi `stopSession()` đã `shutdown()` worker, nên nó là nguồn
+     * `RejectedExecutionException` thứ hai (V3-1). Trước bản này chỉ nhánh remote được bọc, hai
+     * nhánh micro và playback vẫn để exception thoát ra khỏi luồng thu thường → Android giết
+     * tiến trình. Một helper cho cả ba để không nhánh nào bị bỏ sót lần sau.
+     */
+    private fun flushSegmenter(segmenter: UtteranceSegmenter, where: String) {
+        runCatching { segmenter.flush()?.let { submitUtterance(it) } }
+            .onFailure { t -> Log.w(TAG, "$where: không chấm được câu cuối: ${t.javaClass.simpleName}", t) }
     }
 
     private var droppedUtterances = 0
@@ -794,11 +873,161 @@ class TranslationService : Service() {
             carry = if (offset < pcm.size) pcm.copyOfRange(offset, pcm.size) else ByteArray(0)
         }
 
-        segmenter.flush()?.let { submitUtterance(it) }
+        flushSegmenter(segmenter, "thu âm thanh cuộc gọi")
 
         runCatching { record.stop() }
         record.release()
         Log.i(TAG, "kết thúc thu âm thanh cuộc gọi (frames=$frames)")
+    }
+
+    /**
+     * Thu tiếng của **người kia** trong cuộc gọi WebRTC 1-1 để dịch tại chỗ.
+     *
+     * Khác cả [captureLoopLocal] và [captureLoopPlayback] ở chỗ **không mở AudioRecord nào**:
+     * - Micro đã thuộc `JavaAudioDeviceModule` của WebRTC (`VOICE_COMMUNICATION` + AEC/NS phần
+     *   cứng). Mở thêm recorder thứ hai là tranh thiết bị: một trong hai bên nhận toàn số 0.
+     * - Playback capture cũng không dùng: nó thu *mọi* thứ phát ra loa, tức là thu cả bản dịch
+     *   TTS của chính app → app tự dịch lời mình, đúng thứ yêu cầu #4 cấm.
+     *
+     * PCM lấy từ [RemoteAudioSink] — sink gắn vào đúng `org.webrtc.AudioTrack` của track remote,
+     * nên chỉ chứa tiếng người kia, đã qua jitter buffer, không phụ thuộc loa/tai nghe/âm lượng.
+     *
+     * Phần nặng (downmix, hạ 48k→16k, cắt frame 20 ms) nằm ở **luồng này**, không phải audio
+     * thread của WebRTC: `onData` chỉ copy byte rồi xếp hàng.
+     */
+    private fun captureLoopRemote(sourceLang: String) {
+        val sink = RemoteAudioSink()
+        val segmenter = UtteranceSegmenter()
+        val resampler = PcmResampler()
+        val floats = FloatArray(SAMPLES_PER_FRAME)
+
+        // Nối vào track remote đã công bố (nếu UI công bố sau thì CallAudioHub.attach đẩy vào
+        // sink này; nếu công bố trước thì bind() gắn ngay).
+        CallAudioHub.bind(sink)
+        val pendingTrack = CallAudioHub.currentTrack()
+        Log.i(
+            TAG,
+            "bắt đầu nghe track remote (model '$sourceLang', track=" +
+                (pendingTrack?.let { "đã có (id=${it.id()})" } ?: "chưa có — chờ") + ")",
+        )
+
+        var frames = 0
+        var silentFrames = 0
+        var heardAudio = false
+        var waitedMs = 0L
+        var warnedNoAudio = false
+        val waitWarnMs = TRACK_WAIT_WARN_MS
+
+        // Đẩy các frame 20 ms vào bộ chia câu. Tách thành hàm cục bộ vì còn dùng lại ở lần
+        // `flush()` cuối phiên: phần đuôi ngắn hơn 320 sample không được phép bỏ (F5).
+        //
+        // [force] dành riêng cho lần flush cuối (R2-3): `stopSession()` đặt `capturing = false`
+        // TRƯỚC khi luồng này thoát, nên nếu vẫn kiểm tra `capturing` thì đuôi ≤20 ms — đúng là
+        // âm tiết cuối người kia vừa nói — bị bỏ đúng lúc cần nhất.
+        fun push(out: List<ByteArray>, force: Boolean = false) {
+            for (frame in out) {
+                if (!capturing && !force) return
+                if (isDigitalZero(frame, frame.size)) {
+                    silentFrames++
+                } else {
+                    silentFrames = 0
+                    heardAudio = true
+                }
+                // Đã có tiếng thì gỡ ghi chú "chưa nghe thấy âm thanh" cũ, nếu không nó
+                // nằm mãi cạnh một bản dịch đúng và người dùng tưởng app hỏng.
+                if (warnedNoAudio && heardAudio) {
+                    warnedNoAudio = false
+                    SessionBus.update { s ->
+                        s.copy(errorMsg = removeNote(s.errorMsg, NO_REMOTE_AUDIO_NOTE))
+                    }
+                }
+                // Frame cuối của flush có thể ngắn hơn 640 byte; đọc theo đúng độ dài
+                // thật thay vì đệm 0 cho đủ (đệm 0 = thêm im lặng giả vào câu).
+                val samples = frame.size / 2
+                PcmFrames.pcm16ToFloat(frame, frame.size, floats)
+                val startsSpeech = PcmFrames.hasSpeech(frame, frame.size)
+                val keepsSpeech = PcmFrames.hasSpeech(
+                    frame, frame.size, 0, PcmFrames.SOFT_THRESHOLD,
+                )
+                frames++
+                if (frames % 200 == 0) {
+                    Log.i(
+                        TAG,
+                        "remote: frames=$frames bytes=${sink.receivedBytes} " +
+                            "silent=$silentFrames dropped=${sink.droppedBlocks}",
+                    )
+                }
+                val utterance = segmenter.accept(
+                    if (samples == SAMPLES_PER_FRAME) floats else floats.copyOf(samples),
+                    startsSpeech,
+                    keepsSpeech,
+                )
+                if (utterance != null) submitUtterance(utterance)
+            }
+        }
+
+        try {
+            while (capturing) {
+                val block = sink.take(TAKE_TIMEOUT_MS)
+                if (block == null) {
+                    // Không có block: chưa có track, hoặc track im lặng. Chỉ nhắc MỘT lần và chỉ
+                    // khi chưa từng nghe được tiếng — im lặng giữa hai câu không phải lỗi.
+                    waitedMs += TAKE_TIMEOUT_MS
+                    if (!warnedNoAudio && !heardAudio && waitedMs >= waitWarnMs) {
+                        warnedNoAudio = true
+                        Log.w(TAG, "chưa có PCM từ track remote sau ${waitedMs} ms (track=${sink.isAttached})")
+                        SessionBus.update { s ->
+                            s.copy(errorMsg = appendNote(s.errorMsg, NO_REMOTE_AUDIO_NOTE))
+                        }
+                    }
+                    continue
+                }
+                waitedMs = 0L
+                try {
+                    // `bytes` chứ không phải pcm.size: buffer lấy từ pool có thể dài hơn block.
+                    push(resampler.feed(block.pcm, block.sampleRate, block.channels, block.bytes))
+                } catch (t: Throwable) {
+                    // F2: trước đây ngoại lệ ở đây thoát khỏi vòng lặp và giết luồng thu trong
+                    // im lặng, để lại `capturing = true` — phiên trông như đang chạy nhưng không
+                    // còn frame nào đi tiếp. Giờ: ghi log, báo lỗi lên UI và dừng phiên cho khớp
+                    // trạng thái thật, thay vì để người dùng chờ một bản dịch không bao giờ tới.
+                    Log.e(TAG, "lỗi khi xử lý PCM track remote — dừng phiên", t)
+                    SessionBus.setError("Lỗi xử lý âm thanh cuộc gọi: ${t.javaClass.simpleName}")
+                    Handler(Looper.getMainLooper()).post {
+                        if (capturing) {
+                            stopSession()
+                            // Trong cuộc gọi thì KHÔNG stopSelf: service đang giữ foreground
+                            // type `microphone` cho micro của WebRTC (F6). Huỷ service giữa cuộc
+                            // gọi là tắt micro của cả tiến trình trên Android 14.
+                            if (!CallTranslation.inCall) stopSelf()
+                        }
+                    }
+                    break
+                } finally {
+                    // Trả buffer về pool ngay cả khi resample ném: mất buffer ở đây là audio
+                    // thread phải cấp phát mới giữa lúc đang chạy.
+                    sink.recycle(block.pcm)
+                }
+            }
+        } finally {
+            // Gỡ sink khỏi track và bỏ block còn lại. KHÔNG dispose track: nó thuộc CallSession.
+            CallAudioHub.unbind(sink)
+            sink.close()
+            // F5: frame cuối ngắn hơn 320 sample vẫn nằm trong resampler. Không đẩy nốt thì đuôi
+            // câu (tới 20 ms) bị mất — với câu ngắn, đó đúng là âm tiết cuối người kia vừa nói.
+            // `force = true` vì `stopSession()` đã đặt `capturing = false` trước khi luồng này
+            // thoát, nên lần đẩy cuối sẽ bị chặn nếu không bỏ qua cờ đó (R2-3).
+            runCatching { push(resampler.flush(), force = true) }
+                .onFailure { t -> Log.w(TAG, "flush nốt frame cuối lỗi", t) }
+            // V3-1: đây chính là chỗ review vòng 3 chỉ ra — câu dở của người kia phải được chấm
+            // qua helper có bọc, không gọi thẳng `submitUtterance`.
+            flushSegmenter(segmenter, "nghe track remote")
+            Log.i(
+                TAG,
+                "kết thúc nghe track remote (frames=$frames, bytes=${sink.receivedBytes}, " +
+                    "bỏ ${sink.droppedBlocks} block, format lạ ${sink.wrongFormatBlocks})",
+            )
+        }
     }
 
     /**
@@ -908,8 +1137,16 @@ class TranslationService : Service() {
         // Đóng phiên lịch sử TRƯỚC khi dừng worker: câu cuối cùng trong hàng đợi còn có thể
         // được xử lý trong 2 s awaitTermination bên dưới, và nó cần phiên còn mở để ghi vào.
         // Vì vậy đóng sau khi worker đã cạn — xem cuối hàm.
-        captureThread?.interrupt()
+        val capture = captureThread
         captureThread = null
+        capture?.interrupt()
+        // V3-1: phải ĐỢI luồng thu thoát hẳn TRƯỚC khi shutdown worker. Bản cũ chỉ interrupt
+        // rồi bỏ tham chiếu ngay, nên luồng thu vẫn còn chạy tới `flushSegmenter` → `submitUtterance`
+        // → `ex.execute` sau khi worker đã đóng. Kể cả đã bọc runCatching thì câu dở vẫn bị bỏ,
+        // tức là mất đúng phần mà R2-3 muốn cứu. Join có hạn 500 ms: luồng thu chỉ cần thoát
+        // vòng đọc và chấm câu cuối, không có việc gì giữ nó lâu hơn.
+        runCatching { capture?.join(CAPTURE_JOIN_MS) }
+            .onFailure { t -> Log.w(TAG, "không join được luồng thu: ${t.javaClass.simpleName}") }
         // Đóng phiên chia sẻ: giữ lại sẽ để biểu tượng "đang chia sẻ" trên thanh trạng thái
         // và hệ thống có thể chặn lần bắt đầu sau.
         runCatching { projectionRef?.stop() }
@@ -947,7 +1184,16 @@ class TranslationService : Service() {
         SessionBus.setConn(ConnState.DISCONNECTED)
         // Gỡ nút nổi cùng lúc với phiên: tránh bubble mồ côi trỏ vào state đã chết.
         OverlayService.hide(this)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        // F6: giữa cuộc gọi WebRTC, micro thuộc `JavaAudioDeviceModule` của CallSession chứ không
+        // thuộc service này. Từ Android 14, rút foreground service type `microphone` là hệ thống
+        // **cắt micro của cả tiến trình** — dừng lớp dịch giữa cuộc gọi sẽ làm cuộc gọi mất tiếng
+        // phía mình. Vì thế chỉ rút foreground khi không còn cuộc gọi; lúc đó `CallTranslation`
+        // cũng đã hạ cờ `inCall` trước khi gọi tới đây.
+        if (CallTranslation.inCall) {
+            Log.i(TAG, "giữ foreground vì đang trong cuộc gọi (micro thuộc WebRTC)")
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
     }
 
     override fun onDestroy() {
@@ -1028,6 +1274,15 @@ class TranslationService : Service() {
          */
         private const val IDLE_FLUSH_MS = 1200L
 
+        /**
+         * Chờ tối đa bao lâu để luồng thu thoát hẳn khi dừng phiên (V3-1).
+         *
+         * Luồng thu chỉ có hai việc khi thoát: ra khỏi vòng `read()` và chấm câu đang dở. Cả hai
+         * đều xong trong vài chục ms; 500 ms là mức chờ rộng rãi để không bao giờ chặn main
+         * thread lâu, mà vẫn đủ để `flushSegmenter` chạy TRƯỚC khi worker bị `shutdown()`.
+         */
+        private const val CAPTURE_JOIN_MS = 500L
+
         const val ACTION_START = "com.livevoice.START"
         const val ACTION_STOP = "com.livevoice.STOP"
         const val EXTRA_HOST = "host"
@@ -1081,7 +1336,34 @@ class TranslationService : Service() {
          * so khớp sẽ trượt và cảnh báo lại dính lại.
          */
         private const val NO_CALL_AUDIO_NOTE =
-            "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng nào " +
-                "cho phép; hãy chắc là loa đang mở và người kia đang nói."
+            "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng phát " +
+                "theo dạng media/game; tiếng cuộc gọi (Telegram, Zalo, Messenger…) bị chặn nên " +
+                "app không bao giờ nhận được. Hãy bật loa ngoài rồi chuyển nguồn sang " +
+                "“Micro của máy”."
+
+        /**
+         * Cuộc gọi WebRTC 1-1 (P2P): PCM lấy từ `org.webrtc.AudioTrack` của track remote.
+         *
+         * Vì sao là nguồn **riêng** chứ không dùng lại [SOURCE_CALL]: `SOURCE_CALL` là đường
+         * playback-capture cho app gọi khác (Meet/Zalo) — nó mở AudioRecord và cần
+         * MediaProjection. Cuộc gọi WebRTC thì ngược lại: micro đã thuộc WebRTC, không được mở
+         * recorder thứ hai, và tiếng người kia lấy thẳng từ track đã giải mã.
+         */
+        const val SOURCE_CALL_REMOTE = "call-remote"
+
+        /** Nhịp chờ block PCM ở luồng ASR — cũng là bước cộng dồn khi track im lặng. */
+        private const val TAKE_TIMEOUT_MS = 200L
+
+        /** 15 s chưa nhận được PCM nào từ track remote thì nhắc (không kết luận hỏng). */
+        private const val TRACK_WAIT_WARN_MS = 15_000L
+
+        /**
+         * Cảnh báo riêng cho track remote. Không dùng [NO_CALL_AUDIO_NOTE] vì câu đó nói về
+         * chia sẻ âm thanh hệ thống — với cuộc gọi WebRTC thì sai hướng dẫn: người dùng không
+         * phải mở loa hay cấp MediaProjection, mà là chưa có kết nối/đối phương chưa nói.
+         */
+        private const val NO_REMOTE_AUDIO_NOTE =
+            "Chưa nhận được tiếng của người kia. Kiểm tra kết nối cuộc gọi (đã CONNECTED chưa) " +
+                "và thử nói vài câu."
     }
 }

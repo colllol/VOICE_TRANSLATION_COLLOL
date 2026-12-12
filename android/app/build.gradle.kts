@@ -73,6 +73,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
+    // WebRTC cho cuoc goi 1-1 audio-only (docs/WEBRTC-DECISION.md §1).
+    // io.github.webrtc-sdk:android la ban maintained cua org.webrtc tren Maven Central,
+    // BSD-3-Clause; AAR chi dong goi .so arm64 vi defaultConfig.ndk.abiFilters o tren.
+    // Trao doi SDP thu cong (khong trickle ICE), TURN chi dung khi P2P that bai.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
+
     // MT on-device: :mtcore là Kotlin/JVM thuần (tokenizer + decode loop), ORT lấy từ AAR
     // Android. :mtcore khai báo ORT là compileOnly nên không trùng class/native lib.
     implementation(project(":mtcore"))

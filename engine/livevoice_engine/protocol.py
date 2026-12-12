@@ -180,6 +180,36 @@ def mt_final(
     }
 
 
+def mt_partial(
+    session_id: str,
+    lane: str,
+    utterance_id: str,
+    text: str,
+    stable_text: str,
+    src_lang: str,
+    tgt_lang: str,
+    mt_ms: int,
+) -> dict[str, Any]:
+    """Bản dịch tạm của phần chữ đã ổn định, gửi **trong khi người kia còn nói**.
+
+    ``text`` là bản dịch của ``stableText``; ``stableText`` là tiền tố mà hai lần
+    giải mã liên tiếp đồng ý (LocalAgreement-2) nên không bị sửa lại về sau.
+    Client phải coi đây là bản nháp: cập nhật chữ hiển thị, **không** ghi vào
+    nhật ký hội thoại và **không** đọc lên.
+    """
+    return {
+        "type": "mt.partial",
+        "sessionId": session_id,
+        "lane": lane,
+        "utteranceId": utterance_id,
+        "text": text,
+        "stableText": stable_text,
+        "srcLang": src_lang,
+        "tgtLang": tgt_lang,
+        "mtMs": mt_ms,
+    }
+
+
 def tts_chunk(
     session_id: str,
     lane: str,

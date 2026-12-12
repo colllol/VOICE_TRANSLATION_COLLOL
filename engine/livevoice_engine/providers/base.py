@@ -110,6 +110,9 @@ class ProviderSet:
     mt: Mt
     tts: Tts
     hear: Hear | None = None
+    #: ASR phụ chỉ dùng cho chữ tạm. Khác model với ``asr`` vì partial phải xong
+    #: trong một nhịp ngắn hơn khoảng cách giữa hai lần gửi.
+    asr_partial: Asr | None = None
 
     def describe(self) -> dict[str, str]:
         out = {

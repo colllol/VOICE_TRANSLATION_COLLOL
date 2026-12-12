@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from typing import Callable
 
@@ -21,14 +22,17 @@ from ..protocol import (
     ERR_UNSUPPORTED_LANG,
     SAMPLE_RATE,
     asr_final,
+    asr_partial,
     encode_pcm,
     error,
     metrics,
     mt_final,
+    mt_partial,
     tts_chunk,
 )
 from ..adaptive.controller import AdaptiveController
 from ..providers.base import ProviderSet, ProviderUnavailable
+from .partial import appended_text, committed_text, has_energy
 from .segmenter import Segmenter, Utterance
 
 log = logging.getLogger(__name__)
@@ -66,10 +70,25 @@ class LaneWorker:
             hangover_ms=settings.vad_hangover_ms,
             min_speech_ms=settings.vad_min_speech_ms,
             max_utterance_ms=settings.vad_max_utterance_ms,
+            pre_roll_frames=max(0, settings.vad_pre_roll_ms // 20),
         )
         self._utterance_seq = 0
         # Bộ điều khiển tier riêng cho lane này; ngân sách lấy từ settings.
         self.adaptive = AdaptiveController(budget_ms=settings.budget_ms)
+
+        # --- chữ tạm (partial) -------------------------------------------
+        # `_partial_gen` tăng mỗi lần câu bị chốt hoặc bắt đầu lại: một lượt giải mã
+        # đang chạy dở khi câu kết thúc phải **bị bỏ**, nếu không chữ tạm của câu cũ
+        # sẽ hiện đè lên bản dịch cuối của câu mới.
+        self._partial_buf = bytearray()
+        self._partial_task: asyncio.Task | None = None
+        self._partial_last_dispatch = 0.0
+        self._partial_prev = ""
+        self._partial_stable = ""
+        self._partial_gen = 0
+        # OPUS-MT/Marian giữ session ONNX dùng chung; gọi translate từ hai thread
+        # (partial và bản cuối) cùng lúc là tranh tài nguyên không an toàn.
+        self._mt_lock = threading.Lock()
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
@@ -82,12 +101,119 @@ class LaneWorker:
             except Exception as exc:  # noqa: BLE001 - frame hỏng thì bỏ, không chết lane
                 self.emit(error("BAD_MESSAGE", str(exc)))
                 continue
+            self._feed_partial(loop, pcm)
             utterance = await loop.run_in_executor(None, self.segmenter.feed, pcm)
             if utterance is not None:
+                self._reset_partial()
                 await loop.run_in_executor(None, self.process, utterance)
+
+    # ------------------------------------------------------------------
+    # Chữ tạm: giải mã phần đã nói trong lúc người kia vẫn đang nói.
+    # ------------------------------------------------------------------
+    def _feed_partial(self, loop: asyncio.AbstractEventLoop, pcm: bytes) -> None:
+        """Gom frame và gửi một lượt giải mã tạm khi đủ điều kiện.
+
+        Không bao giờ chờ ở đây: nếu lượt trước chưa xong thì bỏ lượt này. Chờ sẽ
+        đẩy độ trễ của cả lane, mà mục tiêu của partial là **giảm** độ trễ.
+        """
+        if not self.settings.partial_enabled or self.providers.asr_partial is None:
+            return
+        self._partial_buf.extend(pcm)
+        cap = max(1, self.settings.partial_max_window_ms) * 32  # 16 kHz s16 = 32 B/ms
+        if len(self._partial_buf) > cap:
+            del self._partial_buf[: len(self._partial_buf) - cap]
+        if self._partial_task is not None and not self._partial_task.done():
+            return
+        if len(self._partial_buf) // 32 < self.settings.partial_min_ms:
+            return
+        now = time.monotonic()
+        if (now - self._partial_last_dispatch) * 1000 < self.settings.partial_interval_ms:
+            return
+        snapshot = bytes(self._partial_buf)
+        if not has_energy(snapshot):
+            return
+        self._partial_last_dispatch = now
+        self._partial_gen += 1
+        gen = self._partial_gen
+        self._partial_task = loop.create_task(
+            self._partial_pass(snapshot, f"{self.lane}-p{gen}", gen)
+        )
+
+    async def _partial_pass(self, pcm: bytes, utterance_id: str, gen: int) -> None:
+        loop = asyncio.get_running_loop()
+        t_pass = time.perf_counter()
+        asr = self.providers.asr_partial
+        if asr is None:
+            return
+        words_fn = getattr(asr, "transcribe_words", None)
+        if words_fn is None:
+            return
+        audio_ms = len(pcm) // 32
+        try:
+            words, lang = await loop.run_in_executor(
+                None, words_fn, pcm, SAMPLE_RATE, self.src_lang or None
+            )
+        except Exception:  # noqa: BLE001 - partial hỏng không được giết lane
+            log.debug("partial asr lỗi", exc_info=True)
+            return
+        if gen != self._partial_gen:
+            log.info("partial bỏ: câu đã chốt trong lúc giải mã (audioMs=%d)", audio_ms)
+            return  # câu đã chốt trong lúc giải mã
+        text = committed_text(words, audio_ms, self.settings.partial_lag_ms, self._partial_stable)
+        delta = appended_text(self._partial_stable, text)
+        log.info("partial pass audioMs=%d commit=%r delta=%r", audio_ms, text, delta)
+        if not delta:
+            return
+        self._partial_stable = text
+        self.emit(asr_partial(self.session_id, self.lane, utterance_id, text, lang))
+
+        if not self.providers.mt.supports(lang, self.tgt_lang):
+            return
+        try:
+            # Dịch cả chuỗi đã chốt chứ không chỉ phần mới: MT không ghép được từng
+            # mẩu rời mà cần cả câu làm ngữ cảnh. Phần chữ mới hiện ra nhờ so sánh
+            # bản dịch với bản dịch trước đó.
+            mt_res = await loop.run_in_executor(
+                None, self._translate_locked, text, lang, self.tgt_lang
+            )
+        except Exception:  # noqa: BLE001
+            log.debug("partial mt lỗi", exc_info=True)
+            return
+        if gen != self._partial_gen:
+            return
+        out = (mt_res.text or "").strip()
+        if not out:
+            return
+        payload = mt_partial(
+            self.session_id,
+            self.lane,
+            utterance_id,
+            out,
+            text,
+            lang,
+            self.tgt_lang,
+            mt_res.elapsed_ms,
+        )
+        # Thời gian của cả lượt tạm (ASR + MT) — con số nói đúng "trễ bao lâu kể từ
+        # lúc từ vừa rồi được nói xong", tách khỏi asrMs/mtMs của bản cuối.
+        payload["partialMs"] = int((time.perf_counter() - t_pass) * 1000)
+        payload["partialAudioMs"] = audio_ms
+        self.emit(payload)
+
+    def _translate_locked(self, text: str, src_lang: str, tgt_lang: str):
+        with self._mt_lock:
+            return self.providers.mt.translate(text, src_lang, tgt_lang)
+
+    def _reset_partial(self) -> None:
+        self._partial_gen += 1
+        self._partial_buf.clear()
+        self._partial_prev = ""
+        self._partial_stable = ""
+        self._partial_last_dispatch = 0.0
 
     def flush(self) -> None:
         """Phát nốt cụm đang giữ khi phiên dừng."""
+        self._reset_partial()
         utterance = self.segmenter.flush()
         if utterance is not None:
             self.process(utterance)
@@ -199,7 +325,7 @@ class LaneWorker:
             return None
 
         try:
-            mt_res = self.providers.mt.translate(text, asr_res.lang, self.tgt_lang)
+            mt_res = self._translate_locked(text, asr_res.lang, self.tgt_lang)
         except ProviderUnavailable as exc:
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
             return None

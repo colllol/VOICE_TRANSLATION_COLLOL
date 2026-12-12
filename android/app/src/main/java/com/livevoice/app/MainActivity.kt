@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livevoice.app.asr.AsrModels
+import com.livevoice.app.call.CallLoopbackSelfTest
 import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
@@ -90,6 +91,12 @@ import com.livevoice.app.ui.SettingsTab
 import com.livevoice.app.ui.SummaryTab
 import com.livevoice.app.ui.pressScale
 import com.livevoice.app.ui.staggerIn
+
+/**
+ * Intent extra kích hoạt bài self-test WebRTC loopback (chỉ có tác dụng ở bản debug):
+ * `adb shell am start -n com.livevoice.app/.MainActivity --es lv_selftest webrtc-loopback`.
+ */
+private const val EXTRA_SELFTEST = "lv_selftest"
 
 /**
  * Màn hình chính — khung kiểu Xiaomi Game Space:
@@ -142,6 +149,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Self-test WebRTC loopback: CHỈ tồn tại ở bản debug (kiểm bằng FLAG_DEBUGGABLE của
+        // chính APK), kích hoạt bằng intent extra riêng, không có UI và không ảnh hưởng đường
+        // chạy bình thường. Xem CallLoopbackSelfTest để biết cách đọc kết quả trong logcat.
+        CallLoopbackSelfTest.maybeStart(this, intent?.getStringExtra(EXTRA_SELFTEST))
         // Mở database lịch sử sớm để tab LỊCH SỬ có dữ liệu ngay lần vẽ đầu, và để phiên mồ côi
         // của lần chạy trước được đánh dấu interrupted (xem TranscriptLog.beginSession).
         TranscriptLog.init(this)
@@ -572,9 +583,10 @@ private fun TranslateScreen(
                     ) { source = TranslationService.SOURCE_CALL }
                     if (source == TranslationService.SOURCE_CALL) {
                         Text(
-                            "Bấm Bắt đầu rồi đồng ý hộp thoại \"Bắt đầu ghi hoặc chia sẻ\" của " +
-                                "hệ thống. Android bắt buộc phải có sự đồng ý này mới cho đọc " +
-                                "tiếng của ứng dụng khác; app không ghi màn hình, chỉ lấy âm thanh.",
+                            "Chỉ dùng được với ứng dụng phát tiếng dạng media/game (YouTube, " +
+                                "trình duyệt, app xem phim). Android chặn tiếng cuộc gọi của " +
+                                "Telegram/Zalo/Messenger nên nguồn này sẽ không nghe thấy gì khi " +
+                                "đang gọi. Với cuộc gọi, hãy bật loa ngoài và chọn “Micro của máy”.",
                             fontSize = 12.sp, color = GsTheme.textSecondary,
                         )
                     }

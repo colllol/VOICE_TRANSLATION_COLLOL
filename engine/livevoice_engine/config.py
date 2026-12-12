@@ -62,6 +62,11 @@ class Settings:
     # ``small`` = 0,1303 còn ``PhoWhisper-small`` = 0,0000. Fixture là audio TTS nên con
     # số này chỉ để so hai model với nhau, không dùng để công bố chất lượng tuyệt đối.
     asr_model_vi: str = field(default_factory=lambda: _env("LV_ASR_MODEL_VI", ""))
+    # Beam search riêng cho nhánh tiếng Việt. Đo trên ``vi_02``/``vi_03`` (PhoWhisper-base,
+    # int8, CPU 8 lõi): beam=1 giải mã 858/1011 ms nhưng **nuốt mất từ đầu câu**
+    # ("cuộc họp" -> "học"); beam=2 tốn thêm ~150/54 ms và trả lại đúng từ đầu. Beam=5
+    # không tốt hơn beam=2 mà chậm hơn, nên 2 là mức đủ.
+    asr_beam_size_vi: int = field(default_factory=lambda: _env_int("LV_ASR_BEAM_VI", 2))
     # Optional latency profile. Empty keeps the accuracy-first defaults above.
     speed_profile: str = field(default_factory=lambda: _env("LV_SPEED_PROFILE", "").strip().lower())
 
@@ -72,8 +77,24 @@ class Settings:
         return self.asr_model
 
     def effective_asr_model_vi(self) -> str:
-        """Model riêng cho tiếng Việt; rỗng nghĩa là không định tuyến."""
-        return self.asr_model_vi.strip()
+        """Model riêng cho tiếng Việt; rỗng nghĩa là không định tuyến.
+
+        Ở profile ``fast``, ``asr_model`` chung bị hạ xuống ``base`` cho mọi ngôn ngữ.
+        Với tiếng Việt thì dùng ``PhoWhisper-base`` thay vì ``whisper base`` đa ngữ:
+        cùng cỡ tham số, cùng tốc độ đo được (897/977 ms cho 3,29/3,48 s audio) nhưng
+        chữ đúng hơn hẳn (``dời sang ba giờ chiều mai`` so với ``dựa săng 3 giờ chụp
+        máy``). Đây là mặc định chỉ của profile ``fast``; muốn tắt thì đặt
+        ``LV_ASR_MODEL_VI`` thành giá trị khác.
+        """
+        explicit = self.asr_model_vi.strip()
+        if explicit:
+            return explicit
+        if (
+            self.speed_profile == "fast"
+            and os.environ.get("LV_ASR_MODEL_VI", "").strip() == ""
+        ):
+            return "diepho/PhoWhisper-base-ct2"
+        return ""
 
     def effective_mt_max_new_tokens(self) -> int:
         """Bound short fast-profile translations without changing normal defaults."""
@@ -93,6 +114,38 @@ class Settings:
     vad_min_speech_ms: int = field(default_factory=lambda: _env_int("LV_VAD_MIN_SPEECH_MS", 200))
     vad_max_utterance_ms: int = field(
         default_factory=lambda: _env_int("LV_VAD_MAX_UTTERANCE_MS", 12000)
+    )
+
+    # Chữ tạm (streaming partial): giải mã phần đã nói trong lúc người kia vẫn nói.
+    # Không có nó, bản dịch chỉ có thể tới sau khi câu kết thúc nên sàn độ trễ là
+    # hangover + RTF × độ dài câu (đo được 1,5 s trên PC, 2,5 s với model `base`).
+    #
+    # Mặc định TẮT: đo trên PC cho thấy mỗi lượt giải mã 0,9 s audio tốn ~1,0 s CPU
+    # (RTF ≈ 1,1 với `base` int8), nên lượt giải mã chỉ xong sau khi câu đã kết thúc
+    # và bị huỷ — chữ tạm đầu tiên hiện ở ~1,8 s tính từ lúc bắt đầu nói, đồng thời
+    # làm bản cuối chậm đi ~260 ms vì tranh CPU. Chỉ bật khi ASR là streaming thật
+    # (sherpa-onnx/zipformer) hoặc chạy trên GPU.
+    # Số mili-giây audio im lặng giữ lại **trước** khung được VAD coi là bắt đầu nói.
+    # 40 ms (2 khung) là quá ngắn: Silero chỉ báo nói sau 1-3 khung nên phần đầu bị cắt
+    # mất phụ âm đầu và ASR mất luôn tiếng đầu câu — đo trên ``vi_02``: mất "cuộc họp"
+    # thành "học". 200 ms lấy lại được từ đầu mà không làm tăng độ trễ (audio đó đã có
+    # trong buffer, chỉ là trước đây bị vứt đi).
+    vad_pre_roll_ms: int = field(default_factory=lambda: _env_int("LV_VAD_PRE_ROLL_MS", 200))
+
+    partial_enabled: bool = field(default_factory=lambda: _env_bool("LV_PARTIAL", False))
+    # Rỗng = dùng lại chính model của bản cuối. Model riêng (ví dụ `tiny`) chạy
+    # nhanh hơn nhưng trên tiếng Việt chữ tạm sai nhiều tới mức không dùng được.
+    partial_model: str = field(default_factory=lambda: _env("LV_PARTIAL_MODEL", ""))
+    # Nhịp gửi một lượt giải mã. Ngắn hơn thời gian giải mã thì các lượt sau bị bỏ
+    # (không xếp hàng) — hằng số này chỉ là nhịp tối thiểu.
+    partial_interval_ms: int = field(default_factory=lambda: _env_int("LV_PARTIAL_INTERVAL_MS", 400))
+    partial_min_ms: int = field(default_factory=lambda: _env_int("LV_PARTIAL_MIN_MS", 900))
+    # Ngữ cảnh bên phải bắt buộc trước khi một từ được chốt. Đây là tham số đánh
+    # đổi duy nhất giữa "hiện sớm" và "chữ không bị đổi": 600 ms là mức nhỏ nhất
+    # còn giữ được chuỗi từ chốt đơn điệu trên fixtures.
+    partial_lag_ms: int = field(default_factory=lambda: _env_int("LV_PARTIAL_LAG_MS", 600))
+    partial_max_window_ms: int = field(
+        default_factory=lambda: _env_int("LV_PARTIAL_MAX_WINDOW_MS", 6000)
     )
 
     # Lưu trữ
