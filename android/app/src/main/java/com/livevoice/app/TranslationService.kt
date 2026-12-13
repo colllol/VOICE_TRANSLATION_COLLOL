@@ -89,6 +89,12 @@ class TranslationService : Service() {
     private var pipeline: OnDevicePipeline? = null
 
     /**
+     * Handler của main looper: `pipeline.load()` chạy ở thread `lv-pipeline-load`, phần còn lại
+     * của phiên (AudioRecord, [SessionBus], luồng thu) phải quay về main thread.
+     */
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
      * OD-4: engine TTS hệ thống, null khi người dùng tắt đọc hoặc khởi tạo hỏng.
      * Ghi từ thread `lv-tts-init`, đọc từ thread worker → phải @Volatile để không đọc
      * phải giá trị cũ đã cache.
@@ -262,7 +268,70 @@ class TranslationService : Service() {
             Log.i(TAG, "glossary: ${glossary.size} mục từ (bỏ ${glossary.rejected})")
         }
         val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang, glossary)
-        val report = pipeline.load()
+        // Số hiệu phiên lấy TRƯỚC khi nạp model, và chỉ tăng đúng một lần cho mỗi phiên.
+        // `load()` chặn 500–900 ms (lâu hơn khi cache nguội) nên người dùng có thể bấm Dừng
+        // trong lúc chờ; callback nạp xong so số hiệu này để biết phiên đã bị huỷ.
+        val gen = ++sessionGen
+        // Nạp model ở thread riêng: trước đây `load()` chạy thẳng trên main thread ngay từ
+        // `onStartCommand` — mở whisper.cpp rồi Marian ONNX ở đó đủ để ANR khi bấm Bắt đầu.
+        Thread({
+            val t0 = SystemClock.elapsedRealtime()
+            val report = runCatching { pipeline.load() }.getOrElse { e ->
+                Log.e(TAG, "pipeline.load hỏng", e)
+                null
+            }
+            Log.i(
+                TAG,
+                "pipeline.load ${SystemClock.elapsedRealtime() - t0} ms trên ${Thread.currentThread().name}",
+            )
+            mainHandler.post {
+                if (gen != sessionGen) {
+                    // Người dùng đã bấm Dừng trong lúc nạp ([stopSession] đã tăng sessionGen).
+                    // Đóng pipeline vừa nạp rồi thoát: KHÔNG mở AudioRecord, KHÔNG chạm
+                    // SessionBus — phiên này đã bị huỷ, mở micro lúc này là thu tiếng vô chủ.
+                    runCatching { pipeline.close() }
+                    Log.i(TAG, "nạp xong nhưng phiên đã dừng — đóng pipeline, không mở micro")
+                    return@post
+                }
+                if (report == null) {
+                    // Nạp ném ngoại lệ (thiếu file, ONNX hỏng…): báo lỗi rồi dọn đúng như nhánh
+                    // thiếu model ASR bên dưới, kể cả trường hợp đang trong cuộc gọi.
+                    SessionBus.setError("Không nạp được model.")
+                    runCatching { pipeline.close() }
+                    if (CallTranslation.inCall) {
+                        Log.w(TAG, "nạp model hỏng — giữ cuộc gọi, chỉ không dịch")
+                    } else {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                    return@post
+                }
+                continueLocalSession(
+                    pipeline, report, sourceLang, targetLang, source, projection, ttsOn, gen,
+                )
+            }
+        }, "lv-pipeline-load").apply { isDaemon = true; start() }
+    }
+
+    /**
+     * Phần còn lại của phiên `local`, chạy trên main thread SAU khi [OnDevicePipeline.load] xong.
+     *
+     * Vì sao tách hàm: `load()` phải chạy ở thread `lv-pipeline-load` (xem [startLocalSession]),
+     * còn từ đây trở đi mới được mở AudioRecord và cập nhật [SessionBus].
+     *
+     * [gen] là số hiệu phiên đã lấy trước khi nạp; [initTts] dùng nó để bỏ cuộc khi người dùng
+     * đã dừng hoặc mở phiên khác trong lúc chờ engine TTS.
+     */
+    private fun continueLocalSession(
+        pipeline: OnDevicePipeline,
+        report: OnDevicePipeline.LoadReport,
+        sourceLang: String,
+        targetLang: String,
+        source: String,
+        projection: MediaProjection?,
+        ttsOn: Boolean,
+        gen: Int,
+    ) {
         // Đặt trước khi mở luồng thu: runUtterance đọc cờ này cho mỗi câu.
         // Cuộc gọi WebRTC cũng là "trong cuộc gọi": TTS phải phát trên luồng riêng để không
         // bao giờ quay lại thành input ASR (xem RemoteAudioSink — nguồn là track remote).
@@ -271,7 +340,8 @@ class TranslationService : Service() {
         if (!report.asrOk) {
             // Nói rõ thiếu gì, ở đâu — "không nạp được model" là câu vô dụng khi cần sửa.
             SessionBus.setError(
-                "Thiếu model nhận dạng cho '$sourceLang' trong ${asrDir.absolutePath}. " +
+                "Thiếu model nhận dạng cho '$sourceLang' trong " +
+                    "${OnDevicePipeline.asrDir(filesDir).absolutePath}. " +
                     "Chép ggml-*.bin vào thư mục đó rồi thử lại."
             )
             pipeline.close()
@@ -297,10 +367,8 @@ class TranslationService : Service() {
         // tiếng. Tách thread: thu tiếng và dịch chạy ngay; TTS bật sau nếu engine trả lời.
         // Hỏng TTS không chặn phiên dịch — chữ vẫn là kết quả chính.
         if (ttsOn) {
-            val gen = ++sessionGen
+            // [gen] đã tăng trước khi nạp model — không tăng lại ở đây, mỗi phiên đúng một lần.
             Thread({ initTts(targetLang, gen) }, "lv-tts-init").apply { isDaemon = true; start() }
-        } else {
-            sessionGen++
         }
         val ttsNote: String? = null
 
@@ -1138,6 +1206,10 @@ class TranslationService : Service() {
     // ---------------------------------------------------------- LIFECYCLE ----
 
     private fun stopSession() {
+        // Tăng số hiệu phiên TRƯỚC khi đóng bất cứ thứ gì: nếu `pipeline.load()` đang chạy ở
+        // thread `lv-pipeline-load`, callback nạp xong phải thấy số hiệu đã đổi để đóng pipeline
+        // và KHÔNG mở AudioRecord sau khi người dùng đã bấm Dừng (xem [startLocalSession]).
+        sessionGen++
         capturing = false
         // Đóng phiên lịch sử TRƯỚC khi dừng worker: câu cuối cùng trong hàng đợi còn có thể
         // được xử lý trong 2 s awaitTermination bên dưới, và nó cần phiên còn mở để ghi vào.
