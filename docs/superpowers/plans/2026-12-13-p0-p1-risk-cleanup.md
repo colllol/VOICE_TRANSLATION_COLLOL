@@ -10,6 +10,20 @@
 
 **Spec:** `docs/REVIEW-IMPROVEMENT-PLAN.md` (bản rà §2, §3, §5) — plan này chỉ thực thi các mục P0/P1 ở đó.
 
+## Trạng thái
+
+| Task | Trạng thái | Commit |
+|---|---|---|
+| T1 android — timestamp Long, đếm frame rơi, xóa dead path | ✅ xong, 154 test android xanh | `f2fc970` |
+| T2 engine — NLLB ra khỏi chain `auto`, THIRD-PARTY-NOTICES | ✅ xong, pytest xanh | `38d940f` |
+| T3 engine — chốt baseline ASR tiếng Việt | ✅ xong, **giữ** auto-route sau khi đo thêm whisper `base` đa ngữ (0,7000 vs 0,1000 ở `vi_02`) | `17cfcc4` |
+| T4 android — `pipeline.load()` ra khỏi main thread | ✅ xong, 154 test android xanh; **chưa** kiểm trên máy thật | `3d528e0` |
+| T5 probe Shizuku `REMOTE_SUBMIX` | ⬜ chưa làm — cần người dùng gọi thật + quyền shell | — |
+
+Việc còn lại sau plan này, theo `docs/REVIEW-IMPROVEMENT-PLAN.md`: T5, rồi ngưỡng
+`LV_VAD_HANGOVER_MS`/`LV_VAD_MIN_SPEECH_MS` và bộ lọc hallucination trên cụm ngắn
+(`vi_01` sai vì VAD cắt còn 1,00 s, không phải vì model).
+
 ## Global Constraints
 
 - Nhánh làm việc: `voice-plugin-v2`, worktree `D:\Documents\GitHub\VOICE_TRANSLATION_PLUGIN`. Không tạo nhánh mới.
