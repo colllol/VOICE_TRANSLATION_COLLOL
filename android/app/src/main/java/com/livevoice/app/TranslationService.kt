@@ -718,6 +718,9 @@ class TranslationService : Service() {
     private fun captureLoopWs(lane: String, ws: WsClient) {
         val record = openRecord() ?: return
         val frame = ByteArray(BYTES_PER_FRAME)
+        // Bộ đếm sống đúng một phiên thu: dựng ở đây thì "reset khi bắt đầu phiên" là hệ quả
+        // tự nhiên của vòng đời, không cần thêm hàm reset.
+        val frameStats = FrameStats()
         record.startRecording()
         Log.i(TAG, "bắt đầu thu: lane=$lane, ${SAMPLE_RATE}Hz mono")
 
@@ -732,13 +735,19 @@ class TranslationService : Service() {
             val pcm = if (n == BYTES_PER_FRAME) frame else frame.copyOf(n)
             val vad = PcmFrames.hasSpeech(pcm, n)
             val tMs = SystemClock.elapsedRealtime()
-            ws.sendFrame(pcm, lane, seq, tMs, vad)
+            // Ghi lại kết quả gửi: buffer WS đầy thì `send` trả false, trước đây bị bỏ qua nên
+            // frame rơi im lặng — người dùng chỉ thấy "dịch thiếu chữ".
+            val ok = ws.sendFrame(pcm, lane, seq, tMs, vad)
+            frameStats.onSend(ok)
             seq++
+            // Mỗi 500 frame (20 ms/frame ≈ 10 s) một dòng log: đủ dày để truy lúc sự cố,
+            // không đủ dày để làm ngập logcat.
+            if (seq % 500 == 0) Log.i(TAG, "ws ${frameStats.summary()}")
         }
 
         runCatching { record.stop() }
         record.release()
-        Log.i(TAG, "kết thúc thu (seq=$seq)")
+        Log.i(TAG, "kết thúc thu (seq=$seq, ws ${frameStats.summary()})")
     }
 
     // -------------------------------------------------- CALL AUDIO (Meet) ----
@@ -1033,19 +1042,19 @@ class TranslationService : Service() {
     /**
      * Mở AudioRecord đọc âm thanh phát ra.
      *
-     * Vì sao phải thử nhiều cấu hình thay vì một: `AudioService.isPolicyRegisterAllowed`
+     * Vì sao phải thử nhiều tần số thay vì một: 16 kHz có thể bị từ chối khi nguồn là âm
+     * thanh hệ thống, nên thử từ tần số thấp tới tần số thiết bị rồi mới bỏ cuộc.
+     *
+     * Cấu hình usage chỉ còn một: `AudioPlaybackCaptureConfiguration` của AOSP chỉ chấp nhận
+     * MEDIA/GAME/UNKNOWN, mọi usage khác ném `IllegalArgumentException` ngay trong `build()`,
+     * nên nhánh VOICE_COMMUNICATION cũ không bao giờ dựng được — xem comment trong hàm.
+     *
+     * Còn lý do phải tránh rule voice-communication: `AudioService.isPolicyRegisterAllowed`
      * (AOSP, android14+) chỉ cấp phép đăng ký AudioMix khi mix không đòi quyền hệ thống.
-     * Nếu mix có rule khớp `USAGE_VOICE_COMMUNICATION` mà route flag không phải
+     * Mix có rule khớp voice-communication mà route flag không phải
      * `LOOP_BACK_RENDER` thì nó bật cờ requireModifyRouting → đòi `MODIFY_AUDIO_ROUTING`,
      * quyền chỉ app hệ thống có, nên `AudioRecord.Builder` ném
      * "could not register audio policy" và ta mất luôn cả tiếng media.
-     *
-     * Vì vậy thử lần lượt:
-     *   1) MEDIA + UNKNOWN + GAME — đủ cho Chrome/YouTube/file WAV, không đụng rule
-     *      voice-communication nên đăng ký được bằng quyền MediaProjection thường;
-     *   2) thêm VOICE_COMMUNICATION — chỉ dùng được khi máy cấp
-     *      CAPTURE_VOICE_COMMUNICATION_OUTPUT (máy thường không có), nên đây là phương án
-     *      dự phòng và ta ghi log rõ nó hỏng vì lý do gì.
      */
     private fun openPlaybackRecord(projection: MediaProjection): AudioRecord? {
         // Loại chính app này khỏi mix thu: loa đọc bản dịch (AudioPlayer dùng USAGE_MEDIA ở
@@ -1053,6 +1062,10 @@ class TranslationService : Service() {
         // chính bản dịch của mình và dịch vòng tròn. Đường TTS on-device đã tách sang
         // STREAM_NOTIFICATION, nhưng excludeUid là chốt chặn cho mọi nguồn phát nội bộ khác.
         val selfUid = Process.myUid()
+        // Đã bỏ nhánh voice-communication (2026-12-12): AOSP chỉ chấp nhận
+        // MEDIA/GAME/UNKNOWN trong AudioPlaybackCaptureConfiguration, mọi usage khác ném
+        // IllegalArgumentException ngay khi build. Đo thật lúc Telegram đang gọi:
+        // frames=1000 silent=1000 — xem .agent-teams/reports/telegram-live-call.md.
         val makers = listOf<() -> AudioPlaybackCaptureConfiguration>(
             {
                 AudioPlaybackCaptureConfiguration.Builder(projection)
@@ -1062,16 +1075,8 @@ class TranslationService : Service() {
                     .excludeUid(selfUid)
                     .build()
             },
-            {
-                AudioPlaybackCaptureConfiguration.Builder(projection)
-                    .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                    .excludeUid(selfUid)
-                    .build()
-            },
         )
-        val labels = arrayOf("media+unknown+game", "voice_comm+media+unknown")
+        val labels = arrayOf("media+unknown+game")
 
         // 16 kHz có thể bị từ chối khi nguồn là âm thanh hệ thống, nên thử từ tần số thấp
         // tới tần số thiết bị rồi mới bỏ cuộc — hạ tần số sau đó vẫn rẻ hơn là không thu được.

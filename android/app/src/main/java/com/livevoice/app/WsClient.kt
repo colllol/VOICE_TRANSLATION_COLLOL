@@ -57,11 +57,16 @@ class WsClient(
         webSocket = client.newWebSocket(req, listener)
     }
 
-    /** Gửi 1 frame PCM (640 B) lên lane tương ứng. An toàn khi socket chưa mở (bỏ qua). */
-    fun sendFrame(pcm: ByteArray, lane: String, seq: Int, tMs: Long, vad: Boolean) {
-        val ws = webSocket ?: return
+    /**
+     * Gửi 1 frame PCM (640 B) lên lane tương ứng.
+     *
+     * Trả `false` khi socket chưa mở hoặc OkHttp từ chối nhận (buffer gửi đầy). Người gọi
+     * phải đếm số lần `false` này — bỏ qua thì frame rơi mà không ai biết.
+     */
+    fun sendFrame(pcm: ByteArray, lane: String, seq: Int, tMs: Long, vad: Boolean): Boolean {
+        val ws = webSocket ?: return false
         val payload = jsonAudioFrame(sessionId, lane, seq, tMs, vad, pcm)
-        ws.send(payload)
+        return ws.send(payload)
     }
 
     fun stop() {

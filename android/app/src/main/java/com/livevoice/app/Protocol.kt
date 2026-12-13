@@ -79,13 +79,18 @@ fun jsonSessionStart(
 fun jsonAudioFrame(
     sessionId: String, lane: String, seq: Int, tMs: Long, vad: Boolean, pcm: ByteArray,
 ): String {
-    val b64 = Base64.encodeToString(pcm, Base64.NO_WRAP)
+    // `java.util.Base64` thay cho `android.util.Base64.NO_WRAP`: cùng bảng chữ, cùng cách
+    // đệm '=', nhưng bản của Android là stub khi chạy unit test JVM nên `ProtocolTest`
+    // không dựng nổi một `audio.frame` để kiểm. API 26 = đúng `minSdk` của app.
+    val b64 = java.util.Base64.getEncoder().encodeToString(pcm)
     return JSONObject().apply {
         put("type", "audio.frame")
         put("sessionId", sessionId)
         put("lane", lane)
         put("seq", seq)
-        put("tMs", tMs.toInt())
+        // `tMs` là `SystemClock.elapsedRealtime()` — một Long, tràn Int sau ~24,8 ngày uptime.
+        // Giữ Long: cắt về Int thì mọi số latency trong log thành vô nghĩa mà không báo lỗi.
+        put("tMs", tMs)
         put("vad", vad)
         put("pcm", b64)
     }.toString()
@@ -96,7 +101,9 @@ fun jsonSessionStop(sessionId: String): String = JSONObject().apply {
 }.toString()
 
 fun jsonPing(tMs: Long): String = JSONObject().apply {
-    put("type", "ping"); put("t", tMs.toInt())
+    put("type", "ping")
+    // Cùng lý do như `tMs` trong `jsonAudioFrame`: elapsedRealtime() là Long, đừng cắt Int.
+    put("t", tMs)
 }.toString()
 
 // ---- S→C parse ------------------------------------------------------------
