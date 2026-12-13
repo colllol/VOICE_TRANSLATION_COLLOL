@@ -31,19 +31,35 @@ class Segmenter:
         min_speech_ms: int = 200,
         max_utterance_ms: int = 12_000,
         pre_roll_frames: int = 2,
+        short_boost_ms: int = 0,
+        short_window_ms: int = 1200,
     ) -> None:
         self.vad = vad
         self.hangover_frames = max(1, hangover_ms // FRAME_MS)
         self.min_speech_frames = max(1, min_speech_ms // FRAME_MS)
         self.max_frames = max(1, max_utterance_ms // FRAME_MS)
         self.pre_roll_frames = pre_roll_frames
-
+        # Chống chặt giữa câu: khi cụm còn ngắn, người nói rất dễ ngừng lấy hơi ở giữa
+        # ("Xin chào, | bạn có nghe rõ tôi không?") và hangover thường chỉ 400 ms nên
+        # cắt ngay đó. Cụm ngắn bị cắt là cụm whisper hay bịa nhất — đo trên `vi_01`:
+        # cắt ở 1,00 s thì ra `tranh chào và hẹn gặp lại.`, nối cả câu thì ra đúng.
+        # Vì vậy cụm chưa dài tới `short_window_ms` phải im lặng lâu hơn mới được chốt.
+        # Cụm đã dài thì vẫn dùng hangover thường, không tốn thêm độ trễ.
+        self.short_window_frames = max(0, short_window_ms // FRAME_MS)
+        self.short_boost_frames = max(self.hangover_frames, short_boost_ms // FRAME_MS)
         self._pre: list[bytes] = []
         self._buf: list[bytes] = []
         self._speech_frames = 0
         self._silence_run = 0
         self._clock_ms = 0
         self._start_ms = 0
+
+    def _required_silence_frames(self) -> int:
+        if self.short_boost_frames <= self.hangover_frames:
+            return self.hangover_frames
+        if self._speech_frames < self.short_window_frames:
+            return self.short_boost_frames
+        return self.hangover_frames
 
     def reset(self) -> None:
         self._pre.clear()
@@ -82,7 +98,7 @@ class Segmenter:
             self._silence_run += 1
 
         too_long = len(self._buf) >= self.max_frames
-        ended = self._silence_run >= self.hangover_frames
+        ended = self._silence_run >= self._required_silence_frames()
         if not (ended or too_long):
             return None
 

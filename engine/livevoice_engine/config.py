@@ -119,6 +119,21 @@ class Settings:
     # VAD
     vad_threshold: float = field(default_factory=lambda: float(_env("LV_VAD_THRESHOLD", "0.5")))
     vad_hangover_ms: int = field(default_factory=lambda: _env_int("LV_VAD_HANGOVER_MS", 400))
+    # Ngưỡng im lặng riêng cho cụm **chưa nói đủ** `vad_short_window_ms`: người nói hay
+    # ngừng lấy hơi giữa câu ngắn, nếu giữ 400 ms thì cụm đầu bị cắt rời và whisper bịa
+    # đuôi — đo trên `vi_01`: cắt 1,00 s ra `tranh chào và hẹn gặp lại.`.
+    #
+    # Mặc định TẮT vì giá phải trả đo được là quá đắt: với 600 ms, ba câu của WAV demo
+    # (mỗi câu ~1,2 s, ngừng giữa câu ~400-500 ms) gộp thành **một** cụm — bản dịch tới
+    # muộn hơn hẳn và `test_e2e_loopback::test_multiple_utterances` không còn đủ 2 cụm.
+    # Đường đúng là giữ hangover 400 ms (đủ để `vi_01` thành một cụm) rồi bật knob này
+    # khi biết chắc người nói ngắt hơi dài giữa câu.
+    vad_short_boost_ms: int = field(
+        default_factory=lambda: _env_int("LV_VAD_SHORT_BOOST_MS", 0)
+    )
+    vad_short_window_ms: int = field(
+        default_factory=lambda: _env_int("LV_VAD_SHORT_WINDOW_MS", 1200)
+    )
     vad_min_speech_ms: int = field(default_factory=lambda: _env_int("LV_VAD_MIN_SPEECH_MS", 200))
     vad_max_utterance_ms: int = field(
         default_factory=lambda: _env_int("LV_VAD_MAX_UTTERANCE_MS", 12000)

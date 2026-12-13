@@ -71,6 +71,8 @@ class LaneWorker:
             min_speech_ms=settings.vad_min_speech_ms,
             max_utterance_ms=settings.vad_max_utterance_ms,
             pre_roll_frames=max(0, settings.vad_pre_roll_ms // 20),
+            short_boost_ms=settings.vad_short_boost_ms,
+            short_window_ms=settings.vad_short_window_ms,
         )
         self._utterance_seq = 0
         # Bộ điều khiển tier riêng cho lane này; ngân sách lấy từ settings.
