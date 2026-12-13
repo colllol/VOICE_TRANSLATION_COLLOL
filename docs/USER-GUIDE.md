@@ -54,13 +54,13 @@ Mục `fallbacks` là danh sách hạ cấp — đọc nó để biết engine c
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `LV_ASR_MODEL` | `small` | `tiny` / `base` / `small` / `medium` |
-| `LV_ASR_MODEL_VI` | *(trống = tắt)* | Model faster-whisper riêng cho tiếng Việt, ví dụ `diepho/PhoWhisper-small-ct2`. Số cũ (WER 0,1303 → 0,0000) chỉ đúng khi transcribe nguyên file WAV; trên audio đã qua VAD model này nghe sai và bịa thêm câu, nên **chưa khuyến khích**. Nạp lười ở câu tiếng Việt đầu tiên |
+| `LV_ASR_MODEL_VI` | *(trống → profile `fast` tự dùng `diepho/PhoWhisper-base-ct2`)* | Model faster-whisper riêng cho tiếng Việt. Đo lại 2026-12-13 dưới đúng điều kiện engine: bản PhoWhisper-base sai chữ đầu và bịa thêm câu trên cụm VAD ngắn 1,00 s (`vi_01` WER 0,8889 vs 0,7778 của bản `small`), nhưng nếu để nhánh `vi` rơi về whisper `base` đa ngữ thì tệ hơn hẳn (`vi_02` WER 0,7000 vs 0,1000, cùng ~0,9 s) — nên profile `fast` **vẫn** tự chọn PhoWhisper-base. Đặt biến này để ép model khác: bản `small` đúng hơn nhưng chậm gấp ~3 lần. Xem `test/quality/asr_phowhisper_small_vs_base.json`. Nạp lười ở câu tiếng Việt đầu tiên |
 | `LV_MT` | `auto` (→ `opus`) | `opus` (chỉ cặp có model) hoặc `nllb` (đa ngôn ngữ, chậm hơn) |
 | `LV_MT_VI_EN` | *(trống = tắt)* | Đặt `envit5` để dịch vi↔en bằng VietAI EnViT5 thay vì OPUS-MT. Đo cùng 3 fixture: chrF++ vi→en 0,5671 → 0,6835; en→vi 0,3961 → 0,7419. Chỉ áp dụng hai hướng Việt–Anh; giấy phép là openrail (không phải MIT/Apache) nên là lựa chọn tùy chọn |
 | `LV_TTS` | `auto` | `google` → `edge` → `tone` |
 | `LV_ALLOW_HEAVY` | `1` | Đặt `0` để chạy bằng provider giả (test giao thức, không cần model) |
 | `LV_BUDGET_MS` | `900` | Ngân sách độ trễ engine báo cho client |
-| `LV_SPEED_PROFILE` | *(trống = `off`)* | Đặt `fast` để đổi sang whisper `base` và giới hạn MT 128 token; `LV_ASR_MODEL` vẫn được ưu tiên nếu đã đặt |
+| `LV_SPEED_PROFILE` | *(trống = `off`)* | Đặt `fast` để đổi sang whisper `base` và giới hạn MT 128 token; `LV_ASR_MODEL` vẫn được ưu tiên nếu đã đặt. Profile này cũng tự dùng PhoWhisper-base cho nhánh `vi` (xem `LV_ASR_MODEL_VI`) |
 | `LV_WARMUP` | `0` | Đặt `1` để nạp sẵn model lúc khởi động, tránh câu đầu tiên chậm bất thường |
 | `LV_HEAR_BASE` | *(trống)* | URL đầy đủ của endpoint audio-LLM, ví dụ `http://192.168.0.52:8000/v1/audio/translate` |
 | `LV_HEAR_MODEL` | *(trống)* | Tên model gửi trong body, ví dụ `Qwen2.5-Omni-7B` |

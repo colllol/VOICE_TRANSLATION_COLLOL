@@ -1,6 +1,6 @@
 # Bộ 6 ngôn ngữ — phạm vi, định tuyến, giới hạn
 
-Cập nhật: 2026-12-04 · Nhánh `voice-plugin-v2`
+Cập nhật: 2026-12-04 (§3 cập nhật 2026-12-13 sau khi đo lại baseline ASR vi) · Nhánh `voice-plugin-v2`
 
 D4 của dự án yêu cầu *"≥ 80 % câu đạt trên bộ 6 ngôn ngữ"* nhưng trước đây danh sách
 6 ngôn ngữ chưa được viết ở đâu, chỉ có câu "thiếu 4 ngôn ngữ" trong báo cáo chất
@@ -35,7 +35,10 @@ mic/call audio → VAD (Silero) → ASR (Faster-Whisper) → MT → TTS → loa
 ```
 
 - **ASR**: Faster-Whisper `small`/`base` là model đa ngữ, phủ cả 6. Tiếng Việt có
-  thêm PhoWhisper (fine-tune, tốt hơn hẳn — xem `docs/ONDEVICE-BENCH.md`).
+  thêm PhoWhisper (fine-tune): profile `fast` tự dùng bản `base` cho nhánh `vi` vì
+  whisper `base` đa ngữ sai hẳn ở câu thật (WER 0,7000 so với 0,1000 ở `vi_02`, cùng
+  ~0,9 s) — xem §3.1; riêng bản on-device q5_1 có số đo riêng trong
+  `docs/ONDEVICE-BENCH.md` và không trộn với bảng ở đây.
 - **MT**: hai lựa chọn, xem mục 3.
 - **TTS**: engine dùng Google Cloud TTS, thiếu key thì lùi về edge-tts, thiếu mạng nữa
   thì `tone-tts` (tiếng bíp) và `/health` ghi rõ trong `fallbacks`. Trên máy, app dùng
@@ -71,20 +74,54 @@ Hai biến sau **không đổi** đường đi pivot của 4 ngôn ngữ còn l�
 
 | Biến | Giá trị | Hiệu ứng |
 |---|---|---|
-| `LV_ASR_MODEL_VI` | `diepho/PhoWhisper-small-ct2` | Khi `session.start` khai báo nguồn `vi`, dùng model fine-tune thay vì whisper đa ngữ. **Chưa khuyến khích**: xem cảnh báo bên dưới. |
+| `LV_ASR_MODEL_VI` | `diepho/PhoWhisper-base-ct2` | Khi `session.start` khai báo nguồn `vi`, dùng model fine-tune thay vì whisper đa ngữ. Mặc định **trống**, và profile `fast` **tự** chọn PhoWhisper-base cho `vi` (xem §3.1); đặt biến này để ép model khác hoặc tắt định tuyến. |
 | `LV_MT_VI_EN` | `envit5` | Chỉ cặp `vi↔en` dùng EnViT5; các cặp khác vẫn OPUS-MT. chrF++ trung bình: `vi→en` 0,5671 → 0,6835, `en→vi` 0,3961 → 0,7419 |
 
 Số trên đo trên fixture TTS trong `test/quality/lang_cases.json`, dùng để **so hai cấu hình
 với nhau**, không phải chất lượng tuyệt đối của giọng thật. Điểm khác biệt có ý nghĩa nằm
 ở nghĩa: OPUS-MT bỏ "được dời" và "tomorrow", EnViT5 giữ lại cả hai.
 
-**Cảnh báo về `LV_ASR_MODEL_VI`**: WER 0,0000 ở trên chỉ đo khi transcribe nguyên file WAV
-(whole-file). Trên đường thật của engine — audio đã qua VAD, cắt theo utterance — PhoWhisper
-small nghe sai ("cuộc **học**" thay vì "cuộc **họp**", mất chữ đầu "ng**gửi**") và bịa thêm
-câu không có trong audio (hallucination), trong khi whisper-small mặc định sạch. Decode guards
-(temperature, compression_ratio, no_speech/log_prob thresholds) không khắc phục được; thêm
-đệm im lặng đuôi cũng không ổn định (cửa sổ hẹp, chạy lại cho kết quả khác nhau). Giữ mặc định
-whisper-small cho đến khi có benchmark VAD-cut riêng.
+### 3.1 Baseline ASR tiếng Việt — chốt ngày 2026-12-13
+
+Trước đây tài liệu này cảnh báo PhoWhisper trong khi code profile `fast` lại **tự chọn**
+bản `base`. Hai bên dựa trên hai phép đo khác điều kiện (docs: bản `small` trên audio đã
+cắt VAD; code: bản `base`, beam 2). Nay đo lại cả ba model dưới **đúng** điều kiện engine:
+Silero + `Segmenter` hangover 250 ms, pre-roll 200 ms, 16 kHz mono, beam 2, int8, chạy
+trong process. Bằng chứng: `test/quality/asr_phowhisper_small_vs_base.json`
+(mỗi cặp model × fixture chạy 2 lần, text giống hệt nhau).
+
+| Model | `vi_01` | `vi_02` | `vi_03` | Chữ đầu đúng? |
+|---|---|---|---|---|
+| `diepho/PhoWhisper-base-ct2` (auto-route của `fast`) | 0,8889 — `tranh chào và hẹn gặp lại.` | 0,1000 — `cuộc họp đã được giờ sang…` | 0,0000 | sai ở `vi_01` |
+| `diepho/PhoWhisper-small-ct2` | 0,7778 — `xin chào.` | 0,1000 — `cuộc **học** đã được đời sang…` | 0,0000 | đúng cả 3 |
+| `small` (whisper đa ngữ) | 0,7778 — `Xin chào.` | 0,3000 — `Cuộc **hợp** đã được giờ sang…` | 0,0909 — `hóa` vs `hoá` | đúng cả 3 |
+| `base` (whisper đa ngữ — đường đi nếu **không** đặt model riêng) | 0,7778 — `Xin chào!` | **0,7000** — `Cục **học** đã được **dựa sáng 3 giờ chụy máy**.` | 0,0909 | sai ở `vi_02` |
+
+Đọc bảng này cho ra bốn kết luận:
+
+1. **Bản `base` (PhoWhisper) không thắng 2/3 fixture**: thua `vi_01` (0,8889 > 0,7778,
+   mất chữ đầu) và **bịa thêm** `và hẹn gặp lại`; ở `vi_02`/`vi_03` chỉ hoà.
+2. **Nhưng bỏ auto-route thì tệ hơn hẳn.** Không đặt `LV_ASR_MODEL_VI` mà profile `fast`
+   thì nhánh `vi` rơi về whisper `base` **đa ngữ**, và bản đó ra `vi_02` **0,7000** —
+   `dựa sáng 3 giờ chụy máy` — so với 0,1000 của PhoWhisper-base, với **cùng** độ trễ
+   (~0,9 s). Vì vậy auto-route **được giữ**: `effective_asr_model_vi()` vẫn trả
+   `diepho/PhoWhisper-base-ct2` ở profile `fast` khi biến môi trường rỗng. Số của bản
+   `base` đa ngữ đo bổ sung, cùng điều kiện: `.dsh-tmp/asr_base_multilingual_check.json`.
+3. **Cảnh báo cũ vẫn đúng, nhưng chỉ cho bản `small`**: `vi_02` vẫn ra `cuộc học`
+   thay vì `cuộc họp`. Riêng chuyện "bịa thêm câu" thì ở điều kiện này lại là bản
+   `base` (`tranh chào và hẹn gặp lại.`), không phải `small`.
+4. **`vi_01` sai vì VAD cắt cụm, không phải vì model.** Cụm đầu `Segmenter` trả chỉ dài
+   **1,00 s** trong câu 3,43 s (ngắt nghỉ sau "Xin chào," dài hơn hangover 250 ms). Khi nối
+   cả câu, bản `small` và whisper `small` đều đạt **WER 0,0000**, còn bản `base` vẫn sai
+   chữ đầu (`thinh chào`). Nghĩa là WER của `vi_01` trong bảng trên **không** dùng
+   để xếp hạng model — nó đo hành vi trên một cụm 1 giây. Việc còn phải làm là chỉnh ngưỡng
+   `LV_VAD_HANGOVER_MS` / `LV_VAD_MIN_SPEECH_MS` và lọc hallucination trên cụm ngắn,
+   không phải đổi model.
+
+Đổi lại, whisper `small` **không** phải lựa chọn tốt hơn cho `vi_02`: 0,3000 với `Cuộc hợp`
+(âm tiết sai nghĩa) so với 0,1000 của cả hai bản fine-tune. Trên bộ 3 câu này, thứ tự đúng
+là: bản `small` ≈ bản `base` > whisper `small` cho `vi_02`, còn `vi_03` thì whisper `small`
+chỉ sai dấu thanh (`hóa`/`hoá`).
 
 Cả hai model nạp lười ở câu đầu tiên thuộc ngôn ngữ/cặp tương ứng, nên phiên không dùng
 tiếng Việt không phải tải thêm weights. Lỗi nạp được hạ cấp về model cũ và báo qua

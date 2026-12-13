@@ -79,19 +79,26 @@ class Settings:
     def effective_asr_model_vi(self) -> str:
         """Model riêng cho tiếng Việt; rỗng nghĩa là không định tuyến.
 
-        Ở profile ``fast``, ``asr_model`` chung bị hạ xuống ``base`` cho mọi ngôn ngữ.
-        Với tiếng Việt thì dùng ``PhoWhisper-base`` thay vì ``whisper base`` đa ngữ:
-        cùng cỡ tham số, cùng tốc độ đo được (897/977 ms cho 3,29/3,48 s audio) nhưng
-        chữ đúng hơn hẳn (``dời sang ba giờ chiều mai`` so với ``dựa săng 3 giờ chụp
-        máy``). Đây là mặc định chỉ của profile ``fast``; muốn tắt thì đặt
-        ``LV_ASR_MODEL_VI`` thành giá trị khác.
+        Giữ auto-route của profile ``fast`` tới ``diepho/PhoWhisper-base-ct2`` khi
+        ``LV_ASR_MODEL_VI`` rỗng. Đo lại 2026-12-13 dưới đúng điều kiện engine (Silero +
+        Segmenter hangover 250 ms, pre-roll 200 ms, beam 2, int8 — xem
+        ``test/quality/asr_phowhisper_small_vs_base.json``) thấy bản ``base`` thua ở
+        ``vi_01`` (WER 0,8889 so với 0,7778 của bản small) và bịa ``và hẹn gặp lại``,
+        nhưng **đường thay thế không phải là bản small mà là whisper ``base`` đa ngữ**:
+        đo bổ sung (.dsh-tmp/asr_base_multilingual_check.json) bản đó ra WER 0,7000 ở
+        ``vi_02`` (``dựa sáng 3 giờ chụy máy``) so với 0,1000 của PhoWhisper-base. Bỏ
+        auto-route làm chất lượng tiếng Việt tệ hơn đáng kể với cùng độ trễ (~0,9 s).
+
+        PhoWhisper-small đúng hơn nhưng giải mã ~2,7–3,1 s (gấp ~3 lần) nên không dùng
+        được cho mục tiêu ≤1 s. ``vi_01`` sai do VAD cắt cụm đầu còn 1,00 s, không phải
+        do chọn model — đó là việc của ngưỡng hangover/min-speech.
         """
         explicit = self.asr_model_vi.strip()
         if explicit:
             return explicit
         if (
             self.speed_profile == "fast"
-            and os.environ.get("LV_ASR_MODEL_VI", "").strip() == ""
+            and os.environ.get("LV_ASR_MODEL", "").strip() == ""
         ):
             return "diepho/PhoWhisper-base-ct2"
         return ""

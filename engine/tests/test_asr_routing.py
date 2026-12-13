@@ -91,3 +91,32 @@ def test_default_settings_do_not_route(monkeypatch):
 def test_vi_model_env_is_read(monkeypatch):
     monkeypatch.setenv("LV_ASR_MODEL_VI", " PhoWhisper-small-ct2 ")
     assert Settings().effective_asr_model_vi() == "PhoWhisper-small-ct2"
+
+
+def test_fast_profile_auto_routes_vietnamese(monkeypatch):
+    """Chốt quyết định đo ngày 2026-12-13.
+
+    Profile ``fast`` tự dùng ``diepho/PhoWhisper-base-ct2`` cho nhánh ``vi``. Đo dưới
+    đúng điều kiện engine (``test/quality/asr_phowhisper_small_vs_base.json``) bản ``base``
+    thua ``vi_01`` và bịa thêm câu, nhưng bỏ auto-route thì nhánh ``vi`` rơi về whisper
+    ``base`` đa ngữ — đo bổ sung (.dsh-tmp/asr_base_multilingual_check.json) ra WER 0,7000
+    ở ``vi_02`` so với 0,1000 của PhoWhisper-base, cùng độ trễ ~0,9 s. Giữ auto-route.
+    """
+    monkeypatch.delenv("LV_ASR_MODEL_VI", raising=False)
+    monkeypatch.delenv("LV_ASR_MODEL", raising=False)
+
+    cfg = Settings(speed_profile="fast")
+
+    assert cfg.effective_asr_model() == "base"
+    assert cfg.effective_asr_model_vi() == "diepho/PhoWhisper-base-ct2"
+
+
+def test_fast_profile_honours_explicit_vi_model(monkeypatch):
+    monkeypatch.setenv("LV_ASR_MODEL_VI", "diepho/PhoWhisper-small-ct2")
+    assert Settings(speed_profile="fast").effective_asr_model_vi() == "diepho/PhoWhisper-small-ct2"
+
+
+def test_non_fast_profile_does_not_route_vietnamese(monkeypatch):
+    monkeypatch.delenv("LV_ASR_MODEL_VI", raising=False)
+    assert Settings().effective_asr_model_vi() == ""
+

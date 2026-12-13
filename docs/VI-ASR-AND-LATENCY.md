@@ -17,6 +17,10 @@
 
 ## 2. Chọn model ASR cho tiếng Việt (cùng tốc độ, khác hẳn chất lượng)
 
+> **Đã chốt lại ngày 2026-12-13 — đọc §2.1 trước bảng dưới.** Bảng này là số **giải mã
+> nguyên file WAV (không qua VAD)** đo trước ngày đó, dùng để so tốc độ giữa các cỡ model.
+> Nó **không** phải điều kiện engine chạy và **không** dùng để chọn model nữa.
+
 Giải mã nguyên file (không qua VAD), CTranslate2 int8, CPU, mỗi model chạy nóng 1 lần
 rồi lấy min của 2 lần:
 
@@ -28,18 +32,56 @@ rồi lấy min của 2 lần:
 | `whisper small` | 2910 ms | 3063 ms | `Cuộc hợp đã được giờ sang 3 giờ chiều mai.` |
 | `PhoWhisper-small` | 2893 ms | 3108 ms | `cuộc họp đã được đời sang ba giờ chiều mai.` |
 
-`PhoWhisper-base` là lựa chọn duy nhất **không tăng độ trễ** mà chữ đúng: profile
-`fast` vốn hạ model chung xuống `base`, nên nhánh `vi` nay dùng
-`diepho/PhoWhisper-base-ct2` (xem `Settings.effective_asr_model_vi`). `/health`
-báo `faster-whisper:base|vi:diepho/PhoWhisper-base-ct2`.
+### 2.1 Baseline chốt (2026-12-13)
+
+Đo lại cả ba model dưới **đúng** điều kiện engine: `SileroVad(hangover_ms=0)` +
+`Segmenter(hangover_ms=250, pre_roll_frames=10)`, frame 640 byte, 16 kHz mono, beam 2,
+int8, chạy trong process (không HTTP). Mỗi cặp (model, fixture) chạy **2 lần**, text
+giống hệt nhau. Bằng chứng: `test/quality/asr_phowhisper_small_vs_base.json`;
+script: `.dsh-tmp/asr_small_vs_base_measure.py`.
+
+Cột "cụm đầu" là cụm mà `Segmenter` trả về trước — đúng cái engine đưa cho ASR:
+
+| Model | `vi_01` | `vi_02` | `vi_03` |
+|---|---|---|---|
+| `diepho/PhoWhisper-base-ct2` | 0,8889 · sai chữ đầu · `tranh chào và hẹn gặp lại.` | 0,1000 · `cuộc họp đã được giờ sang…` | 0,0000 |
+| `diepho/PhoWhisper-small-ct2` | 0,7778 · `xin chào.` | 0,1000 · `cuộc học đã được đời sang…` | 0,0000 |
+| `whisper small` (đa ngữ) | 0,7778 · `Xin chào.` | 0,3000 · `Cuộc hợp đã được giờ sang…` | 0,0909 · `hóa`/`hoá` |
+| `whisper base` (đa ngữ, đường đi nếu không đặt model riêng) | 0,7778 · `Xin chào!` | **0,7000** · `dựa sáng 3 giờ chụy máy` | 0,0909 |
+
+Thời gian giải mã cùng điều kiện (cụm `vi_02` dài 2,74 s): bản `base` 890–902 ms,
+bản `small` 2700–2821 ms, whisper `small` 2875–2938 ms, whisper `base` 883 ms.
+
+**Quyết định (áp dụng trong code): giữ auto-route.** Bản `base` không thắng 2/3 fixture
+— thua `vi_01` và bịa thêm `và hẹn gặp lại`, hoà ở `vi_02`/`vi_03` — nhưng quy tắc
+"không thắng thì bỏ auto-route" chỉ đúng nếu đường thay thế tốt hơn. Đường thay thế là
+whisper `base` **đa ngữ**, và bản đó tệ hơn hẳn ở câu thật (`vi_02`: 0,7000 so với
+0,1000) với **cùng** ~0,9 s. Vì vậy `Settings.effective_asr_model_vi()` vẫn trả
+`diepho/PhoWhisper-base-ct2` ở profile `fast`, `/health` báo
+`faster-whisper:base|vi:diepho/PhoWhisper-base-ct2`, và `LV_ASR_MODEL_VI` dùng để
+**ép** model khác (ví dụ bản `small` khi không cần độ trễ) hoặc tắt định tuyến bằng
+`LV_ASR_MODEL`.
+
+**`vi_01` vẫn sai nội dung, và lý do không phải model.** Cụm đầu `Segmenter` trả chỉ dài
+**1,00 s** trong câu 3,43 s — câu bị ngắt sau "Xin chào," lâu hơn hangover 250 ms. Nối cả
+câu thì bản `small` và whisper `small` đều đạt **WER 0,0000**, còn bản `base` vẫn sai chữ
+đầu (`thinh chào bạn có nghe rõ tôi nói không`). Đây là việc của ngưỡng VAD
+(`LV_VAD_HANGOVER_MS`, `LV_VAD_MIN_SPEECH_MS`), không phải của việc chọn model — và nó
+cũng có nghĩa WER `vi_01` trong bảng trên **không** dùng để xếp hạng model.
 
 **Beam cho nhánh tiếng Việt phải là 2, không phải 1.** Beam = 1 (mặc định cũ) nuốt
 từ đầu câu: `vi_02` → `"học đã được dời…"`. Beam = 2 tốn thêm 150/54 ms và trả lại
-`"cuộc họp…"`; beam = 5 không tốt hơn mà chậm hơn ⇒ `LV_ASR_BEAM_VI=2`.
+`"cuộc họp…"`; beam = 5 không tốt hơn mà chậm hơn ⇒ `LV_ASR_BEAM_VI=2`. Beam này chỉ
+áp dụng khi nhánh `vi` **có** model riêng; profile `fast` tự đặt nên mặc định đã dùng
+beam 2, còn nếu `LV_ASR_MODEL` bị đặt tay thì nhánh `vi` dùng model chung với beam 1.
 
 ## 3. Độ trễ end-to-end đo được (sau khi sửa)
 
 Hai lượt mỗi fixture, engine `fast` + hangover 250 ms + pre-roll 200 ms:
+
+> Số trong mục này đo **trước** 2026-12-13, khi profile `fast` còn tự dùng
+> `PhoWhisper-base` — tức **đúng** đường đi mặc định hiện tại, vì auto-route vẫn giữ
+> (§2.1). Không cần đặt biến gì để tái lập.
 
 | Fixture | `asr.final` sau khi hết tiếng | `asrMs` | `mt.final` sau khi hết tiếng | `mtMs` |
 |---|---|---|---|---|

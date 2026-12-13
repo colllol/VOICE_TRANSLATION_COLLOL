@@ -188,7 +188,7 @@ Run: `LV_PORT=8801 LV_SPEED_PROFILE=fast LV_VAD_HANGOVER_MS=250 LV_WARMUP=1 py -
 
 - [ ] **Step 3: Ghi `test/quality/asr_phowhisper_small_vs_base.json`** đúng schema trên, gồm cả `vi_01` (ca đang sai — phải có mặt, không được bỏ).
 
-- [ ] **Step 4: Quyết định + sửa code** — nếu `PhoWhisper-base` thắng ở ≥2/3 fixture và không bịa: giữ auto-route, thêm docstring trích số đo. Nếu thua hoặc hoà: bỏ auto-route (`effective_asr_model_vi` trả `""`), để người dùng tự đặt `LV_ASR_MODEL_VI`.
+- [ ] **Step 4: Quyết định + sửa code** — nếu `PhoWhisper-base` thắng ở ≥2/3 fixture và không bịa: giữ auto-route, thêm docstring trích số đo. Nếu thua hoặc hoà: **đo model sẽ tiếp quản** (`effective_asr_model()` = whisper `base` đa ngữ ở profile `fast`) trước khi bỏ gì; chỉ bỏ auto-route khi model đó tốt hơn, còn nếu tệ hơn thì giữ auto-route và ghi lại phép so sánh.
 
 - [ ] **Step 5: Viết test ghi lại quyết định** trong `test_asr_routing.py` — một test khẳng định giá trị trả về của `effective_asr_model_vi()` trong profile `fast`, kèm comment ngày đo.
 
