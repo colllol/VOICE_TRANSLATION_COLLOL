@@ -67,16 +67,21 @@ Ba điểm đáng chú ý:
 ## 4. Độ trễ end-to-end qua WS (engine PC) — KHÔNG ĐẠT 1000 ms
 
 Đo bằng `test/quality/ws_latency_probe.py` (client gửi frame 640 B theo nhịp thật tới
-`/ws/session`, rồi tách độ trễ thành ba phần đọc từ chính message của engine). `vi_02`,
-ba lần chạy trên engine khởi động mới:
+`/ws/session`, rồi tách độ trễ thành ba phần đọc từ chính message của engine). Đo lại sau
+khi dừng hẳn engine cũ đang chiếm cổng 8765 — **chỉ đúng một process** nghe cổng, cấu hình
+mặc định (`hangover 400`, `pre-roll 200`), profile `fast`:
 
-| Phần | Giá trị đo |
-|---|---|
-| VAD chốt câu (hangover 250 ms) | `tEndMs` phiên = 2760, client hết tiếng = 2870 |
-| Giải mã ASR (`asrMs` trong `asr.final`) | **1630 – 1895 ms** |
-| Dịch MT (`mtMs` trong `mt.final`) | **515 – 644 ms** |
-| `asr.final` sau khi hết tiếng | **2207 – 2266 ms** |
-| `mt.final` sau khi hết tiếng | **2775 – 2875 ms** |
+| File | `asr.final` sau hết tiếng | `asrMs` | `mt.final` sau hết tiếng | `mtMs` |
+|---|---|---|---|---|
+| `vi_01` | 1371 ms | 873 ms | 1624 ms | 244 ms |
+| `vi_02` | 1389 ms | 878 ms | 1641 ms | 241 ms |
+| `vi_03` | 1449 ms | 931 ms | 1805 ms | 354 ms |
+
+Bản đo đầu tiên của phiên (`hangover 250`, `asrMs` 1630–1895, `mt.final` 2775–2875) là
+**số sai do cách đo**: một engine cũ từ trước vẫn giữ cổng 8765, nên hai process torch
+cùng tranh 4 core. Ngoài ra hangover 250 cũng là nguyên nhân khiến `vi_01` bị chặt thành
+hai cụm và whisper bịa `tranh chào và hẹn gặp lại.` — ở mặc định 400, câu đó thành **một**
+cụm và hết bịa đuôi (xem §5).
 
 ### Sàn giải mã ASR trên CPU này
 
@@ -111,14 +116,46 @@ ghi trong `test/quality/asr_phowhisper_small_vs_base.json` (và trong tài liệ
 trên máy nhàn rỗi, không tái lập được khi engine đang chạy** — chỉ số WER trong file đó
 còn dùng được, cột `asrMs` thì không nên trích như một hằng số.
 
-## 5. Việc còn lại
+## 5. VAD — nguyên nhân `vi_01` sai, đã xác định bằng quét tham số
+
+Quét offline bằng `test/quality/vad_sweep.py` (cùng 3 fixture, `LV_SPEED_PROFILE=fast`,
+chỉ đổi tham số VAD):
+
+| Hangover | Số cụm `vi_01` | Chữ đầu tiên |
+|---|---|---|
+| 250 ms | **2** (`[40,1040]` + `[1040,2900]`) | `tranh chào và hẹn gặp lại.` (bịa đuôi) |
+| 400 ms (mặc định) | **1** (`[40,3060]`) | `thinh chào bạn có nghe rõ tôi nói không.` |
+| 500 / 600 ms | 1, chữ không đổi so với 400 | chỉ tốn thêm độ trễ |
+
+⇒ Lỗi `vi_01` là do **tôi đặt `LV_VAD_HANGOVER_MS=250` khi đo**, không phải do model và
+không cần sửa VAD: mặc định 400 ms đã gộp cụm và hết bịa. Kiểm chứng lại qua WS ở mặc
+định (§4): đúng một cụm.
+
+Kiểm chứng trên giọng người thật (`test/quality/vad_preroll_vivos.py`, 40 câu VIVOS có
+ref, hangover 400, pre-roll 200): **WER 0,1362 (67/492 từ), 0/40 câu bị tách**. VAD không
+cắt câu thật.
+
+Thử đổi pre-roll trên 8 câu VIVOS: 100 / 200 / 300 ms đều WER 0,1020, riêng 140 ms là
+0,1122. `vi_01` (TTS) thì 100–140 ms ra đúng `xin chào`, 200 ms ra `thinh chào` — nhưng đó
+là artifact của giọng TTS, không tái lập trên giọng thật ⇒ **giữ pre-roll 200 ms**, không
+đổi mặc định theo 3 câu TTS.
+
+Đã thêm knob `LV_VAD_SHORT_BOOST_MS` (mặc định **0**) trong `Segmenter` để chờ lâu hơn ở
+cụm ngắn khi người nói ngắt hơi giữa câu. Bật 600 ms làm 3 câu của WAV demo gộp thành 1
+cụm (`test_e2e_loopback::test_multiple_utterances` không còn đủ 2 cụm) — giá phải trả là
+độ trễ bản dịch, nên để tắt và chỉ bật khi có bằng chứng người nói ngắt hơi dài.
+
+## 6. Việc còn lại
 
 1. **Mục tiêu ≤1000 ms chưa đạt và không đạt được bằng cấu hình hiện tại.** Muốn đạt phải
    đổi đường: giải mã streaming (chốt câu sớm, decode theo cửa sổ trượt), hoặc model nhỏ
    hơn nhiều, hoặc tăng tốc phần cứng. Không phải chỉnh tham số.
-2. **Chất lượng đã đạt trên bộ 3 câu**: on-device cả 3 câu đúng nội dung; PC engine đúng
-   2/3, sai `vi_01` vì VAD cắt cụm 1,00 s. Sửa VAD/hallucination là việc thật, độc lập
-   với độ trễ.
-3. **MT từ chuyên ngành** (`hoá đơn` → `invoice`) cần glossary, đã có cơ chế `glossary`
-   trong app nhưng bộ mặc định chưa phủ từ này.
-4. **T5 (Shizuku `REMOTE_SUBMIX`)** vẫn trống.
+2. **Chất lượng 3 câu**: PC engine ở mặc định ra đúng nội dung cả 3 (`vi_01` còn sai một
+   chữ đầu: `thinh` thay vì `xin` — artifact giọng TTS, xem §5). Trên máy cũng cả 3 đúng.
+3. **MT từ chuyên ngành** (`hoá đơn` → `invoice`): app Android đã có `Glossary.kt` /
+   `GlossaryStore.kt`, engine Python thì **chưa** có glossary ⇒ cần thêm lớp thay thế
+   trước khi dịch nếu muốn cố định thuật ngữ.
+4. **`thinh chào` → `Shut up.`**: một chữ ASR sai đầu câu làm MT đổi hẳn nghĩa. Không có
+   cách chặn rẻ bằng từ điển; hướng đúng là lọc theo `avg_logprob` của whisper (chưa làm)
+   hoặc chấp nhận và ghi rõ giới hạn.
+5. **T5 (Shizuku `REMOTE_SUBMIX`)** vẫn trống.

@@ -117,22 +117,23 @@ CTranslate2 trên GPU. `whisper tiny` đủ nhanh (441 ms) nhưng sai quá nhi�
 #### Đo lại end-to-end qua WS (2026-12-13)
 
 Đo bằng `test/quality/ws_latency_probe.py` — client gửi frame 640 B theo nhịp thật tới
-`/ws/session`, rồi tách độ trễ từ chính message của engine. `vi_02`, engine khởi động
-mới, `fast`, hangover 250 ms:
+`/ws/session`, rồi tách độ trễ từ chính message của engine. Máy chỉ có **một** engine,
+cấu hình mặc định (`hangover 400`, `pre-roll 200`), profile `fast`:
 
-| Mốc | Đo được |
-|---|---|
-| VAD chốt câu | `tEndMs` phiên 2760 (client hết tiếng 2870) |
-| `asrMs` | 1630 – 1895 ms |
-| `mtMs` | 515 – 644 ms |
-| `asr.final` sau khi hết tiếng | 2207 – 2266 ms |
-| `mt.final` sau khi hết tiếng | 2775 – 2875 ms |
+| File | `asr.final` sau hết tiếng | `asrMs` | `mt.final` sau hết tiếng | `mtMs` |
+|---|---|---|---|---|
+| `vi_01` | 1371 ms | 873 ms | 1624 ms | 244 ms |
+| `vi_02` | 1389 ms | 878 ms | 1641 ms | 241 ms |
+| `vi_03` | 1449 ms | 931 ms | 1805 ms | 354 ms |
 
-Sàn giải mã đo riêng (cùng utterance, `PhoWhisper-base-ct2` int8): 1099–1167 ms với
-`cpu_threads` 0/4/6 và 1120–1532 ms với 8; beam 2 không tốn thêm so với beam 1 nhưng
-trả đúng `cuộc họp` thay vì `học`. Chạy engine song song thì `asrMs` tăng lên
-1777–1840 ms vì hai process cùng tranh 4 core — đừng đo độ trễ khi vừa chạy engine vừa
-chạy benchmark trên cùng máy.
+Một bản đo trước đó ra `asrMs` 1895 ms và `asr.final` 2240 ms — số đó **sai do cách đo**:
+lúc ấy trên máy còn một engine cũ vẫn giữ cổng 8765, nên hai process Python cùng tranh 4
+core. Trước khi trích số, phải kiểm `netstat -ano | grep :8765` xem có mấy process nghe
+cổng, và chỉ để đúng một engine.
+
+Khoảng cách còn lại so với mốc 1 s là 370–450 ms, nằm ở `asrMs` (≈0,9 s): hangover 400 ms
+là phần bắt buộc để biết câu đã kết thúc, còn giải mã PhoWhisper-base int8 cho câu 2–3 s
+đã sát sàn ~0,9–1,1 s. Muốn ≤1 s phải đổi ASR (streaming) chứ không phải chỉnh VAD.
 
 ## 4. Chữ tạm (partial) — đã có, đang TẮT mặc định
 
