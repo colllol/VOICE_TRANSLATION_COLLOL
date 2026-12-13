@@ -368,13 +368,58 @@
  "vi_01StillWrong": true,
  "decision": "GIỮ auto-route: profile fast vẫn tự dùng diepho/PhoWhisper-base-ct2 khi LV_ASR_MODEL_VI rỗng. Lý do: quy tắc 'base không thắng 2/3 thì bỏ auto-route' chỉ đúng nếu đường thay thế tốt hơn, nhưng đường thay thế là whisper `base` đa ngữ và nó tệ hơn hẳn ở câu thật (vi_02: WER 0,7000 so với 0,1000, cùng ~0,9 s). Bản base chỉ thua ở vi_01, nơi cụm Segmenter chỉ dài 1,00 s và bản này bịa thêm 'và hẹn gặp lại'. Việc còn phải làm là ngưỡng VAD (hangover/min-speech) và bộ lọc hallucination trên cụm ngắn, không phải đổi model.",
  "harness": [
-  ".dsh-tmp/asr_small_vs_base_measure.py",
-  ".dsh-tmp/asr_small_vs_base_secondary.py"
+  "test/quality/asr_small_vs_base_measure.py",
+  "test/quality/asr_small_vs_base_secondary.py"
  ],
  "fallbackCheck": {
   "why": "Bảng chính so PhoWhisper-base với hai bản small. Nếu bỏ auto-route thì nhánh vi rơi về whisper `base` ĐA NGỮ (effective_asr_model()='base' ở profile fast), model này chưa có trong bảng chính — nên đo bổ sung cùng điều kiện.",
-  "harness": ".dsh-tmp/asr_base_multilingual_check.py",
+  "harness": "test/quality/asr_base_multilingual_check.py",
   "raw": ".dsh-tmp/asr_base_multilingual_check.json",
   "result": "base đa ngữ: vi_01 0,7778 (Xin chào!) · vi_02 0,7000 (dựa sáng 3 giờ chụy máy) · vi_03 0,0909; asrMs 784/883/917. PhoWhisper-base: 0,8889 · 0,1000 · 0,0000; asrMs 860/817/985."
+ },
+ "harnessNote": "Các script đo nằm trong repo (test/quality/). File raw trung gian ghi vào .dsh-tmp/ (scratch, không track) — chỉ số trong file này là bản đã chốt.",
+ "asrMsIsNotConstant": {
+  "why": "Cột asrMs phụ thuộc tải CPU của máy đo, không phải thuộc tính của model. Đo lại 2026-12-13 trên cùng máy, cùng harness, cùng utterance vi_02 (2,74 s, PhoWhisper-base-ct2 int8 beam 2):",
+  "idleMachineMs": [
+   1075,
+   1087,
+   1096
+  ],
+  "engineRunningMs": [
+   1777,
+   1800,
+   1840
+  ],
+  "note": "Khi engine đang chạy, process thứ hai cũng nạp torch/ct2 nên 4 core bị chia đôi → chậm ~1,7 lần. Vì vậy đừng trích các con số 890–902 ms ở trên như sàn độ trễ; sàn thật là ~1,1 s khi máy nhàn rỗi.",
+  "repro": "test/quality/asr_small_vs_base_measure.py"
+ },
+ "decodeFloor": {
+  "measuredAt": "2026-12-13",
+  "machine": "Intel i5-9400H, 4 core / 8 luồng, CPU int8",
+  "utterance": "vi_02 (2,74 s sau Segmenter)",
+  "model": "diepho/PhoWhisper-base-ct2",
+  "matrix": [
+   {
+    "cpuThreads": 0,
+    "beam1Ms": 1129,
+    "beam2Ms": 1122
+   },
+   {
+    "cpuThreads": 4,
+    "beam1Ms": 1099,
+    "beam2Ms": 1140
+   },
+   {
+    "cpuThreads": 6,
+    "beam1Ms": 1132,
+    "beam2Ms": 1167
+   },
+   {
+    "cpuThreads": 8,
+    "beam1Ms": 1532,
+    "beam2Ms": 1120
+   }
+  ],
+  "conclusion": "Beam 2 không tốn thêm thời gian so với beam 1 (1122 vs 1129 ms) mà trả đúng 'cuộc họp' thay vì 'học' → giữ LV_ASR_BEAM_VI=2. Chỉnh cpu_threads không cải thiện. Sàn asr.final ≈ 0,25 s hangover + 1,1 s giải mã; mt.final cộng thêm 0,5–0,65 s ⇒ ~1,85 s, nên mục tiêu 1000 ms không đạt được bằng đường này."
  }
 }

@@ -52,11 +52,18 @@ Cột "cụm đầu" là cụm mà `Segmenter` trả về trước — đúng c�
 Thời gian giải mã cùng điều kiện (cụm `vi_02` dài 2,74 s): bản `base` 890–902 ms,
 bản `small` 2700–2821 ms, whisper `small` 2875–2938 ms, whisper `base` 883 ms.
 
+> **Cột thời gian ở trên không phải hằng số.** Đo lại trên cùng máy ngày 2026-12-13:
+> máy nhàn rỗi 1075–1096 ms, còn khi engine đang chạy song song (process thứ hai cũng nạp
+> torch/ct2) thì 1777–1840 ms. Chỉ bảng WER là tái lập được; muốn trích độ trễ thì phải
+> đo lại bằng `test/quality/ws_latency_probe.py`. Ma trận `cpu_threads` × `beam` cho thấy
+> sàn giải mã là **~1,1 s** cho câu 2,74 s và beam 2 **không** tốn thêm thời gian so với
+> beam 1.
+
 **Quyết định (áp dụng trong code): giữ auto-route.** Bản `base` không thắng 2/3 fixture
 — thua `vi_01` và bịa thêm `và hẹn gặp lại`, hoà ở `vi_02`/`vi_03` — nhưng quy tắc
 "không thắng thì bỏ auto-route" chỉ đúng nếu đường thay thế tốt hơn. Đường thay thế là
 whisper `base` **đa ngữ**, và bản đó tệ hơn hẳn ở câu thật (`vi_02`: 0,7000 so với
-0,1000) với **cùng** ~0,9 s. Vì vậy `Settings.effective_asr_model_vi()` vẫn trả
+0,1000) mà **không** nhanh hơn. Vì vậy `Settings.effective_asr_model_vi()` vẫn trả
 `diepho/PhoWhisper-base-ct2` ở profile `fast`, `/health` báo
 `faster-whisper:base|vi:diepho/PhoWhisper-base-ct2`, và `LV_ASR_MODEL_VI` dùng để
 **ép** model khác (ví dụ bản `small` khi không cần độ trễ) hoặc tắt định tuyến bằng
@@ -106,6 +113,26 @@ Muốn ≤ 1 s phải đổi loại ASR, không phải chỉnh tham số: ASR st
 (sherpa-onnx/zipformer hoặc Vosk) trả chữ theo khung 100–200 ms, hoặc chạy
 CTranslate2 trên GPU. `whisper tiny` đủ nhanh (441 ms) nhưng sai quá nhiều
 (`Cục học đại được dởi sang ba dở chiếu máy`) nên không dùng được.
+
+#### Đo lại end-to-end qua WS (2026-12-13)
+
+Đo bằng `test/quality/ws_latency_probe.py` — client gửi frame 640 B theo nhịp thật tới
+`/ws/session`, rồi tách độ trễ từ chính message của engine. `vi_02`, engine khởi động
+mới, `fast`, hangover 250 ms:
+
+| Mốc | Đo được |
+|---|---|
+| VAD chốt câu | `tEndMs` phiên 2760 (client hết tiếng 2870) |
+| `asrMs` | 1630 – 1895 ms |
+| `mtMs` | 515 – 644 ms |
+| `asr.final` sau khi hết tiếng | 2207 – 2266 ms |
+| `mt.final` sau khi hết tiếng | 2775 – 2875 ms |
+
+Sàn giải mã đo riêng (cùng utterance, `PhoWhisper-base-ct2` int8): 1099–1167 ms với
+`cpu_threads` 0/4/6 và 1120–1532 ms với 8; beam 2 không tốn thêm so với beam 1 nhưng
+trả đúng `cuộc họp` thay vì `học`. Chạy engine song song thì `asrMs` tăng lên
+1777–1840 ms vì hai process cùng tranh 4 core — đừng đo độ trễ khi vừa chạy engine vừa
+chạy benchmark trên cùng máy.
 
 ## 4. Chữ tạm (partial) — đã có, đang TẮT mặc định
 

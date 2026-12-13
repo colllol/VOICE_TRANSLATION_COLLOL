@@ -36,8 +36,8 @@ mic/call audio → VAD (Silero) → ASR (Faster-Whisper) → MT → TTS → loa
 
 - **ASR**: Faster-Whisper `small`/`base` là model đa ngữ, phủ cả 6. Tiếng Việt có
   thêm PhoWhisper (fine-tune): profile `fast` tự dùng bản `base` cho nhánh `vi` vì
-  whisper `base` đa ngữ sai hẳn ở câu thật (WER 0,7000 so với 0,1000 ở `vi_02`, cùng
-  ~0,9 s) — xem §3.1; riêng bản on-device q5_1 có số đo riêng trong
+  whisper `base` đa ngữ sai hẳn ở câu thật (WER 0,7000 so với 0,1000 ở `vi_02`, cùng sàn
+  giải mã ~1,1 s) — xem §3.1; riêng bản on-device q5_1 có số đo riêng trong
   `docs/ONDEVICE-BENCH.md` và không trộn với bảng ở đây.
 - **MT**: hai lựa chọn, xem mục 3.
 - **TTS**: engine dùng Google Cloud TTS, thiếu key thì lùi về edge-tts, thiếu mạng nữa
@@ -103,10 +103,11 @@ trong process. Bằng chứng: `test/quality/asr_phowhisper_small_vs_base.json`
    mất chữ đầu) và **bịa thêm** `và hẹn gặp lại`; ở `vi_02`/`vi_03` chỉ hoà.
 2. **Nhưng bỏ auto-route thì tệ hơn hẳn.** Không đặt `LV_ASR_MODEL_VI` mà profile `fast`
    thì nhánh `vi` rơi về whisper `base` **đa ngữ**, và bản đó ra `vi_02` **0,7000** —
-   `dựa sáng 3 giờ chụy máy` — so với 0,1000 của PhoWhisper-base, với **cùng** độ trễ
-   (~0,9 s). Vì vậy auto-route **được giữ**: `effective_asr_model_vi()` vẫn trả
-   `diepho/PhoWhisper-base-ct2` ở profile `fast` khi biến môi trường rỗng. Số của bản
-   `base` đa ngữ đo bổ sung, cùng điều kiện: `.dsh-tmp/asr_base_multilingual_check.json`.
+   `dựa sáng 3 giờ chụy máy` — so với 0,1000 của PhoWhisper-base, **không nhanh hơn**
+   (cùng sàn giải mã ~1,1 s, xem `decodeFloor` trong file đo). Vì vậy auto-route **được giữ**:
+   `effective_asr_model_vi()` vẫn trả `diepho/PhoWhisper-base-ct2` ở profile `fast` khi
+   biến môi trường rỗng. Số của bản `base` đa ngữ đo bổ sung, cùng điều kiện:
+   `test/quality/asr_base_multilingual_check.py`.
 3. **Cảnh báo cũ vẫn đúng, nhưng chỉ cho bản `small`**: `vi_02` vẫn ra `cuộc học`
    thay vì `cuộc họp`. Riêng chuyện "bịa thêm câu" thì ở điều kiện này lại là bản
    `base` (`tranh chào và hẹn gặp lại.`), không phải `small`.

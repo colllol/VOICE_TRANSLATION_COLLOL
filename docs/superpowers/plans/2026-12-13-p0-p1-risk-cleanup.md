@@ -14,15 +14,21 @@
 
 | Task | Trạng thái | Commit |
 |---|---|---|
-| T1 android — timestamp Long, đếm frame rơi, xóa dead path | ✅ xong, 154 test android xanh | `f2fc970` |
+| T1 android — timestamp Long, đếm frame rơi, xóa dead path | ✅ xong, 154 test android xanh; **đã đo trên máy**: `ws sent=500 dropped=0` / 10 s | `f2fc970` |
 | T2 engine — NLLB ra khỏi chain `auto`, THIRD-PARTY-NOTICES | ✅ xong, pytest xanh | `38d940f` |
-| T3 engine — chốt baseline ASR tiếng Việt | ✅ xong, **giữ** auto-route sau khi đo thêm whisper `base` đa ngữ (0,7000 vs 0,1000 ở `vi_02`) | `17cfcc4` |
-| T4 android — `pipeline.load()` ra khỏi main thread | ✅ xong, 154 test android xanh; **chưa** kiểm trên máy thật | `3d528e0` |
+| T3 engine — chốt baseline ASR tiếng Việt | ✅ xong, **giữ** auto-route sau khi đo thêm whisper `base` đa ngữ (0,7000 vs 0,1000 ở `vi_02`); đã đính kèm điều kiện đo vì `asrMs` thay đổi theo tải CPU | `17cfcc4` |
+| T4 android — `pipeline.load()` ra khỏi main thread | ✅ xong, 154 test android xanh; **đã kiểm trên máy**: `pipeline.load 599 ms trên lv-pipeline-load (main? false)`, dừng lúc nạp thì `nạp xong nhưng phiên đã dừng — đóng pipeline, không mở micro`, 0 ANR | `3d528e0` |
 | T5 probe Shizuku `REMOTE_SUBMIX` | ⬜ chưa làm — cần người dùng gọi thật + quyền shell | — |
+
+Bằng chứng đầy đủ: `.agent-teams/reports/ondevice-and-latency-verification-2026-12-13.md`.
+Độ trễ end-to-end đã đo qua WS: `asr.final` 2207–2266 ms, `mt.final` 2775–2875 ms sau
+khi hết tiếng ⇒ mục tiêu ≤ 1000 ms **chưa đạt**, và không đạt được bằng faster-whisper
+trên CPU 4 core này (sàn giải mã ~1,1 s cho câu 2,74 s).
 
 Việc còn lại sau plan này, theo `docs/REVIEW-IMPROVEMENT-PLAN.md`: T5, rồi ngưỡng
 `LV_VAD_HANGOVER_MS`/`LV_VAD_MIN_SPEECH_MS` và bộ lọc hallucination trên cụm ngắn
-(`vi_01` sai vì VAD cắt còn 1,00 s, không phải vì model).
+(`vi_01` sai ở engine PC vì VAD cắt còn 1,00 s — trên máy, phép đo LocalBench giữ cả
+câu 3280 ms và trả đúng).
 
 ## Global Constraints
 

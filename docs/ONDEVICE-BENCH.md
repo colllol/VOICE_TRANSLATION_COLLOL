@@ -262,6 +262,35 @@ Nhận xét:
 Kết quả thô: `test/quality/asr_phowhisper_vs_base_vi.json` (nguồn **device**),
 `test/quality/asr_vivos_ab.json` (nguồn **desktop**, giọng người thật).
 
+### 8.1 Cả pipeline trên máy, vi → en, 3 fixture (nguồn: **device**, 2026-12-13)
+
+Chạy `LocalBenchActivity` (debug harness) với `src=vi tgt=en`, model
+`phowhisper-base-q5_1`, `asr_fallback=false`, MT vi→en nạp 127 ms:
+
+| File | Utterance (ms) | `asr_ms` | `mt_ms` | Nghe được | Dịch |
+|---|---|---|---|---|---|
+| `vi_01` | 3280 | 1766 | 1093 (nguội) | `xin chào bạn có nghe rõ tôi nói không.` | `Hello, do you hear me?` |
+| `vi_02` | 3120 | 1862 | 154 | `cuộc họp đã được dời sang ba giờ chiều mai.` | `The meeting is scheduled for three o'clock tomorrow afternoon.` |
+| `vi_03` | 3320 | 2061 | 121 | `vui lòng gửi cho tôi hoá đơn trước cuối tuần này.` | `Please send me a bill before the weekend.` |
+
+Ba điều rút ra:
+
+1. **Cả 3 câu đúng nội dung trên máy**, kể cả `vi_01` — bộ cắt câu on-device giữ nguyên
+   3280 ms thành một utterance, không cắt còn 1,00 s như Silero phía engine PC. Vậy lỗi
+   `vi_01` trên engine là của VAD, không phải của model.
+2. **ASR on-device 1,77–2,06 s** cho câu ~3,2 s ⇒ chậm hơn PC (sàn ~1,1 s), nên đường
+   on-device cũng không đạt ≤1000 ms.
+3. **MT sai từ chuyên ngành**: `hoá đơn` → `bill` (đúng phải `invoice`), `dời` →
+   `scheduled for`. Giới hạn của opus-mt/envit5, cần glossary.
+
+Lệnh tái lập (wav phải nằm trong thư mục app vì scoped storage chặn `/sdcard/Download`):
+
+```bash
+adb push test/fixtures/wav/vi_0{1,2,3}.wav /data/local/tmp/
+adb shell "run-as com.livevoice.app mkdir -p files/wav &&   run-as com.livevoice.app cp /data/local/tmp/vi_0{1,2,3}.wav files/wav/"
+adb shell am start -W -n com.livevoice.app/.bench.LocalBenchActivity   --es wavdir /data/user/0/com.livevoice.app/files/wav --es src vi --es tgt en   --es out /data/user/0/com.livevoice.app/files/local_bench_vi.json
+```
+
 ---
 
 ## 9. VIVOS on-device — 40 câu giọng thật (nguồn: **device**) `[LV-P0/P1]`
