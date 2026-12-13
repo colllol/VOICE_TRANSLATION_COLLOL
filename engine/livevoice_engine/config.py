@@ -99,9 +99,10 @@ class Settings:
     def effective_mt_max_new_tokens(self) -> int:
         """Bound short fast-profile translations without changing normal defaults."""
         return 128 if self.speed_profile == "fast" else 256
-    mt_model: str = field(
-        default_factory=lambda: _env("LV_MT_MODEL", "facebook/nllb-200-distilled-600M")
-    )
+    # `LV_MT_MODEL` chỉ có nghĩa với nhánh LV_MT=nllb. Mặc định để trống: NLLB là
+    # cc-by-nc-4.0 (phi thương mại) nên không được nằm trong chuỗi dự phòng — xem
+    # ADR-007 §2 và THIRD-PARTY-NOTICES.md.
+    mt_model: str = field(default_factory=lambda: _env("LV_MT_MODEL", ""))
     tts_voice: str = field(default_factory=lambda: _env("LV_TTS_VOICE", ""))
     tts_voice_out: str = field(default_factory=lambda: _env("LV_TTS_VOICE_OUT", ""))
 

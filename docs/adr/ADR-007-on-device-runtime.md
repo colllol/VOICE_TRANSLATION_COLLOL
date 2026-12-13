@@ -55,6 +55,7 @@ Tổng gói `standard` ≈ **263 MB** (không phải 380 MB như ADR-006 §2 ư�
 
 **Loại khỏi baseline:** `facebook/nllb-200-distilled-600M` — **cc-by-nc-4.0**, cấm dùng thương mại.
 Không đặt làm mặc định ở bất kỳ tier nào. Nếu sau này cần, phải có quyết định license riêng.
+Engine Python cũng đã bỏ NLLB khỏi chuỗi dự phòng mặc định (2026-12-13); chỉ còn khi `LV_MT=nllb`.
 
 ### 3. Không bundle model trong APK
 

@@ -3,7 +3,7 @@
 Thứ tự ưu tiên khi `auto`:
   VAD: silero -> energy -> fake
   ASR: faster-whisper -> fake
-  MT : opus-mt -> nllb -> fake
+  MT : opus-mt -> fake
   TTS: google -> edge -> tone -> fake
 
 `hear` (audio LLM một-request-mỗi-cụm) là **tùy chọn**: chỉ bật khi có đủ
@@ -22,6 +22,9 @@ from .base import Asr, Mt, ProviderSet, Tts, Vad
 from .fake import FakeAsr, FakeMt, FakeTts, FakeVad, UnavailableProvider
 
 log = logging.getLogger(__name__)
+
+# Giá trị dự phòng khi bật LV_MT=nllb mà không đặt LV_MT_MODEL (mặc định rỗng).
+NLLB_DEFAULT_MODEL = "facebook/nllb-200-distilled-600M"
 
 
 class ProviderRegistry:
@@ -95,10 +98,13 @@ class ProviderRegistry:
     def _mt(self) -> Mt:
         want = self.settings.mt_provider
         # OPUS-MT đứng đầu: nhỏ, nhanh (~0.25–0.4 s/câu) và chất lượng en↔vi tốt
-        # trên CPU không GPU. NLLB vẫn là phương án dự phòng cho cặp ngôn ngữ hiếm.
+        # trên CPU không GPU.
+        # NLLB đã ra khỏi chuỗi mặc định (2026-12-13): giấy phép cc-by-nc-4.0, tức
+        # chỉ dùng phi thương mại, trái với ADR-007 vốn đã loại nó khỏi baseline.
+        # Đường `auto`/`opus` hạ cấp thẳng về FakeMt thay vì NLLB.
         if want in {"auto", "opus", "opus-mt"}:
             if not self.settings.allow_heavy:
-                self.fallbacks.append("opus-mt -> nllb/fake (LV_ALLOW_HEAVY=0)")
+                self.fallbacks.append("opus-mt -> fake (LV_ALLOW_HEAVY=0)")
             else:
                 try:
                     from .opus_mt import OpusMt
@@ -119,23 +125,31 @@ class ProviderRegistry:
                         return wrapped
                     return mt
                 except Exception as exc:  # noqa: BLE001
-                    self.fallbacks.append(f"opus-mt -> nllb ({exc})")
+                    self.fallbacks.append(f"opus-mt -> fake ({exc})")
                     log.warning("opus-mt unavailable: %s", exc)
                     if want in {"opus", "opus-mt"}:
                         return UnavailableProvider("mt", str(exc))  # type: ignore[return-value]
-        if want in {"auto", "nllb"}:
+        if want == "nllb":
+            # Chỉ dựng NLLB khi được yêu cầu tường minh, và ghi nhãn giấy phép vào
+            # /health ngay từ đây để báo cáo trung thực kể cả khi model không nạp được.
+            self.fallbacks.append("nllb (cc-by-nc-4.0 — chỉ dùng phi thương mại)")
+            log.warning(
+                "NLLB được chọn tường minh (LV_MT=nllb): giấy phép cc-by-nc-4.0, "
+                "chỉ dùng phi thương mại"
+            )
             if not self.settings.allow_heavy:
                 self.fallbacks.append("nllb -> fake (LV_ALLOW_HEAVY=0)")
                 return FakeMt()
             try:
                 from .nllb import NllbMt
 
-                return NllbMt(model=self.settings.mt_model)
+                # `mt_model` mặc định rỗng (xem config.Settings.mt_model); người dùng
+                # đặt LV_MT=nllb mà không đặt LV_MT_MODEL vẫn phải có model chạy được.
+                return NllbMt(model=self.settings.mt_model or NLLB_DEFAULT_MODEL)
             except Exception as exc:  # noqa: BLE001
                 self.fallbacks.append(f"nllb -> fake ({exc})")
                 log.warning("nllb unavailable: %s", exc)
-                if want == "nllb":
-                    return UnavailableProvider("mt", str(exc))  # type: ignore[return-value]
+                return UnavailableProvider("mt", str(exc))  # type: ignore[return-value]
         return FakeMt()
 
     def _tts(self) -> Tts:

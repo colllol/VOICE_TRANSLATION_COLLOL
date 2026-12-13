@@ -9,6 +9,8 @@ from __future__ import annotations
 from livevoice_engine.config import Settings
 from livevoice_engine.providers.base import MtResult
 from livevoice_engine.providers.envit5 import EnViT5Mt
+from livevoice_engine.providers.fake import FakeMt
+from livevoice_engine.providers.registry import ProviderRegistry
 
 
 class StubMt:
@@ -105,3 +107,45 @@ def test_default_settings_do_not_enable_envit5(monkeypatch):
 def test_envit5_env_is_read_and_normalized(monkeypatch):
     monkeypatch.setenv("LV_MT_VI_EN", " EnViT5 ")
     assert Settings().mt_vi_en == "envit5"
+
+
+# -- NLLB ra khỏi chuỗi mặc định (2026-12-13) --------------------------------
+# NLLB-200 distilled-600M là cc-by-nc-4.0 (xác minh qua HF API), trái với ADR-007
+# vốn đã loại nó khỏi baseline. Từ nay nó chỉ còn khi người dùng đặt LV_MT=nllb.
+
+
+def test_auto_chain_never_offers_nllb():
+    reg = ProviderRegistry(Settings(mt_provider="auto", allow_heavy=False))
+
+    mt = reg._mt()
+
+    assert not any("nllb" in f for f in reg.fallbacks), reg.fallbacks
+    assert isinstance(mt, FakeMt), mt.name
+
+
+def test_explicit_nllb_is_labelled_noncommercial(monkeypatch):
+    """Không nạp model thật (600M, tải từ HF): chỉ kiểm nhãn giấy phép ở /health."""
+    from livevoice_engine.providers import nllb as nllb_mod
+
+    class StubNllb:
+        name = "nllb:stub"
+
+        def __init__(self, model: str = "", **_kw: object) -> None:
+            self.model = model
+
+        def supports(self, src_lang: str, tgt_lang: str) -> bool:
+            return True
+
+    monkeypatch.setattr(nllb_mod, "NllbMt", StubNllb)
+    reg = ProviderRegistry(Settings(mt_provider="nllb", allow_heavy=True))
+
+    mt = reg._mt()
+
+    assert mt.name == "nllb:stub"
+    labels = [f for f in reg.fallbacks if "cc-by-nc-4.0" in f]
+    assert len(labels) == 1, reg.fallbacks
+
+
+def test_mt_model_default_is_empty(monkeypatch):
+    monkeypatch.delenv("LV_MT_MODEL", raising=False)
+    assert Settings().mt_model == ""
