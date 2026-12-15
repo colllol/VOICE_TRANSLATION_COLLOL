@@ -1,193 +1,247 @@
 package com.livevoice.app.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-/**
- * Bảng màu kiểu Xiaomi Game Space áp cho app dịch thoại.
- *
- * Vì sao cố định giá trị thay vì dùng MaterialTheme mặc định: mặc định của Material3 có nền
- * trắng/tím nhạt — app dịch thoại cần chạy trong phòng tối cạnh cuộc gọi, nền tối sâu giảm
- * chói mắt và trông "thiết bị game". Đổi màu phải qua đây để các màn hình không lệch nhau.
- */
+/** Nền mực cố định để cả biểu mẫu, hộp thoại và bảng dịch dùng cùng độ tương phản. */
 object GsTheme {
-    // Nền: gần đen, hai tầng để có chiều sâu kiểu launcher game.
-    val bgTop = Color(0xFF07070B)
-    val bgBottom = Color(0xFF0E1015)
+    val ink = Color(0xFF081521)
+    val cardBg = Color(0xFF112536)
+    val raised = Color(0xFF1A3548)
+    val cardBorder = Color(0xFF2B4456)
+    val outline = Color(0xFF7894A7)
+    val textPrimary = Color(0xFFF0F7FA)
+    val textSecondary = Color(0xFFB9CDD8)
+    val textHint = Color(0xFF9FB9C9)
+    val accent = Color(0xFF5BE6CF)
+    val onAccent = Color(0xFF042B30)
+    val accentSoft = Color(0xFF134348)
+    val cyan = Color(0xFF92D7FF)
+    val amber = Color(0xFFFFCF89)
+    val red = Color(0xFFFFA5A7)
+    val onRed = Color(0xFF490F1B)
+    val disabledBg = Color(0xFF263C4D)
+    val panel = RoundedCornerShape(20.dp)
+    val control = RoundedCornerShape(14.dp)
 
-    // Thẻ "kính mờ": nền hơi sáng hơn nền, viền 1dp rất mờ, không đổ bóng nặng.
-    val cardBg = Color(0xFF14161B)
-    val cardBorder = Color(0xFF262A33)
-
-    // Accent chính: xanh lá neon — reserved cho "đang chạy/đang dịch".
-    val accent = Color(0xFF3DDC84)
-    // Accent nhạt để tô nền chip/viền glow mà không chói.
-    val accentSoft = Color(0x143DDC84)
-
-    // Phụ trợ: cyan dữ liệu, amber cảnh báo, đỏ lỗi/dừng.
-    val cyan = Color(0xFF38BDF8)
-    val amber = Color(0xFFF59E0B)
-    val red = Color(0xFFEF4444)
-
-    // Chữ: hai mức, mức phụ vẫn ≥ 4.5:1 trên nền #14161B (đã kiểm tương phản).
-    val textPrimary = Color(0xFFE8EAED)
-    val textSecondary = Color(0xFFA8ADB8)
-    val textHint = Color(0xFF8B909C)
-
-    /** Nền của control bị vô hiệu — đủ sáng để thấy khung, đủ tối để không giả là đang bật. */
-    val disabledBg = Color(0xFF23262D)
+    val colors = darkColorScheme(
+        primary = accent, onPrimary = onAccent,
+        primaryContainer = accentSoft, onPrimaryContainer = accent,
+        secondary = cyan, onSecondary = ink,
+        secondaryContainer = raised, onSecondaryContainer = textPrimary,
+        background = ink, onBackground = textPrimary,
+        surface = cardBg, onSurface = textPrimary,
+        surfaceVariant = raised, onSurfaceVariant = textSecondary,
+        surfaceContainer = cardBg, surfaceContainerHigh = raised,
+        surfaceContainerHighest = raised, surfaceTint = Color.Transparent,
+        outline = outline, outlineVariant = cardBorder,
+        error = red, onError = onRed,
+    )
 }
 
-/**
- * Thẻ kiểu Game Space: gradient alpha rất nhẹ tạo cảm giác kính mờ + viền 1dp.
- * Không dùng elevation vì bóng đổ nặng trên nền tối trông bẩn và tốn GPU vô ích.
- */
 @Composable
-fun GsCard(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = GsTheme.cardBg),
-        // Không viền bằng CardDefaults.borderStroke vì cần alpha thấp — dùng Border bên ngoài.
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .border(1.dp, GsTheme.cardBorder, RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.045f), Color.Transparent)
-                    )
-                )
-        ) {
-            content()
+fun LiveVoiceTheme(content: @Composable () -> Unit) {
+    val prefs = LocalContext.current.getSharedPreferences("lv_prefs", 0)
+    val tint = remember { mutableStateOf(prefs.getInt("tint", 0)) }
+    val background = when (tint.value) {
+        1 -> Color(0xFF062D29)
+        2 -> Color(0xFF241B39)
+        else -> GsTheme.ink
+    }
+    MaterialTheme(colorScheme = GsTheme.colors.copy(background = background)) {
+        Surface(Modifier.fillMaxSize(), color = background) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = 608.dp).fillMaxSize()) { CompositionLocalProvider(LocalTint provides tint) { content() } }
+            }
         }
     }
 }
 
-/** Chip trạng thái "chấm + chữ" ở đầu mỗi màn hình, kiểu Game Space. */
+@Composable
+fun GsCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(
+        modifier.fillMaxWidth(), shape = GsTheme.panel, color = GsTheme.cardBg,
+        border = BorderStroke(1.dp, GsTheme.cardBorder),
+    ) { content() }
+}
+
+@Composable
+fun SectionTitle(label: String, modifier: Modifier = Modifier) {
+    Text(label, modifier.semantics { heading() }, fontSize = 18.sp, lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+fun Hint(text: String, color: Color = GsTheme.textSecondary, modifier: Modifier = Modifier) {
+    Text(text, modifier, color = color, fontSize = 14.sp, lineHeight = 20.sp)
+}
+
 @Composable
 fun StatusChip(dotColor: Color, label: String) {
     Row(
+        Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .background(dotColor.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .background(dotColor, CircleShape)
-        )
-        Text(
-            label,
-            color = dotColor,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(start = 6.dp),
-        )
+        Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+        Text(label, color = dotColor, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
     }
 }
 
-/**
- * Công tắc tự tạo kiểu Game Space thay cho Switch mặc định của Material3.
- *
- * Vì sao không dùng Switch thường: thumb trắng + track accent khi bật là ngôn ngữ hình ảnh
- * của Xiaomi; Switch M3 trên nền tối hiện màu tím nhạt, lạc quẻ với bảng màu của app.
- */
 @Composable
-fun GsSwitch(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
+fun Notice(text: String, color: Color = GsTheme.amber) {
+    Hint(text, color, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+        .background(color.copy(alpha = 0.08f), GsTheme.control).padding(12.dp))
+}
+
+@Composable
+fun PrimaryAction(
+    label: String,
     enabled: Boolean = true,
-    description: String,
+    stop: Boolean = false,
+    icon: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
 ) {
-    // Vùng chạm ≥ 48dp: chỉ có track nhỏ thì người dùng khó bấm, nên mở rộng vùng bấm
-    // bằng padding trong khi track vẽ 44x24.
-    Box(
-        modifier = modifier
-            .size(48.dp, 48.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = enabled,
-            ) { onCheckedChange(!checked) }
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (stop) GsTheme.red else GsTheme.accent,
+            contentColor = if (stop) GsTheme.onRed else GsTheme.onAccent,
+            disabledContainerColor = GsTheme.disabledBg, disabledContentColor = GsTheme.textSecondary,
+        ),
     ) {
-        Canvas(Modifier.size(44.dp, 24.dp)) {
-            // Track: đổi màu theo trạng thái; màu tắt là xám đậm, không dùng viền.
-            drawRoundRect(
-                color = if (checked) GsTheme.accent else Color(0xFF2A2E36),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
-            )
-            // Thumb trắng lệch trái/phải — dùng fill tròn đơn giản, không cần shadow.
-            val r = 9.dp.toPx()
-            val cx = if (checked) size.width - r - 3.dp.toPx() else r + 3.dp.toPx()
-            drawCircle(Color.White, radius = r, center = Offset(cx, size.height / 2))
+        if (icon != null) {
+            icon()
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center)
+    }
+}
+
+/** Một vùng chạm cho cả nhãn lẫn công tắc, tránh TalkBack đọc hai lần. */
+@Composable
+fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    note: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(GsTheme.control)
+            .toggleable(checked, enabled, Role.Switch, onChange).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.Medium, color = if (enabled) GsTheme.textPrimary else GsTheme.textHint)
+            if (note != null) Hint(note)
+        }
+        Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+    }
+}
+
+@Composable
+fun <T> Choices(
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean = true,
+    icon: (@Composable (T, Color) -> Unit)? = null,
+    onPick: (T) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val textWidth = maxWidth.value / options.size / LocalDensity.current.fontScale
+        val stacked = textWidth < 76f
+        val choice: @Composable (Modifier, T, String) -> Unit = { modifier, value, label ->
+            val active = selected == value
+            val tint = if (active) GsTheme.accent else GsTheme.textSecondary
+            Row(
+                modifier.heightIn(min = 48.dp).clip(GsTheme.control)
+                    .background(if (active) GsTheme.accentSoft else Color.Transparent)
+                    .selectable(active, enabled, Role.RadioButton) { onPick(value) }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                if (icon != null && (stacked || textWidth >= 136f)) icon(value, tint)
+                Text(label, color = tint, textAlign = TextAlign.Center, fontSize = 15.sp,
+                    lineHeight = 20.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+        val rail = Modifier.fillMaxWidth().selectableGroup()
+            .background(GsTheme.ink, RoundedCornerShape(18.dp)).padding(4.dp)
+        if (stacked) {
+            Column(rail) { options.forEach { (value, label) -> choice(Modifier.fillMaxWidth(), value, label) } }
+        } else {
+            Row(rail) { options.forEach { (value, label) -> choice(Modifier.weight(1f), value, label) } }
         }
     }
 }
 
-// ------------------------------------------------------------- icons ----
-// Icon vẽ tay bằng Canvas: app không được thêm asset ngoài, mà icon path vector đơn giản
-// cũng đủ nhận diện ở 24dp. Mỗi icon nhận màu để sáng lên khi tab đang chọn.
+/** Dấu nhận diện tĩnh, không mô phỏng mức âm thanh từ micro. */
+@Composable
+fun VoiceMark(modifier: Modifier = Modifier, tint: Color = GsTheme.accent) {
+    Canvas(modifier) {
+        val s = size.minDimension / 32f
+        listOf(4, 12, 22, 10, 18, 6).forEachIndexed { i, h ->
+            val x = (3.5f + i * 5) * s
+            drawLine(tint, Offset(x, center.y - h * s / 2), Offset(x, center.y + h * s / 2),
+                strokeWidth = 3.2f * s, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+fun Chevron(expanded: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp)) {
+        val step = size.width / 4
+        val rise = if (expanded) step else -step
+        val tip = Offset(center.x, center.y - rise / 2)
+        for (side in listOf(-1, 1)) {
+            drawLine(GsTheme.textSecondary, tip, tip + Offset(side * step, rise),
+                strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        }
+    }
+}
 
 @Composable
 fun IconTranslate(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         // Hai mũi tên ngược chiều: ký hiệu "dịch hai chiều".
-        val w = size.width; val h = size.height; val s = w / 24f
+        val s = size.width / 24f
         fun arrowLeft(y: Float, color: Color) {
             drawLine(color, Offset(4 * s, y), Offset(20 * s, y), strokeWidth = 2 * s, cap = StrokeCap.Round)
             drawLine(color, Offset(4 * s, y), Offset(8 * s, y - 3 * s), strokeWidth = 2 * s, cap = StrokeCap.Round)
@@ -206,7 +260,7 @@ fun IconTranslate(tint: Color, modifier: Modifier = Modifier) {
 @Composable
 fun IconHistory(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val w = size.width; val h = size.height; val s = w / 24f
+        val s = size.width / 24f
         // Đồng hồ xoay ngược: vòng tròn + kim + vạch đuôi.
         drawCircle(tint, radius = 8 * s, center = Offset(12 * s, 13 * s), style = Stroke(2 * s))
         drawLine(tint, Offset(12 * s, 13 * s), Offset(12 * s, 8 * s), strokeWidth = 2 * s, cap = StrokeCap.Round)
@@ -223,10 +277,10 @@ fun IconSpark(tint: Color, modifier: Modifier = Modifier) {
         val w = size.width; val s = w / 24f
         val path = Path().apply {
             moveTo(12 * s, 2 * s)
-            quadraticBezierTo(13 * s, 11 * s, 22 * s, 12 * s)
-            quadraticBezierTo(13 * s, 13 * s, 12 * s, 22 * s)
-            quadraticBezierTo(11 * s, 13 * s, 2 * s, 12 * s)
-            quadraticBezierTo(11 * s, 11 * s, 12 * s, 2 * s)
+            quadraticTo(13 * s, 11 * s, 22 * s, 12 * s)
+            quadraticTo(13 * s, 13 * s, 12 * s, 22 * s)
+            quadraticTo(11 * s, 13 * s, 2 * s, 12 * s)
+            quadraticTo(11 * s, 11 * s, 12 * s, 2 * s)
             close()
         }
         drawPath(path, tint)
@@ -287,214 +341,4 @@ fun IconMic(tint: Color, modifier: Modifier = Modifier) {
         drawLine(tint, Offset(8 * s, 20 * s), Offset(16 * s, 20 * s), strokeWidth = 2 * s, cap = StrokeCap.Round)
     }
 }
-
-/** Hàng dưới cùng của tab chọn — dùng chung cho bottom bar và dropdown cài đặt. */
-@Composable
-fun TabIcon(
-    selected: Boolean,
-    description: String,
-    icon: @Composable (Color) -> Unit,
-) {
-    val tint = if (selected) GsTheme.accent else GsTheme.textSecondary
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .height(48.dp)
-            .semantics { contentDescription = description },
-    ) {
-        Box(Modifier.size(24.dp)) { icon(tint) }
-    }
-}
-
-// ------------------------------------------------- animation helpers ----
-// Hiện đại hoá UX = chuyển động có mục đích: trạng thái "sống" phải tự thở,
-// nội dung mới phải trượt vào có trễ (stagger) thay vì hiện simultaneously.
-
-/**
- * Chấm trạng thái có nhịp "ping" — sóng tròn lan ra rồi mờ dần quanh chấm.
- * Chỉ chạy khi [active]; khi inactive chấm đứng yên (tiết kiệm redraw).
- */
-@Composable
-fun PulsingDot(color: Color, active: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "pulseDot")
-    val ping by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ping",
-    )
-    Box(modifier.size(10.dp), contentAlignment = Alignment.Center) {
-        if (active) {
-            // Sóng lan: kích thước và alpha theo pha ping; alpha = 1..0.
-            Box(
-                Modifier
-                    .size((10 + 16 * ping).dp)
-                    .background(color.copy(alpha = (1f - ping) * 0.45f), CircleShape)
-            )
-        }
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-    }
-}
-
-/**
- * Orb mic "thở": scale nhẹ + glow thay đổi liên tục khi [active] (đang nghe).
- * Khi không chạy chỉ hiện orb tĩnh — nền tối không cần animation phá sự tập trung.
- */
-@Composable
-fun BreathingOrb(active: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "orb")
-    val breathe by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "breathe",
-    )
-    val glow by transition.animateFloat(
-        initialValue = 0.30f,
-        targetValue = 0.55f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "glow",
-    )
-    val scale = if (active) breathe else 1f
-    val glowAlpha = if (active) glow else 0.18f
-
-    Box(modifier.size(148.dp), contentAlignment = Alignment.Center) {
-        // Vầng sáng phía sau orb: hai vòng tròn alpha thấp chồng nhau tạo gradient mềm.
-        Box(
-            Modifier
-                .size(148.dp)
-                .graphicsAlpha(glowAlpha)
-                .background(
-                    Brush.radialGradient(
-                        listOf(GsTheme.accent.copy(alpha = 0.5f), Color.Transparent),
-                    ),
-                    CircleShape,
-                )
-        )
-        Box(
-            Modifier
-                .size(128.dp)
-                .rotatingGlow(active, GsTheme.accent)
-                .graphicsScale(scale)
-                .background(
-                    Brush.radialGradient(
-                        listOf(Color(0xFF26313F), Color(0xFF141922)),
-                    ),
-                    CircleShape,
-                )
-                .border(1.5.dp, GsTheme.accent.copy(alpha = 0.45f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            IconMic(GsTheme.accent, Modifier.size(44.dp))
-        }
-    }
-}
-
-/**
- * Wrappers nhỏ vì Compose không cho chain `graphicsLayer` giá trị động trực tiếp
- * mà phải qua lambda — bọc để lời gọi ở màn hình gọn.
- */
-private fun Modifier.graphicsAlpha(a: Float): Modifier =
-    this.graphicsLayer { alpha = a }
-
-private fun Modifier.graphicsScale(s: Float): Modifier =
-    this.graphicsLayer { scaleX = s; scaleY = s }
-
-/**
- * Nhấn co giãn: scale xuống 0.96 khi đang giữ, nảy về 1 khi thả bằng spring.
- * Vì sao spring thay tween: hành vi vật lý (overshoot nhẹ) là ngôn ngữ "nhấn được"
- * mà tween tuyến tính không có; dùng cho mọi nút chính của app.
- */
-@Composable
-fun Modifier.pressScale(
-    interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.96f,
-): Modifier {
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = tween(120),
-        label = "pressScale",
-    )
-    return this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
-}
-
-/**
- * Vòng glow quay quanh viền tròn — hiệu ứng "radar" cho orb đang nghe.
- * Chỉ chạy khi [active]; inactive vẽ viền tĩnh (không animation, tiết kiệm pin).
- */
-@Composable
-fun Modifier.rotatingGlow(active: Boolean, color: Color, modifier: Modifier = Modifier): Modifier {
-    val transition = rememberInfiniteTransition(label = "glowRing")
-    val sweep by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "sweep",
-    )
-    return this.drawBehind {
-        if (!active) {
-            drawCircle(color.copy(alpha = 0.35f), radius = size.minDimension / 2f, style = Stroke(2.dp.toPx()))
-            return@drawBehind
-        }
-        // Cung sáng quay: vẽ 1/4 vòng, alpha theo vị trí để đầu cung sáng đuôi mờ.
-        val radius = size.minDimension / 2f - 2.dp.toPx()
-        val sweepAngle = 90f
-        for (i in 0 until 24) {
-            val start = sweep + i * (sweepAngle / 24f)
-            val alpha = (1f - i / 24f) * 0.55f
-            drawArc(
-                color = color.copy(alpha = alpha),
-                startAngle = start,
-                sweepAngle = sweepAngle / 24f + 2f,
-                useCenter = false,
-                style = Stroke(2.5.dp.toPx()),
-            )
-        }
-    }
-}
-
-/**
- * Entrée staggered cho nội dung tab: mỗi block trượt lên + fade vào với độ trễ
- * theo [index]. Dùng cho các card của màn Dịch để màn hình "mở" tuần tự thay vì
- * mọi thứ hiện cùng lúc — cảm giác ứng dụng nhẹ nhàng, có chủ đích.
- *
- * Vì sao tự viết bằng MutableTransitionState thay vì animateEnterExit: enter/exit
- * animation chỉ tồn tại trong AnimatedVisibility/AnimatedContent scope; các card ở
- * đây nằm trong Column thường nên phải tự lái một transition chạy một lần khi
- * composition mới xuất hiện.
- */
-@Composable
-fun Modifier.staggerIn(index: Int): Modifier {
-    // LaunchedEffect + Animatable: chạy một lần 0 -> 1 khi composition xuất hiện,
-    // có delay theo index để các card vào tuần tự (stagger). Animatable là API
-    // đơn giản nhất cho transition "một lần chạy rồi dừng" như enter animation.
-    val anim = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(index.coerceIn(0, 8) * 55L)
-        anim.animateTo(
-            1f,
-            androidx.compose.animation.core.tween(320, easing = FastOutSlowInEasing),
-        )
-    }
-    return this.graphicsLayer {
-        alpha = anim.value
-        translationY = (1f - anim.value) * 40f
-    }
-}
+internal val LocalTint = compositionLocalOf<MutableState<Int>> { error("LiveVoiceTheme required") }

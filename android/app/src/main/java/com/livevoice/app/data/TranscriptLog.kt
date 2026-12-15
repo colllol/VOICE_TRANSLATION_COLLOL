@@ -121,8 +121,8 @@ object TranscriptLog {
                     elapsedMs = line.atMs,
                     sourceText = line.source,
                     translatedText = line.translated.ifBlank { null },
-                    asrMs = null,
-                    mtMs = null,
+                    asrMs = line.asrMs,
+                    mtMs = line.mtMs,
                 )
             )
             true

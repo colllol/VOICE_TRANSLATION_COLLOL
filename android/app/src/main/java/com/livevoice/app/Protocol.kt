@@ -8,7 +8,7 @@ import org.json.JSONObject
  * Dùng org.json (có sẵn trong Android SDK) — không thêm dependency.
  */
 
-const val CLIENT_VERSION = "2.0.0"
+const val CLIENT_VERSION = "3.0.0-dev3"
 const val SAMPLE_RATE = 16_000
 const val FRAME_MS = 20
 const val SAMPLES_PER_FRAME = SAMPLE_RATE * FRAME_MS / 1000 // 320
@@ -44,12 +44,44 @@ data class MetricsView(
     val asrMs: Int = 0, val mtMs: Int = 0, val ttsMs: Int = 0,
 )
 
+data class Caption(
+    val id: String,
+    val source: String,
+    val translation: String = "",
+    val translationFinal: Boolean = false,
+    val sourceFinal: Boolean = false,
+)
+
 data class HudState(
     val sourceText: String = "",
     val translatedText: String = "",
     val lastVoiceId: String = "",
     val syntheticVoice: Boolean = false,
-)
+    val captions: Map<String, Caption> = emptyMap(),
+) {
+    // Cập nhật nguyên cặp để phụ đề chính và từng nguồn luôn khớp nhau.
+    fun caption(lane: String, id: String, source: String? = null, translation: String? = null,
+                finalSource: Boolean = false, finalTranslation: Boolean = false): HudState {
+        val key = when (lane) { "in", "out" -> lane; else -> "" }
+        val previous = captions[key]
+        if (previous != null && previous.id != id && source == null) return this
+        val current = previous?.takeIf { it.id == id } ?: Caption(id, "")
+        if (source != null && current.sourceFinal && !finalSource) return this
+        if (translation != null && current.translationFinal && !finalTranslation) return this
+        val updated = current.copy(
+            source = source ?: current.source,
+            sourceFinal = finalSource || current.sourceFinal,
+            translation = when {
+                translation != null -> translation
+                source != current.source && !current.translationFinal -> ""
+                else -> current.translation
+            },
+            translationFinal = finalTranslation || current.translationFinal,
+        )
+        return copy(sourceText = updated.source, translatedText = updated.translation,
+            captions = captions + (key to updated))
+    }
+}
 
 data class UiState(
     val conn: ConnState = ConnState.DISCONNECTED,
@@ -57,6 +89,7 @@ data class UiState(
     val hud: HudState = HudState(),
     val metrics: MetricsView = MetricsView(),
     val errorMsg: String? = null,
+    val duplex: Boolean = false,
 )
 
 // ---- C→S ------------------------------------------------------------------
@@ -109,7 +142,7 @@ fun jsonPing(tMs: Long): String = JSONObject().apply {
 // ---- S→C parse ------------------------------------------------------------
 
 /** Phân tích một tin nhắn server → cập nhật UiState (partial). */
-fun handleServerMessage(raw: String, bus: SessionBus) {
+fun handleServerMessage(raw: String, bus: SessionBus, acceptReady: (String) -> Boolean = { true }) {
     val msg = try {
         JSONObject(raw)
     } catch (_: Exception) {
@@ -118,10 +151,13 @@ fun handleServerMessage(raw: String, bus: SessionBus) {
     val type = msg.optString("type", "")
     when (type) {
         "session.ready" -> {
+            if (!acceptReady(msg.optString("sessionId", ""))) return
+            bus.player?.resetStream()
             val engine = msg.optJSONObject("engine")
             bus.update {
                 it.copy(
                     conn = ConnState.READY,
+                    hud = HudState(),
                     engine = EngineInfo(
                         asr = engine?.optString("asr").orEmpty(),
                         nmt = engine?.optString("nmt").orEmpty(),
@@ -133,22 +169,28 @@ fun handleServerMessage(raw: String, bus: SessionBus) {
                 )
             }
         }
-        "asr.partial" -> {
+        "asr.partial", "asr.final" -> {
             val text = msg.optString("text", "")
             if (text.isNotEmpty()) {
-                bus.update { it.copy(hud = it.hud.copy(sourceText = text)) }
+                bus.update { state ->
+                    state.copy(hud = state.hud.caption(msg.optString("lane"), msg.optString("utteranceId"),
+                        source = text, finalSource = type == "asr.final"))
+                }
             }
         }
-        "asr.final" -> {
+        "mt.partial", "mt.final" -> {
             val text = msg.optString("text", "")
             if (text.isNotEmpty()) {
-                bus.update { it.copy(hud = it.hud.copy(sourceText = text)) }
-            }
-        }
-        "mt.final" -> {
-            val text = msg.optString("text", "")
-            if (text.isNotEmpty()) {
-                bus.update { it.copy(hud = it.hud.copy(translatedText = text)) }
+                val reason = msg.optString("speechSuppressed")
+                val label = when {
+                    type == "mt.partial" -> "Tạm dịch: $text"
+                    reason.isNotBlank() -> "Cần kiểm tra ($reason): $text"
+                    else -> text
+                }
+                bus.update { state ->
+                    state.copy(hud = state.hud.caption(msg.optString("lane"), msg.optString("utteranceId"),
+                        translation = label, finalTranslation = type == "mt.final"))
+                }
             }
         }
         "tts.chunk" -> {
@@ -156,10 +198,10 @@ fun handleServerMessage(raw: String, bus: SessionBus) {
             bus.setLastVoice(voiceId)
             val pcmB64 = msg.optString("pcm", "")
             val sampleRate = msg.optInt("sampleRate", SAMPLE_RATE)
-            if (pcmB64.isNotEmpty()) {
-                val pcm = Base64.decode(pcmB64, Base64.DEFAULT)
-                bus.enqueuePlayback(pcm, sampleRate)
-            }
+            val pcm = if (pcmB64.isEmpty()) ByteArray(0) else
+                runCatching { Base64.decode(pcmB64, Base64.DEFAULT) }.getOrNull() ?: return
+            bus.player?.enqueue(pcm, sampleRate, msg.optString("utteranceId"),
+                msg.optInt("seq", 0), msg.optBoolean("isLast", true))
         }
         "metrics" -> {
             bus.update {

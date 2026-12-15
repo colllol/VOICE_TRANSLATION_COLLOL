@@ -169,7 +169,7 @@ class OnDevicePipeline(
         // Sửa hậu kỳ **trước** MT: dịch một câu đã sửa thì bản dịch cũng đúng theo, còn sửa sau
         // thì phải sửa lại cả bản dịch và không còn đối chiếu được với audio.
         val fixed = glossary.apply(raw)
-        val group = sentences.add(fixed.text, raw, fixed.fixes.size)
+        val group = sentences.add(fixed.text, raw, fixed.fixes.size, asrMs)
             ?: return Outcome(
                 sourceText = sentences.pending,
                 translated = null,
@@ -183,7 +183,7 @@ class OnDevicePipeline(
                 pending = true,
             )
 
-        return translate(group, asrMs)
+        return translate(group, group.asrMs)
     }
 
     /**
@@ -194,7 +194,7 @@ class OnDevicePipeline(
      */
     fun flushPending(): Outcome? {
         val group = sentences.flush() ?: return null
-        return translate(group, asrMs = 0)
+        return translate(group, group.asrMs)
     }
 
     private fun translate(group: SentenceBuffer.Group, asrMs: Long): Outcome {
@@ -204,7 +204,9 @@ class OnDevicePipeline(
         if (translator != null) {
             val t1 = System.nanoTime()
             translated = try {
-                translator.translate(group.text)?.text?.trim()
+                translator.translate(group.text)?.text?.trim()?.let {
+                    SpokenTime.restore(group.text, it, sourceLang, targetLang)
+                }
             } catch (t: Throwable) {
                 Log.e(TAG, "MT lỗi: ${t.message}", t)
                 null

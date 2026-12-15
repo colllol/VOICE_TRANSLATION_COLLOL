@@ -580,6 +580,9 @@ object CallLoopbackSelfTest {
                 val rms = if (samples > 0) Math.sqrt(sumSq / samples) else 0.0
                 Log.i(TAG, "MICPROBE $name samples=$samples rms=${"%.1f".format(rms)} " +
                     "peak=$peak nonzero=$nonzero")
+            } catch (e: SecurityException) {
+                Log.w(TAG, "MICPROBE: không có quyền dùng micro, dừng kiểm tra")
+                break
             } catch (t: Throwable) {
                 Log.w(TAG, "MICPROBE $name loi: ${t.javaClass.simpleName}: ${t.message}")
             } finally {

@@ -248,6 +248,8 @@ class MicLoopBenchActivity : Activity() {
             val rec = try {
                 AudioRecord(src, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, buf)
+            } catch (e: SecurityException) {
+                throw IllegalStateException("Cần quyền micro để chạy kiểm tra", e)
             } catch (e: Exception) {
                 null
             }

@@ -32,5 +32,10 @@
             android:name=".bench.TtsProbeActivity"
             android:exported="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!-- Fixed, synthetic fixtures only. Never reads or writes the real voice. -->
+        <activity
+            android:name=".bench.PersonalVoiceBenchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
     </application>
 </manifest>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Hai nhịp nối nhau; giữ toàn bộ nét trong vùng an toàn của biểu tượng. -->
+    <path android:strokeColor="#5BE6CF" android:strokeWidth="6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M28,54 L34,54 Q36,54 37,51 L40,43 Q41,40 42,43 L47,68 Q48,73 49,68 L54,49" />
+    <path android:strokeColor="#92D7FF" android:strokeWidth="6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M54,49 L58,38 Q59,35 60,39 L65,64 Q66,68 68,64 L71,56 Q72,54 74,54 L80,54" />
+</vector>

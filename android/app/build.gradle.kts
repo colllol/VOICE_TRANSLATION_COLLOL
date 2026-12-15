@@ -13,8 +13,8 @@ android {
         applicationId = "com.livevoice.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0.0"
+        versionCode = 7
+        versionName = "3.0.0-dev6"
 
         externalNativeBuild {
             cmake {
@@ -50,6 +50,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets.getByName("main").assets.srcDir("../../models/pocket-dev6/assets")
+    androidResources.noCompress += "onnx"
+    // Sherpa 1.13.0's static AAR still bundles a shared ORT for x86. AGP merges
+    // it before applying abiFilters. Never pick an arbitrary ORT for arm64.
+    packaging.jniLibs.excludes += "lib/x86/**"
+
     buildFeatures {
         compose = true
     }
@@ -81,6 +87,27 @@ dependencies {
 
     // MT on-device: :mtcore là Kotlin/JVM thuần (tokenizer + decode loop), ORT lấy từ AAR
     // Android. :mtcore khai báo ORT là compileOnly nên không trùng class/native lib.
+    // Static ORT avoids colliding with the shared runtime used by :mtcore.
+    val pocket = file("../../models/pocket-dev6")
+    val sherpa = pocket.resolve("sherpa-onnx-static-link-onnxruntime-1.13.0.aar")
+    tasks.named("preBuild").configure {
+        doFirst {
+            // This directory is packaged wholesale. Reject partial downloads and stray recordings.
+            val assets = pocket.resolve("assets")
+            val required = setOf(
+                "lm_flow.int8.onnx", "lm_main.int8.onnx", "encoder.onnx", "decoder.int8.onnx",
+                "text_conditioner.onnx", "vocab.json", "token_scores.json", "LICENSE", "README.md",
+                "LICENSE-sherpa.txt", "LICENSE-onnxruntime.txt",
+            ).map { "pocket/$it" }.toSet()
+            val actual = assets.walkTopDown().filter { it.isFile }
+                .map { it.relativeTo(assets).invariantSeparatorsPath }.toSet()
+            check(sherpa.isFile && sherpa.length() > 0 && actual == required &&
+                required.all { assets.resolve(it).length() > 0 }) {
+                "Check models/pocket-dev6/assets for unexpected files, then run python scripts/fetch_personal_voice.py from the repository root."
+            }
+        }
+    }
+    implementation(files(sherpa))
     implementation(project(":mtcore"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 

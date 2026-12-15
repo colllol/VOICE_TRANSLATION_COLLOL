@@ -17,9 +17,9 @@ object TranscriptExport {
             val mm = l.atMs / 60_000
             val ss = (l.atMs % 60_000) / 1000
             sb.append(String.format(Locale.ROOT, "%02d:%02d", mm, ss)).append("  ")
-            sb.append("EN: ").append(l.source.ifBlank { "(không nghe rõ)" }).append('\n')
+            sb.append("${l.sourceLang.uppercase()}: ").append(l.source.ifBlank { "(không nghe rõ)" }).append('\n')
             if (l.translated.isNotBlank()) {
-                sb.append("      VI: ").append(l.translated).append('\n')
+                sb.append("      ${l.targetLang.uppercase()}: ").append(l.translated).append('\n')
             }
         }
         return sb.toString()

@@ -30,8 +30,9 @@ import com.livevoice.app.call.PcmResampler
 import com.livevoice.app.call.RemoteAudioSink
 import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.AndroidTts
+import com.livevoice.app.local.PersonalSpeechSession
+import com.livevoice.app.local.PersonalVoice
 import com.livevoice.app.local.CaptureResampler
-import com.livevoice.app.local.DebugAudioDump
 import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
@@ -68,6 +69,8 @@ class TranslationService : Service() {
     private var ws: WsClient? = null
     private var player: AudioPlayer? = null
     private var captureThread: Thread? = null
+    private var playbackThread: Thread? = null
+    private var micSource = MediaRecorder.AudioSource.VOICE_RECOGNITION
     @Volatile private var capturing = false
 
     /**
@@ -101,6 +104,7 @@ class TranslationService : Service() {
      */
     @Volatile
     private var tts: AndroidTts? = null
+    @Volatile private var personalTts: PersonalSpeechSession? = null
 
     /** Hàng đợi câu chờ nhận dạng. Có biên vì whisper chậm hơn thời gian thực trên máy yếu. */
     private var worker: ThreadPoolExecutor? = null
@@ -165,34 +169,36 @@ class TranslationService : Service() {
         val sourceLang = intent.getStringExtra(EXTRA_SRC) ?: "en"
         val targetLang = intent.getStringExtra(EXTRA_TGT) ?: "vi"
         val direction = Direction.fromWire(intent.getStringExtra(EXTRA_DIR) ?: "in")
-        // Nguồn âm thanh: micro (mặc định), âm thanh phát ra từ app khác (Meet/Zalo), hoặc
-        // tiếng của người kia trong cuộc gọi WebRTC 1-1 (track remote — không mở AudioRecord).
+        if (capturing || ws != null || projectionRef != null) return
         val source = if (mode == MODE_LOCAL) intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_MIC else SOURCE_MIC
+        val duplex = mode == MODE_WS && direction == Direction.BOTH
+        val needsPlayback = source == SOURCE_CALL || duplex
+        micSource = if (intent.getBooleanExtra(EXTRA_DEVICE_MIC, false)) MediaRecorder.AudioSource.MIC
+            else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            SessionBus.setError("Thiếu quyền RECORD_AUDIO — không thể thu âm.")
+            stopSelfUnlessInCall("thiếu RECORD_AUDIO")
+            return
+        }
 
         // Thứ tự bắt buộc: Android 14+ chỉ cho tạo phiên chia sẻ sau khi service đã vào
         // foreground với type `mediaProjection`. Làm ngược lại sẽ ném SecurityException.
-        startForegroundCompat(withProjection = source == SOURCE_CALL)
-
-        // Trong cuộc gọi, Android cấp micro riêng cho app đang gọi và trả buffer rỗng cho app
-        // khác (log AudioRecordImpl [mute] f:0). Đường duy nhất còn lại là đọc phần âm thanh
-        // mà app gọi đang phát ra — cần phiên MediaProjection do người dùng đồng ý.
-        val projection = if (source == SOURCE_CALL) {
-            // Không cần RECORD_AUDIO cho đường này, nhưng vẫn cần notification + foreground.
+        try {
+            startForegroundCompat(withProjection = needsPlayback, withMic = source != SOURCE_CALL)
+        } catch (e: SecurityException) {
+            SessionBus.setError("Android không cho thu âm. Hãy kiểm tra quyền và mở lại LiveVoice.")
+            stopSelfUnlessInCall("không thể khởi động thu âm")
+            return
+        }
+        // Không hạ cấp thành một micro nếu người dùng chưa cho phép chia sẻ.
+        val projection = if (needsPlayback) {
             openProjection(intent) ?: run {
                 stopSelfUnlessInCall("không có MediaProjection")
                 return
             }
-        } else {
-            // Fail-closed: thiếu quyền micro → báo lỗi, không crash.
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                SessionBus.setError("Thiếu quyền RECORD_AUDIO — không thể thu âm.")
-                stopSelfUnlessInCall("thiếu RECORD_AUDIO")
-                return
-            }
-            null
-        }
+        } else null
 
         // Nhật ký hội thoại reset mỗi phiên: bản tóm tắt phải ứng với đúng phiên người dùng
         // đang chạy, không lẫn câu của lần trước.
@@ -202,51 +208,64 @@ class TranslationService : Service() {
         // trả null và phiên vẫn dịch bình thường, chỉ không lưu lại được.
         val logSessionId = TranscriptLog.beginSession(
             mode = mode,
-            audioSource = when (source) {
-                SOURCE_CALL -> "playback"
+            audioSource = when {
+                duplex -> "microphone+playback"
+                source == SOURCE_CALL -> "playback"
                 // Cuộc gọi WebRTC 1-1: PCM lấy từ track remote, không phải loa/mic của máy —
                 // ghi đúng nguồn để người đọc lịch sử không tưởng là bản ghi vi phạm.
-                SOURCE_CALL_REMOTE -> "webrtc-remote-track"
+                source == SOURCE_CALL_REMOTE -> "webrtc-remote-track"
                 else -> "microphone"
             },
             sourceLang = sourceLang,
             targetLang = targetLang,
         )
         if (logSessionId != null) Log.i(TAG, "lịch sử: mở phiên $logSessionId")
-        // Chỉ ghi PCM khi có file cờ `dump/on`; mặc định là không tốn đĩa.
-        DebugAudioDump.init(this)
+
         // Nút nổi sống đúng bằng vòng đời phiên dịch: bật ngay sau khi service lên
         // foreground (lúc đó startService hợp lệ), tắt trong stopSession(). Overlay
         // tự bỏ qua nếu người dùng chưa cấp quyền vẽ đè.
         OverlayService.show(this)
         SessionBus.update {
-            it.copy(conn = ConnState.CONNECTING, errorMsg = null, hud = HudState(), metrics = MetricsView())
+            it.copy(conn = ConnState.CONNECTING, errorMsg = null, hud = HudState(), metrics = MetricsView(), duplex = duplex)
         }
 
         if (mode == MODE_LOCAL) {
             startLocalSession(sourceLang, targetLang, intent.getBooleanExtra(EXTRA_TTS, true), source, projection)
         } else {
-            startWsSession(intent, sourceLang, targetLang, direction)
+            startWsSession(intent, sourceLang, targetLang, direction, projection)
         }
     }
 
     // ---------------------------------------------------------------- WS ----
 
-    private fun startWsSession(intent: Intent, sourceLang: String, targetLang: String, direction: Direction) {
+    private fun startWsSession(intent: Intent, sourceLang: String, targetLang: String, direction: Direction, projection: MediaProjection?) {
         val host = intent.getStringExtra(EXTRA_HOST) ?: "10.0.2.2"
-        val port = intent.getIntExtra(EXTRA_PORT, 8765)
-        val lane = if (direction == Direction.IN) "in" else "out"
+        val port = intent.getIntExtra(EXTRA_PORT, 8767)
+        val gen = ++sessionGen
         val sessionId = intent.getStringExtra(EXTRA_SID) ?: java.util.UUID.randomUUID().toString()
 
         val player = AudioPlayer().also { it.start() }
         SessionBus.player = player
         this.player = player
 
-        val ws = WsClient(host, port, sessionId, sourceLang, targetLang, direction).also { it.start() }
+        val ws = WsClient(host, port, sessionId, sourceLang, targetLang, direction) {
+            mainHandler.post {
+                // Dừng và bắt đầu lại có thể xảy ra trước khi luồng chính nhận sự kiện.
+                if (gen != sessionGen) return@post
+                stopSession()
+                SessionBus.setError("PC chưa sẵn sàng sau 15 giây. Kiểm tra engine và kết nối rồi thử lại.")
+                stopSelfUnlessInCall("hết thời gian chờ PC")
+            }
+        }
         this.ws = ws
+        ws.start()
 
         capturing = true
-        captureThread = Thread({ captureLoopWs(lane, ws) }, "lv-audio-capture").apply { start() }
+        for (route in captureRoutes(direction)) {
+            val thread = Thread({ captureLoopWs(route, ws, projection, gen) }, "lv-audio-${route.lane}")
+            if (route.playback) playbackThread = thread else captureThread = thread
+            thread.start()
+        }
     }
 
     // ------------------------------------------------------------- LOCAL ----
@@ -366,10 +385,7 @@ class TranslationService : Service() {
         // nhưng không bao giờ gọi onInit, nên bấm "Bắt đầu" phải đợi đủ 8 s mới thấy app thu
         // tiếng. Tách thread: thu tiếng và dịch chạy ngay; TTS bật sau nếu engine trả lời.
         // Hỏng TTS không chặn phiên dịch — chữ vẫn là kết quả chính.
-        if (ttsOn) {
-            // [gen] đã tăng trước khi nạp model — không tăng lại ở đây, mỗi phiên đúng một lần.
-            Thread({ initTts(targetLang, gen) }, "lv-tts-init").apply { isDaemon = true; start() }
-        }
+        capturing = true
         val ttsNote: String? = null
 
         worker = ThreadPoolExecutor(
@@ -408,7 +424,10 @@ class TranslationService : Service() {
         }
         if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
 
-        capturing = true
+        if (ttsOn) {
+            Thread({ initTts(targetLang, source == SOURCE_MIC, gen) }, "lv-tts-init")
+                .apply { isDaemon = true; start() }
+        }
         captureThread = when {
             // Cuộc gọi WebRTC 1-1: KHÔNG mở AudioRecord, KHÔNG bật playback capture.
             // WebRTC đã sở hữu micro qua JavaAudioDeviceModule (VOICE_COMMUNICATION) và PCM
@@ -428,7 +447,51 @@ class TranslationService : Service() {
      * [TTS_OPEN_TIMEOUT_MS] dài hơn 8 s cũ vì giờ không còn chặn ai: engine chậm thì người
      * dùng vẫn dịch được bình thường, chỉ chưa nghe đọc.
      */
-    private fun initTts(targetLang: String, gen: Int) {
+    private fun initTts(targetLang: String, mic: Boolean, gen: Int) = synchronized(ttsInitLock) {
+        // Hai phiên có thể khởi tạo chồng nhau trên cùng engine ấm. Chỉ chờ ở luồng
+        // lv-tts-init, không chặn Dừng hoặc luồng giao diện trong khi bind.
+        if (!capturing || gen != sessionGen) return@synchronized
+        if (mic && targetLang == "en") {
+            val sample = try {
+                PersonalVoice.local(applicationContext).read()
+            } catch (_: Exception) {
+                // Never silently fall through to a network-capable system voice.
+                personalError(gen)
+                return@synchronized
+            }
+            if (sample != null && PersonalVoice.route(targetLang, mic, sample.enabled)) {
+                // Serialize assignment with stopSession, not with JNI startup.
+                mainHandler.post {
+                    if (!capturing || gen != sessionGen) {
+                        sample.pcm.fill(0)
+                        return@post
+                    }
+                    personalTts = PersonalSpeechSession(applicationContext, sample.pcm,
+                        onStart = { latency ->
+                            SessionBus.update { s ->
+                                if (capturing && gen == sessionGen) s.copy(metrics = s.metrics.copy(ttsMs = latency)) else s
+                            }
+                        },
+                        onFailure = { personalError(gen) },
+                    )
+                    SessionBus.update { it.copy(engine = it.engine.copy(tts = "Giọng cá nhân · Anh · AI ngoại tuyến")) }
+                }
+                return@synchronized
+            }
+            sample?.pcm?.fill(0)
+        }
+        if (capturing && gen == sessionGen) openSessionTts(targetLang, gen)
+    }
+
+    private fun personalError(gen: Int) {
+        mainHandler.post {
+            if (!capturing || gen != sessionGen) return@post
+            SessionBus.update { it.copy(engine = it.engine.copy(tts = ""), errorMsg = appendNote(it.errorMsg,
+                "Không dùng được Giọng cá nhân. Vẫn dịch chữ. Hãy tắt giọng này hoặc thu lại mẫu trong Cài đặt.")) }
+        }
+    }
+
+    private fun openSessionTts(targetLang: String, gen: Int) {
         // Dùng lại instance của phiên trước nếu còn — kể cả phiên trước chạy trong một
         // instance Service khác: mỗi lần tạo mới là mỗi lần bind lại engine, mà trên MIUI
         // bind lại sau khi engine bị unbind làm tiến trình engine đóng băng và onInit
@@ -488,7 +551,10 @@ class TranslationService : Service() {
 
     private fun captureLoopLocal(sourceLang: String) {
         val record = openRecord() ?: return
-        val segmenter = UtteranceSegmenter()
+        val prefs = getSharedPreferences("lv_prefs", MODE_PRIVATE)
+        val protect = prefs.getBoolean("protectMic", true)
+        val segmenter = UtteranceSegmenter(silenceHangoverMs = 480, maxUtteranceMs = 6500)
+        var blocked = false
         val frame = ByteArray(BYTES_PER_FRAME)
         val floats = FloatArray(SAMPLES_PER_FRAME)
 
@@ -508,6 +574,13 @@ class TranslationService : Service() {
                 if (read == AudioRecord.ERROR_INVALID_OPERATION) break
                 continue
             }
+            if (protect && (personalTts?.blocksMic() == true || tts?.blocksMic() == true)) {
+                if (!blocked) flushSegmenter(segmenter, "trước khi đọc")
+                blocked = true
+                segmenter.reset()
+                continue
+            }
+            blocked = false
             val n = if (read < BYTES_PER_FRAME) read else BYTES_PER_FRAME
             val samples = n / 2
             if (isDigitalZero(frame, n)) digitalZeroFrames++ else digitalZeroFrames = 0
@@ -557,9 +630,7 @@ class TranslationService : Service() {
      */
     private fun submitUtterance(utterance: FloatArray) {
         val ex = worker ?: return
-        // Dump ngay tại đây (không phải sau khi ASR xong): câu bị ASR trả rỗng cũng phải
-        // được giữ lại, vì chính những câu "không nhận ra gì" mới là bằng chứng cần xem.
-        DebugAudioDump.writeUtterance(utterance, SAMPLE_RATE)
+        // Không ghi PCM ra đĩa trong phiên dịch, kể cả trên APK debug.
         if (ex.queue.size >= MAX_PENDING_UTTERANCES) {
             ex.queue.poll()?.let {
                 droppedUtterances++
@@ -660,13 +731,13 @@ class TranslationService : Service() {
         // Ghi vào nhật ký hội thoại để tóm tắt về sau. Transcript giữ bản trong RAM cho UI và
         // cho prompt tóm tắt; TranscriptLog ghi thêm một bản xuống SQLite để xem lại được sau
         // khi thoát app. Chỉ ghi câu đã qua ASR — câu rỗng đã bị lọc ở trên.
-        Transcript.append(out.sourceText, out.translated ?: "")
+        Transcript.append(out.sourceText, out.translated.orEmpty(), out.asrMs, out.mtMs.takeIf { out.mtAvailable })
             ?.let { TranscriptLog.record(it) }
 
         // OD-4: đọc bản dịch. speak() chỉ xếp hàng; độ trễ tới lúc engine thật sự phát
         // được báo lại qua callback và ghi vào metrics.ttsMs.
         val spoken = out.translated?.takeIf { it.isNotBlank() }
-            ?.let { tts?.speak(it, separateFromCapture = capturingCall) } ?: false
+            ?.let { personalTts?.speak(it) ?: tts?.speak(it, separateFromCapture = capturingCall) } ?: false
         Log.i(TAG, "tts: ${if (spoken) "đã xếp hàng" else "không đọc"}")
         // Ghi bản thô khi glossary có sửa: cần đối chiếu được "model nghe gì" với "đã sửa gì",
         // nếu không thì một mục từ sai sẽ sửa câu đúng mà không ai biết.
@@ -697,7 +768,7 @@ class TranslationService : Service() {
             }
         }
         idleFlush = try {
-            timer.schedule(task, IDLE_FLUSH_MS)
+            timer.schedule(task, if (capturingCall) IDLE_FLUSH_MS else 400L)
             task
         } catch (t: Throwable) {
             // Timer đã bị đóng do dừng phiên — không có gì phải cứu.
@@ -751,7 +822,7 @@ class TranslationService : Service() {
         val record = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                    .setAudioSource(micSource)
                     .setAudioFormat(
                         AudioFormat.Builder()
                             .setSampleRate(SAMPLE_RATE)
@@ -763,7 +834,7 @@ class TranslationService : Service() {
                     .build()
             } else {
                 AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    micSource,
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
@@ -783,39 +854,61 @@ class TranslationService : Service() {
         return record
     }
 
-    private fun captureLoopWs(lane: String, ws: WsClient) {
-        val record = openRecord() ?: return
-        val frame = ByteArray(BYTES_PER_FRAME)
-        // Bộ đếm sống đúng một phiên thu: dựng ở đây thì "reset khi bắt đầu phiên" là hệ quả
-        // tự nhiên của vòng đời, không cần thêm hàm reset.
+    private fun captureLoopWs(route: CaptureRoute, ws: WsClient, projection: MediaProjection?, gen: Int) {
+        val lane = route.lane
         val frameStats = FrameStats()
-        record.startRecording()
-        Log.i(TAG, "bắt đầu thu: lane=$lane, ${SAMPLE_RATE}Hz mono")
-
         var seq = 0
-        while (capturing) {
-            val read = record.read(frame, 0, BYTES_PER_FRAME)
-            if (read <= 0) {
-                if (read == AudioRecord.ERROR_INVALID_OPERATION) break
-                continue
+        var recorder: AudioRecord? = null
+        fun active() = capturing && gen == sessionGen
+        try {
+            // Chỉ mở nguồn khi máy chủ đã nhận phiên; không thu trước rồi bỏ khung đầu.
+            while (active() && SessionBus.state.value.conn != ConnState.READY) Thread.sleep(10)
+            if (!active()) return
+            val record = if (route.playback) openPlaybackRecord(requireNotNull(projection)) else openRecord()
+            if (record == null) return
+            recorder = record
+            val frames = WsFrames(record.sampleRate)
+            val block = ByteArray(record.sampleRate / 50 * 2)
+            var silent = 0
+            var warned = false
+            val limit = if (route.playback) FRAMES_BEFORE_NO_CALL_AUDIO_WARNING else FRAMES_BEFORE_MIC_WARNING
+            val note = if (route.playback) NO_CALL_AUDIO_NOTE else "Micro chưa có tín hiệu. Kiểm tra ứng dụng đang giữ micro."
+            if (!active()) return
+            record.startRecording()
+            check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            Log.i(TAG, "bắt đầu thu: lane=$lane, source=${record.audioSource}, ${record.sampleRate}Hz mono")
+            while (active()) {
+                val read = record.read(block, 0, block.size)
+                check(read >= 0) { "AudioRecord.read=$read" }
+                if (read == 0) continue
+                frames.feed(block, read) { pcm ->
+                    if (!active()) return@feed
+                    silent = if (isDigitalZero(pcm, pcm.size)) silent + 1 else 0
+                    if (warned != (silent >= limit) && SessionBus.state.value.conn == ConnState.READY) {
+                        warned = silent >= limit
+                        SessionBus.update { s -> s.copy(errorMsg = if (warned) appendNote(s.errorMsg, note)
+                            else removeNote(s.errorMsg, note)) }
+                    }
+                    val ok = ws.sendFrame(pcm, lane, seq++, SystemClock.elapsedRealtime(), PcmFrames.hasSpeech(pcm, pcm.size))
+                    frameStats.onSend(ok)
+                    if (seq % 500 == 0) Log.i(TAG, "ws $lane ${frameStats.summary()}")
+                }
             }
-            val n = if (read < BYTES_PER_FRAME) read else BYTES_PER_FRAME
-            val pcm = if (n == BYTES_PER_FRAME) frame else frame.copyOf(n)
-            val vad = PcmFrames.hasSpeech(pcm, n)
-            val tMs = SystemClock.elapsedRealtime()
-            // Ghi lại kết quả gửi: buffer WS đầy thì `send` trả false, trước đây bị bỏ qua nên
-            // frame rơi im lặng — người dùng chỉ thấy "dịch thiếu chữ".
-            val ok = ws.sendFrame(pcm, lane, seq, tMs, vad)
-            frameStats.onSend(ok)
-            seq++
-            // Mỗi 500 frame (20 ms/frame ≈ 10 s) một dòng log: đủ dày để truy lúc sự cố,
-            // không đủ dày để làm ngập logcat.
-            if (seq % 500 == 0) Log.i(TAG, "ws ${frameStats.summary()}")
+        } catch (e: Exception) {
+            if (active()) Log.w(TAG, "Không thu được $lane: ${e.javaClass.simpleName}")
+        } finally {
+            runCatching { recorder?.stop() }
+            recorder?.release()
+            Log.i(TAG, "kết thúc thu (seq=$seq, ws ${frameStats.summary()}, lane=$lane)")
+            if (active()) mainHandler.post {
+                if (active()) {
+                    stopSession()
+                    SessionBus.setError(if (route.playback) "Không thể thu âm ứng dụng. Hãy kiểm tra quyền chia sẻ."
+                        else "Không thể thu micro. Hãy kiểm tra quyền hoặc chọn chế độ micro khác.")
+                    stopSelfUnlessInCall("lỗi nguồn âm thanh")
+                }
+            }
         }
-
-        runCatching { record.stop() }
-        record.release()
-        Log.i(TAG, "kết thúc thu (seq=$seq, ws ${frameStats.summary()})")
     }
 
     // -------------------------------------------------- CALL AUDIO (Meet) ----
@@ -856,7 +949,10 @@ class TranslationService : Service() {
         proj.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 Log.i(TAG, "phiên chia sẻ âm thanh bị đóng — dừng thu")
-                if (capturing) { stopSession(); stopSelf() }
+                if (projectionRef === proj) {
+                    stopSession()
+                    stopSelfUnlessInCall("đã dừng chia sẻ")
+                }
             }
         }, Handler(Looper.getMainLooper()))
         projectionRef = proj
@@ -1125,6 +1221,7 @@ class TranslationService : Service() {
      * "could not register audio policy" và ta mất luôn cả tiếng media.
      */
     private fun openPlaybackRecord(projection: MediaProjection): AudioRecord? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         // Loại chính app này khỏi mix thu: loa đọc bản dịch (AudioPlayer dùng USAGE_MEDIA ở
         // đường WS) nằm trong đúng tập usage được phép thu, nên không loại thì app nghe lại
         // chính bản dịch của mình và dịch vòng tròn. Đường TTS on-device đã tách sang
@@ -1211,12 +1308,17 @@ class TranslationService : Service() {
         // và KHÔNG mở AudioRecord sau khi người dùng đã bấm Dừng (xem [startLocalSession]).
         sessionGen++
         capturing = false
+        personalTts?.close()
+        personalTts = null
         // Đóng phiên lịch sử TRƯỚC khi dừng worker: câu cuối cùng trong hàng đợi còn có thể
         // được xử lý trong 2 s awaitTermination bên dưới, và nó cần phiên còn mở để ghi vào.
         // Vì vậy đóng sau khi worker đã cạn — xem cuối hàm.
         val capture = captureThread
+        val playback = playbackThread
+        playbackThread = null
         captureThread = null
         capture?.interrupt()
+        playback?.interrupt()
         // V3-1: phải ĐỢI luồng thu thoát hẳn TRƯỚC khi shutdown worker. Bản cũ chỉ interrupt
         // rồi bỏ tham chiếu ngay, nên luồng thu vẫn còn chạy tới `flushSegmenter` → `submitUtterance`
         // → `ex.execute` sau khi worker đã đóng. Kể cả đã bọc runCatching thì câu dở vẫn bị bỏ,
@@ -1226,6 +1328,7 @@ class TranslationService : Service() {
             .onFailure { t -> Log.w(TAG, "không join được luồng thu: ${t.javaClass.simpleName}") }
         // Đóng phiên chia sẻ: giữ lại sẽ để biểu tượng "đang chia sẻ" trên thanh trạng thái
         // và hệ thống có thể chặn lần bắt đầu sau.
+        runCatching { playback?.join(CAPTURE_JOIN_MS) }
         runCatching { projectionRef?.stop() }
         projectionRef = null
         ws?.stop(); ws = null
@@ -1290,23 +1393,20 @@ class TranslationService : Service() {
      * khi gọi `getMediaProjection`, nếu không sẽ ném SecurityException. Vì vậy hàm nhận cờ
      * [withProjection] thay vì luôn khai type microphone.
      */
-    private fun startForegroundCompat(withProjection: Boolean = false) {
+    private fun startForegroundCompat(withProjection: Boolean, withMic: Boolean) {
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("LiveVoice đang dịch")
             .setContentText(
-                if (withProjection) "Đang nghe âm thanh cuộc gọi và dịch"
+                if (withProjection && withMic) "Đang dịch micro và âm ứng dụng qua PC"
+                else if (withProjection) "Đang dịch âm ứng dụng được chia sẻ"
                 else "Đang thu âm và dịch giọng nói"
             )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val types = if (withProjection) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            }
+            val types = (if (withMic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+                (if (withProjection) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
             startForeground(NOTIF_ID, notif, types)
         } else {
             startForeground(NOTIF_ID, notif)
@@ -1337,6 +1437,7 @@ class TranslationService : Service() {
          */
         @Volatile
         private var sharedTts: AndroidTts? = null
+        private val ttsInitLock = Any()
 
         /** Số câu tối đa chờ trong hàng đợi trước khi bỏ câu cũ nhất. */
         private const val MAX_PENDING_UTTERANCES = 8
@@ -1369,6 +1470,7 @@ class TranslationService : Service() {
         const val EXTRA_DIR = "dir"
         const val EXTRA_SID = "sid"
         const val EXTRA_MODE = "mode"
+        const val EXTRA_DEVICE_MIC = "deviceMic"
 
         /**
          * OD-4: chờ engine TTS trả lời onInit. Dài hơn 8 s cũ vì khởi tạo đã chạy nền,
@@ -1413,10 +1515,7 @@ class TranslationService : Service() {
          * so khớp sẽ trượt và cảnh báo lại dính lại.
          */
         private const val NO_CALL_AUDIO_NOTE =
-            "Chưa nghe thấy âm thanh từ cuộc gọi. Android chỉ chia sẻ tiếng của ứng dụng phát " +
-                "theo dạng media/game; tiếng cuộc gọi (Telegram, Zalo, Messenger…) bị chặn nên " +
-                "app không bao giờ nhận được. Hãy bật loa ngoài rồi chuyển nguồn sang " +
-                "“Micro của máy”."
+            "Chưa có âm ứng dụng. Chỉ nhận nội dung cho phép chia sẻ, không nhận tiếng cuộc gọi Telegram, Zalo hay Messenger."
 
         /**
          * Cuộc gọi WebRTC 1-1 (P2P): PCM lấy từ `org.webrtc.AudioTrack` của track remote.

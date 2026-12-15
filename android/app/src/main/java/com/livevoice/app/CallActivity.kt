@@ -10,18 +10,15 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import com.livevoice.app.call.CallController
-import com.livevoice.app.call.CallScreen
+import com.livevoice.app.ui.LiveVoiceTheme
+import com.livevoice.app.ui.VoiceCallScreen
 import com.livevoice.app.call.CallUi
 import com.livevoice.app.call.SignalingCodec
 import org.webrtc.AudioTrack
@@ -126,38 +123,38 @@ class CallActivity : ComponentActivity() {
             }
         }
 
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF3DDC84))) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF101214)) {
-                    CallScreen(
-                        ui = ui,
-                        onMyLang = { ui = ui.copy(myLang = it) },
-                        onRemoteLang = { ui = ui.copy(remoteLang = it) },
-                        onReadAloud = { ui = ui.copy(readAloud = it) },
-                        onPasteText = { ui = ui.copy(paste = it) },
-                        onStartCall = { withMic { startCall() } },
-                        onAccept = { withMic { accept(ui.paste) } },
-                        onApplyAnswer = { applyAnswer(ui.paste) },
-                        onMute = { mute ->
-                            ui = ui.copy(muted = mute)
-                            controller.setMuted(mute)
-                        },
-                        onSpeaker = { on ->
-                            ui = ui.copy(speaker = on)
-                            controller.setSpeakerphoneOn(on)
-                        },
-                        onHangUp = {
-                            controller.hangUp()
-                            ui = ui.copy(
-                                localOffer = "",
-                                localAnswer = "",
-                                paste = "",
-                                remoteAudio = false,
-                                sdpWarning = "",
-                            )
-                        },
-                    )
-                }
+            LiveVoiceTheme {
+                VoiceCallScreen(
+                    ui = ui,
+                    onMyLang = { ui = ui.copy(myLang = it) },
+                    onRemoteLang = { ui = ui.copy(remoteLang = it) },
+                    onReadAloud = { ui = ui.copy(readAloud = it) },
+                    onPasteText = { ui = ui.copy(paste = it) },
+                    onStartCall = { withMic { startCall() } },
+                    onAccept = { withMic { accept(ui.paste) } },
+                    onApplyAnswer = { applyAnswer(ui.paste) },
+                    onMute = { mute ->
+                        ui = ui.copy(muted = mute)
+                        controller.setMuted(mute)
+                    },
+                    onSpeaker = { on ->
+                        ui = ui.copy(speaker = on)
+                        controller.setSpeakerphoneOn(on)
+                    },
+                    onHangUp = {
+                        controller.hangUp()
+                        ui = ui.copy(
+                            localOffer = "",
+                            localAnswer = "",
+                            paste = "",
+                            remoteAudio = false,
+                            sdpWarning = "",
+                        )
+                    },
+                )
             }
         }
     }

@@ -16,6 +16,10 @@ data class TranscriptLine(
     val atMs: Long,
     val source: String,
     val translated: String,
+    val sourceLang: String = "en",
+    val targetLang: String = "vi",
+    val asrMs: Long? = null,
+    val mtMs: Long? = null,
 )
 
 /**
@@ -81,7 +85,7 @@ object Transcript {
      * `atMs` là mốc tương đối so với đầu phiên (không phải epoch) — mốc tuyệt đối vô nghĩa
      * trong bản tóm tắt, còn "phút thứ 3" thì người đọc dùng được.
      */
-    fun append(source: String, translated: String): TranscriptLine? {
+    fun append(source: String, translated: String, asrMs: Long? = null, mtMs: Long? = null): TranscriptLine? {
         val s = source.trim()
         val t = translated.trim()
         if (s.isEmpty() && t.isEmpty()) return null
@@ -94,11 +98,13 @@ object Transcript {
                 atMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L),
                 source = s,
                 translated = t,
+                sourceLang = sourceLang, targetLang = targetLang,
+                asrMs = asrMs, mtMs = mtMs,
             )
             buf.addLast(line)
             snapshot = buf.toList()
+            _lines.value = snapshot
         }
-        _lines.value = snapshot
         return line
     }
 
@@ -108,8 +114,6 @@ object Transcript {
 
     fun clear() = synchronized(lock) {
         buf.clear()
-        nextSeq = 1
-        startedAtMs = System.currentTimeMillis()
         _lines.value = emptyList()
     }
 }

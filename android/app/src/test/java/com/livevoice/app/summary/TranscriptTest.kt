@@ -11,7 +11,7 @@ class TranscriptTest {
 
     @Before
     fun reset() {
-        Transcript.clear()
+        Transcript.start()
     }
 
     @Test

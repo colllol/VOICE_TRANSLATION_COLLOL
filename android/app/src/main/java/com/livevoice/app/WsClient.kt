@@ -1,6 +1,6 @@
 package com.livevoice.app
 
-import android.util.Log
+
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -25,6 +25,8 @@ class WsClient(
     private val sourceLang: String,
     private val targetLang: String,
     private val direction: Direction,
+    private val handshakeTimeoutMs: Long = 15_000,
+    private val onHandshakeTimeout: () -> Unit,
 ) {
     private val url = "ws://$host:$port/ws/session"
 
@@ -45,16 +47,38 @@ class WsClient(
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var pingTask: java.util.concurrent.ScheduledFuture<*>? = null
 
-    fun start() {
-        stopped.set(false)
+    private var deadline: SessionHandshakeWatchdog? = null
+    @Volatile private var connecting = false
+
+    @Synchronized fun start() {
+        if (stopped.get() || connecting || webSocket != null || deadline != null) return
+        SessionBus.update { it.copy(conn = ConnState.CONNECTING, errorMsg = null) }
         connect()
     }
 
-    private fun connect() {
+    // Chỉ khởi tạo lại hạn chờ sau khi đợt trước đã nhận đúng session.ready.
+    private fun awaitReady() {
+        if (deadline != null) return
+        deadline = SessionHandshakeWatchdog(scheduler, handshakeTimeoutMs) {
+            synchronized(this) {
+                if (stopped.get()) return@SessionHandshakeWatchdog
+                closeClient(abort = true)
+            }
+            onHandshakeTimeout()
+        }.also { it.start() }
+    }
+
+    @Synchronized private fun connect() {
         if (stopped.get()) return
-        SessionBus.setConn(ConnState.CONNECTING)
-        val req = Request.Builder().url(url).build()
-        webSocket = client.newWebSocket(req, listener)
+        awaitReady()
+        try {
+            val req = Request.Builder().url(url).build()
+            connecting = true
+            webSocket = client.newWebSocket(req, listener)
+        } catch (_: IllegalArgumentException) {
+            connecting = false
+            scheduleReconnect("Địa chỉ PC không hợp lệ. Hãy huỷ kết nối và kiểm tra lại.")
+        }
     }
 
     /**
@@ -64,32 +88,43 @@ class WsClient(
      * phải đếm số lần `false` này — bỏ qua thì frame rơi mà không ai biết.
      */
     fun sendFrame(pcm: ByteArray, lane: String, seq: Int, tMs: Long, vad: Boolean): Boolean {
+        if (stopped.get() || SessionBus.state.value.conn != ConnState.READY) return false
         val ws = webSocket ?: return false
         val payload = jsonAudioFrame(sessionId, lane, seq, tMs, vad, pcm)
         return ws.send(payload)
     }
 
-    fun stop() {
+    @Synchronized fun stop() = closeClient(abort = false)
+
+    private fun closeClient(abort: Boolean) {
         if (!stopped.compareAndSet(false, true)) return
+        connecting = false
+        deadline?.cancel()
+        deadline = null
         pingTask?.cancel(false)
         val ws = webSocket
-        if (ws != null) {
+        webSocket = null
+        if (abort) {
+            ws?.cancel()
+        } else if (ws != null) {
             runCatching { ws.send(jsonSessionStop(sessionId)) }
             runCatching { ws.close(1000, "client stop") }
         }
-        webSocket = null
         scheduler.shutdownNow()
         client.dispatcher.executorService.shutdown()
-        SessionBus.setConn(ConnState.STOPPED)
+        if (!abort) SessionBus.setConn(ConnState.STOPPED)
     }
 
     private val listener = object : WebSocketListener() {
-        override fun onOpen(webSocket: WebSocket, response: Response) {
-            Log.i(TAG, "WS mở: $url")
-            backoffMs.set(1000)
+        override fun onOpen(webSocket: WebSocket, response: Response): Unit = synchronized(this@WsClient) {
+            if (webSocket === this@WsClient.webSocket) connecting = false
+            if (stopped.get() || webSocket !== this@WsClient.webSocket) {
+                webSocket.cancel()
+                return
+            }
             webSocket.send(jsonSessionStart(sessionId, sourceLang, targetLang, direction))
             pingTask?.cancel(false)
-            pingTask = scheduler.scheduleAtFixedRate({
+            pingTask = scheduler.scheduleWithFixedDelay({
                 if (!stopped.get()) {
                     runCatching {
                         webSocket.send(jsonPing(android.os.SystemClock.elapsedRealtime() + pingSeq.incrementAndGet()))
@@ -98,36 +133,48 @@ class WsClient(
             }, 10, 10, TimeUnit.SECONDS)
         }
 
-        override fun onMessage(webSocket: WebSocket, text: String) {
-            handleServerMessage(text, SessionBus)
+        override fun onMessage(webSocket: WebSocket, text: String): Unit = synchronized(this@WsClient) {
+            if (stopped.get() || webSocket !== this@WsClient.webSocket) return
+            handleServerMessage(text, SessionBus) { id ->
+                if (id != sessionId || deadline?.ready() != true) return@handleServerMessage false
+                deadline = null
+                backoffMs.set(1000)
+                true
+            }
         }
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (stopped.get()) return
-            Log.w(TAG, "WS lỗi: ${t.message}")
-            SessionBus.setError("Mất kết nối tới engine: ${t.message ?: "lỗi không rõ"}")
-            scheduleReconnect()
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?): Unit = synchronized(this@WsClient) {
+            if (stopped.get() || webSocket !== this@WsClient.webSocket) return
+            connecting = false
+            scheduleReconnect("Mất kết nối với PC. Đang thử lại…")
         }
 
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (stopped.get()) return
-            Log.i(TAG, "WS đóng: $code $reason")
-            SessionBus.setError("Engine đóng kết nối ($code)")
-            scheduleReconnect()
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            synchronized(this@WsClient) {
+                if (!stopped.get() && webSocket === this@WsClient.webSocket) {
+                    connecting = false
+                    scheduleReconnect("PC đã đóng kết nối. Đang thử lại…")
+                }
+                webSocket.close(1000, null)
+            }
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String): Unit = synchronized(this@WsClient) {
+            if (stopped.get() || webSocket !== this@WsClient.webSocket) return
+            connecting = false
+            scheduleReconnect("PC đã đóng kết nối. Đang thử lại…")
         }
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(message: String) {
         if (stopped.get()) return
+        pingTask?.cancel(false)
+        webSocket = null
+        connecting = false
+        SessionBus.update { it.copy(conn = ConnState.CONNECTING, errorMsg = message) }
+        awaitReady()
         val delay = backoffMs.get().toLong()
         backoffMs.set(minOf(backoffMs.get() * 2, 30_000))
-        SessionBus.setConn(ConnState.CONNECTING)
-        runCatching {
-            scheduler.schedule({ connect() }, delay, TimeUnit.MILLISECONDS)
-        }
-    }
-
-    companion object {
-        private const val TAG = "LiveVoice/Ws"
+        scheduler.schedule({ connect() }, delay, TimeUnit.MILLISECONDS)
     }
 }

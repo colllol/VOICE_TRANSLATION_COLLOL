@@ -35,12 +35,14 @@ class SentenceBuffer(
         val raw: String,
         val fragments: Int,
         val glossaryFixes: Int,
+        val asrMs: Long = 0,
     )
 
     private val parts = ArrayList<String>(maxFragments)
     private val raws = ArrayList<String>(maxFragments)
     private var chars = 0
     private var fixes = 0
+    private var recognitionMs = 0L
 
     /** Văn bản đang chờ dịch — dùng để hiện chữ đang nghe được lên HUD. */
     val pending: String get() = join(parts)
@@ -53,7 +55,7 @@ class SentenceBuffer(
      * Trả về nhóm cần dịch, hoặc `null` nghĩa là **phải chờ** mảnh tiếp theo. Mảnh rỗng bị bỏ
      * qua và trả `null` — không tạo nhóm rỗng để MT phải xử lý.
      */
-    fun add(text: String, raw: String, glossaryFixes: Int): Group? {
+    fun add(text: String, raw: String, glossaryFixes: Int, asrMs: Long = 0): Group? {
         val clean = text.trim().replace(WHITESPACE, " ")
         if (clean.isEmpty()) return null
 
@@ -61,6 +63,7 @@ class SentenceBuffer(
         raws.add(raw.trim().replace(WHITESPACE, " "))
         chars += clean.length
         fixes += glossaryFixes
+        recognitionMs += asrMs
 
         val complete = endsSentence(clean) || chars >= maxChars || parts.size >= maxFragments
         return if (complete) drain() else null
@@ -79,6 +82,7 @@ class SentenceBuffer(
         raws.clear()
         chars = 0
         fixes = 0
+        recognitionMs = 0
     }
 
     private fun drain(): Group {
@@ -87,6 +91,7 @@ class SentenceBuffer(
             raw = join(raws),
             fragments = parts.size,
             glossaryFixes = fixes,
+            asrMs = recognitionMs,
         )
         reset()
         return group
