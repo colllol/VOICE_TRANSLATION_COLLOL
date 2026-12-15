@@ -38,7 +38,14 @@ class Settings:
     vad_provider: str = field(default_factory=lambda: _env("LV_VAD", "auto"))
     asr_provider: str = field(default_factory=lambda: _env("LV_ASR", "auto"))
     mt_provider: str = field(default_factory=lambda: _env("LV_MT", "auto"))
+    opus_ct2_dir: str = field(default_factory=lambda: _env('LV_OPUS_CT2_DIR', ''))
     tts_provider: str = field(default_factory=lambda: _env("LV_TTS", "auto"))
+    # V3 là cấu hình A/B riêng; không tự đổi đường ASR đã đo trên VIVOS.
+    streaming: bool = field(default_factory=lambda: _env_bool("LV_STREAMING", False))
+    piper_en: str = field(default_factory=lambda: _env("LV_PIPER_EN", ""))
+    piper_vi: str = field(default_factory=lambda: _env("LV_PIPER_VI", ""))
+    glossary_path: str = field(default_factory=lambda: _env("LV_GLOSSARY", ""))
+    guard_voice: bool = field(default_factory=lambda: _env_bool("LV_GUARD_VOICE", True))
     # Provider riêng cho cặp vi<->en. ``envit5`` bọc provider MT hiện có và chỉ đổi hai
     # hướng Việt–Anh; mọi cặp khác vẫn đi đường cũ. Để trống = giữ nguyên hành vi.
     # Đo trên 3 câu fixture: chrF++ vi->en 0,5671 -> 0,6065; en->vi 0,3961 -> 0,6496.
@@ -197,7 +204,8 @@ class Settings:
             "mtViEn": self.mt_vi_en or "off",
             "speedProfile": self.speed_profile or "off",
             # "on" only when LV_HEAR_BASE/LV_HEAR_MODEL/LV_HEAR_KEY are all set.
-            "hear": "on" if self.hear_enabled() else "off",
+            "hear": "on" if not self.streaming and self.hear_enabled() else "off",
+            "streaming": "on" if self.streaming else "off",
             "warmup": "on" if self.warmup else "off",
         }
 

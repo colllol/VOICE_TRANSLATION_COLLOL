@@ -16,10 +16,15 @@ Mọi lần hạ cấp được ghi lại trong `registry.fallbacks` để `/hea
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from ..config import Settings
 from .base import Asr, Mt, ProviderSet, Tts, Vad
 from .fake import FakeAsr, FakeMt, FakeTts, FakeVad, UnavailableProvider
+
+if TYPE_CHECKING:
+    from .envit5 import EnViT5Mt
+    from .whisper import LanguageRoutedAsr
 
 log = logging.getLogger(__name__)
 
@@ -34,9 +39,9 @@ class ProviderRegistry:
         self._set: ProviderSet | None = None
         # Được gán khi bật route model riêng cho tiếng Việt; lỗi nạp model này chỉ xảy ra
         # ở lần đầu gặp câu tiếng Việt, nên không thể ghi vào fallbacks lúc khởi tạo.
-        self._asr_router: "LanguageRoutedAsr | None" = None
+        self._asr_router: LanguageRoutedAsr | None = None
         # Được gán khi LV_MT_VI_EN=envit5; cùng lý do: lỗi nạp model chỉ lộ ra ở câu đầu.
-        self._mt_router: "EnViT5Mt | None" = None
+        self._mt_router: EnViT5Mt | None = None
 
     # -- từng loại ---------------------------------------------------------
     def _vad(self) -> Vad:
@@ -97,6 +102,12 @@ class ProviderRegistry:
 
     def _mt(self) -> Mt:
         want = self.settings.mt_provider
+        if want == 'opus-ct2':
+            from .opus_ct2 import OpusCt2
+
+            if not self.settings.allow_heavy or not self.settings.opus_ct2_dir:
+                return UnavailableProvider('mt', 'Chưa bật model OPUS CT2')  # type: ignore[return-value]
+            return OpusCt2(self.settings.opus_ct2_dir, self.settings.effective_mt_max_new_tokens())
         # OPUS-MT đứng đầu: nhỏ, nhanh (~0.25–0.4 s/câu) và chất lượng en↔vi tốt
         # trên CPU không GPU.
         # NLLB đã ra khỏi chuỗi mặc định (2026-12-13): giấy phép cc-by-nc-4.0, tức
@@ -154,6 +165,10 @@ class ProviderRegistry:
 
     def _tts(self) -> Tts:
         want = self.settings.tts_provider
+        if want == "piper" or (self.settings.streaming and want == "auto"):
+            from .piper_local import PiperLocal
+
+            return PiperLocal(self.settings.piper_en, self.settings.piper_vi)
         if want in {"auto", "google"}:
             try:
                 # Import cục bộ cũng bắt được lỗi "thiếu key/thiếu gói" của GoogleTts.
@@ -183,6 +198,8 @@ class ProviderRegistry:
 
     # -- tập hợp -----------------------------------------------------------
     def _hear(self):
+        if self.settings.streaming:
+            return None  # Không gửi âm thanh của cấu hình V3 tới audio-LLM.
         if not self.settings.hear_enabled():
             return None
         try:
@@ -265,6 +282,11 @@ class ProviderRegistry:
         # làm nóng en->vi nên câu vi->en đầu tiên vẫn phải nạp model và độ trễ đo được
         # là ~3,9 s thay vì ~0,35 s — trong cuộc gọi, câu đầu tiên là câu quan trọng nhất.
         for src, tgt, sample in (("en", "vi", "Hello."), ("vi", "en", "Xin chào.")):
+            if self.settings.tts_provider == "piper":
+                try:
+                    providers.tts.synthesize(sample, src)
+                except Exception as exc:  # noqa: BLE001 - nạp trước không cản các cặp còn lại
+                    self.fallbacks.append(f"piper {src} chưa sẵn sàng: {exc}")
             if not mt.supports(src, tgt):
                 continue
             try:

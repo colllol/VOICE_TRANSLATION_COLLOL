@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 
 import pytest
-
 from livevoice_engine.config import Settings
 from livevoice_engine.providers.registry import ProviderRegistry
 
@@ -76,13 +75,10 @@ def test_opus_pivot_chains_two_hops_and_direct_uses_one() -> None:
     Thay `_translate_pair` bằng hàm giả: nếu lớp gọi sai chặng, chuỗi kết quả và
     danh sách lời gọi sẽ lộ ra ngay, không phải chờ tải model vài trăm MB.
     """
-    import threading
-
     from livevoice_engine.providers.opus_mt import OpusMt
 
     def make() -> tuple[OpusMt, list[tuple[str, str]]]:
-        mt = object.__new__(OpusMt)
-        mt._lock = threading.Lock()  # type: ignore[attr-defined]
+        mt = OpusMt()
         calls: list[tuple[str, str]] = []
 
         def fake(text: str, src: str, tgt: str) -> str:

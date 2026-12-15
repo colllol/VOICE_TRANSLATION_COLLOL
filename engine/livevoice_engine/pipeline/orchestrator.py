@@ -14,8 +14,10 @@ import asyncio
 import logging
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
+from copy import deepcopy
 
+from ..adaptive.controller import AdaptiveController
 from ..config import Settings
 from ..protocol import (
     ERR_PROVIDER_UNAVAILABLE,
@@ -30,8 +32,8 @@ from ..protocol import (
     mt_partial,
     tts_chunk,
 )
-from ..adaptive.controller import AdaptiveController
-from ..providers.base import ProviderSet, ProviderUnavailable
+from ..providers.base import AsrResult, MtResult, ProviderSet, ProviderUnavailable
+from .incremental import Draft, Glossary, mt_input, restore_time, risk
 from .partial import appended_text, committed_text, has_energy
 from .segmenter import Segmenter, Utterance
 
@@ -50,7 +52,7 @@ class LaneWorker:
         tgt_lang: str,
         providers: ProviderSet,
         settings: Settings,
-        queue: "asyncio.Queue",
+        queue: asyncio.Queue,
         emit: Emit,
         on_metric: MetricCb,
         on_utterance_done: Callable[[], None],
@@ -65,8 +67,9 @@ class LaneWorker:
         self.emit = emit
         self.on_metric = on_metric
         self.on_utterance_done = on_utterance_done
+        fork = getattr(providers.vad, 'fork', None)
         self.segmenter = Segmenter(
-            vad=providers.vad,
+            vad=fork() if fork else deepcopy(providers.vad),
             hangover_ms=settings.vad_hangover_ms,
             min_speech_ms=settings.vad_min_speech_ms,
             max_utterance_ms=settings.vad_max_utterance_ms,
@@ -91,23 +94,96 @@ class LaneWorker:
         # OPUS-MT/Marian giữ session ONNX dùng chung; gọi translate từ hai thread
         # (partial và bản cuối) cùng lúc là tranh tài nguyên không an toàn.
         self._mt_lock = threading.Lock()
+        self.glossary = Glossary(settings.glossary_path)
+        self.native = None
+        self._speech = None
+        self._draft = Draft(self)
+        self._live_asr: AsrResult | None = None
+        self._live_mt: MtResult | None = None
+        self._aborted = threading.Event()
+        self._closed_at: float | None = None
+        if settings.streaming and src_lang in {'vi', 'en'}:
+            try:
+                from ..providers.moonshine_asr import MoonshineAsr
+                self.native = MoonshineAsr()
+            except Exception as exc:  # noqa: BLE001 - giữ ASR nền khi SDK tuỳ chọn lỗi
+                log.warning('ASR streaming chưa sẵn sàng (%s), dùng ASR nền', type(exc).__name__)
+
+    def abort(self):
+        self._aborted.set()
+        self._reset_partial()
+        self._draft.discard()
+
+    async def _discard_stream(self):
+        speech, self._speech = self._speech, None
+        self._draft.discard()
+        self._draft = Draft(self)
+        if speech is not None:
+            try:
+                await asyncio.to_thread(speech.close)
+            except Exception:  # noqa: BLE001 - SDK đã đóng không chặn dọn phiên
+                log.warning('Không thể giải phóng luồng ASR')
+
+    async def _stream_step(self, pcm, utt):
+        if self.native is None:
+            return
+        count = self.segmenter.active_frames
+        if not count and utt is None:
+            if self._speech is not None:
+                await self._discard_stream()  # VAD loại cụm quá ngắn
+            return
+        try:
+            if self._speech is None:
+                self._speech = await asyncio.to_thread(self.native.open_stream, self.src_lang)
+                pcm = self.segmenter.stream_start() if count else utt.pcm
+            partial = await asyncio.to_thread(self._speech.feed, pcm)
+            if utt is None:
+                self._draft.observe(partial or '', count)
+                return
+            final = await asyncio.to_thread(self._speech.finish)
+            if final.text.strip() and final.lang == self.src_lang:
+                self._live_asr = final
+                self._live_mt = await self._draft.finish(final.text.strip())
+        except Exception as exc:  # noqa: BLE001 - chuyển ASR nền khi SDK lỗi giữa câu
+            self.native = None
+            log.warning('Tắt ASR streaming cho lane %s (%s), dùng ASR nền', self.lane, type(exc).__name__)
+        if utt is not None or self.native is None:
+            await self._discard_stream()
 
     async def run(self) -> None:
+        try:
+            await self._consume()
+        finally:
+            await self._discard_stream()
+            self._reset_partial()
+            if self._partial_task and not self._partial_task.done():
+                self._partial_task.cancel()
+
+    async def _consume(self) -> None:
         loop = asyncio.get_running_loop()
         while True:
             frame = await self.queue.get()
-            if frame is None:
+            if frame is None or self._aborted.is_set():
                 break
             try:
                 pcm = frame.pcm_bytes()
             except Exception as exc:  # noqa: BLE001 - frame hỏng thì bỏ, không chết lane
                 self.emit(error("BAD_MESSAGE", str(exc)))
                 continue
-            self._feed_partial(loop, pcm)
+            if self.native is None:
+                self._feed_partial(loop, pcm)
             utterance = await loop.run_in_executor(None, self.segmenter.feed, pcm)
             if utterance is not None:
+                self._closed_at = time.perf_counter()
+            if self.native is not None:
+                await self._stream_step(pcm, utterance)
+            if utterance is not None:
                 self._reset_partial()
-                await loop.run_in_executor(None, self.process, utterance)
+                try:
+                    if not self._aborted.is_set():
+                        await loop.run_in_executor(None, self.process, utterance)
+                finally:
+                    self._live_asr = self._live_mt = None
 
     # ------------------------------------------------------------------
     # Chữ tạm: giải mã phần đã nói trong lúc người kia vẫn đang nói.
@@ -155,7 +231,7 @@ class LaneWorker:
             words, lang = await loop.run_in_executor(
                 None, words_fn, pcm, SAMPLE_RATE, self.src_lang or None
             )
-        except Exception:  # noqa: BLE001 - partial hỏng không được giết lane
+        except Exception:
             log.debug("partial asr lỗi", exc_info=True)
             return
         if gen != self._partial_gen:
@@ -163,7 +239,7 @@ class LaneWorker:
             return  # câu đã chốt trong lúc giải mã
         text = committed_text(words, audio_ms, self.settings.partial_lag_ms, self._partial_stable)
         delta = appended_text(self._partial_stable, text)
-        log.info("partial pass audioMs=%d commit=%r delta=%r", audio_ms, text, delta)
+        log.debug("partial pass audioMs=%d", audio_ms)
         if not delta:
             return
         self._partial_stable = text
@@ -178,7 +254,7 @@ class LaneWorker:
             mt_res = await loop.run_in_executor(
                 None, self._translate_locked, text, lang, self.tgt_lang
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.debug("partial mt lỗi", exc_info=True)
             return
         if gen != self._partial_gen:
@@ -204,7 +280,12 @@ class LaneWorker:
 
     def _translate_locked(self, text: str, src_lang: str, tgt_lang: str):
         with self._mt_lock:
-            return self.providers.mt.translate(text, src_lang, tgt_lang)
+            normalized = mt_input(text, src_lang) if self.settings.streaming else text
+            res = self.providers.mt.translate(normalized, src_lang, tgt_lang)
+            out = self.glossary.apply(text, res.text, src_lang, tgt_lang)
+            if self.settings.streaming and (src_lang, tgt_lang) == ('en', 'vi'):
+                out = restore_time(normalized, out)
+            return MtResult(out, src_lang, tgt_lang, res.elapsed_ms)
 
     def _reset_partial(self) -> None:
         self._partial_gen += 1
@@ -225,53 +306,74 @@ class LaneWorker:
         self._utterance_seq += 1
         utterance_id = f"{self.lane}-{self._utterance_seq}"
         audio_ms = utt.duration_ms
-        wall_start = time.perf_counter()
+        wall_start = self._closed_at or time.perf_counter()
+        self._closed_at = None
 
         result = self._run_asr_mt(utt, utterance_id)
         if result is None:
             return
         tgt_text, asr_ms, mt_ms, hear_ms = result
 
+        first_ms = None
+        seq = 0
+        duration = 0.0
+        start = time.perf_counter()
+        streaming = getattr(self.providers.tts, 'stream', None)
         try:
-            tts_res = self.providers.tts.synthesize(tgt_text, self.tgt_lang)
+            if self._aborted.is_set():
+                return
+            parts = (streaming(tgt_text, self.tgt_lang) if streaming else
+                     (self.providers.tts.synthesize(tgt_text, self.tgt_lang),))
+            for part in parts:
+                if not part.pcm:
+                    continue
+                if len(part.pcm) % 2 or not 8000 <= part.sample_rate <= 48000:
+                    raise ValueError('PCM16 không hợp lệ')
+                # Cắt gói truyền tải 80 ms; không đợi suy luận cụm tiếp theo.
+                step = (part.sample_rate * 80 // 1000) * 2 if streaming else len(part.pcm)
+                duration += len(part.pcm) * 500 / part.sample_rate
+                for offset in range(0, len(part.pcm), step):
+                    if self._aborted.is_set():
+                        return
+                    if first_ms is None:
+                        first_ms = int(1000 * (time.perf_counter() - wall_start))
+                    self.emit(tts_chunk(self.session_id, self.lane, utterance_id, seq, part.sample_rate,
+                                        encode_pcm(part.pcm[offset:offset + step]), not streaming, part.voice_id))
+                    seq += 1
+            if not seq:
+                raise ValueError('TTS không sinh PCM')
+            if streaming:
+                self.emit(tts_chunk(self.session_id, self.lane, utterance_id, seq,
+                                    part.sample_rate, '', True, part.voice_id))
+            tts_ms = int((time.perf_counter() - start) * 1000) if streaming else part.elapsed_ms
         except ProviderUnavailable as exc:
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
             return
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("tts lỗi")
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, f"TTS lỗi: {exc}"))
             return
 
-        out_audio_ms = max(1, len(tts_res.pcm) // 2 * 1000 // max(1, tts_res.sample_rate))
+        out_audio_ms = max(1, int(duration))
         e2e_ms = int((time.perf_counter() - wall_start) * 1000) + audio_ms
         rtf = e2e_ms / max(1, out_audio_ms)
         # Quan sát độ trễ thật rồi lấy tier hiện hành (fast/balanced/accurate).
         tier = self.adaptive.observe(e2e_ms, audio_ms)
-
-        self.emit(
-            tts_chunk(
-                self.session_id,
-                self.lane,
-                utterance_id,
-                0,
-                tts_res.sample_rate,
-                encode_pcm(tts_res.pcm),
-                True,
-                tts_res.voice_id,
-            )
-        )
 
         payload = metrics(
             self.session_id,
             utterance_id,
             asr_ms,
             mt_ms,
-            tts_res.elapsed_ms,
+            tts_ms,
             e2e_ms,
             rtf,
             tier,
         )
         payload["lane"] = self.lane
+        payload["firstPcmMs"] = first_ms  # từ khi đóng VAD, chưa qua mạng/loa
+        payload["mtReused"] = self._live_mt is not None
+        payload["streamAsr"] = self._live_asr is not None
         if hear_ms:
             # Một request audio-LLM làm cả nhận dạng lẫn dịch: asrMs đã là
             # thời gian của request đó, mtMs = 0. Ghi thêm để đọc log không nhầm.
@@ -295,11 +397,11 @@ class LaneWorker:
                 return heard
 
         try:
-            asr_res = self.providers.asr.transcribe(utt.pcm, SAMPLE_RATE, self.src_lang or None)
+            asr_res = self._live_asr or self.providers.asr.transcribe(utt.pcm, SAMPLE_RATE, self.src_lang or None)
         except ProviderUnavailable as exc:
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
             return None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("asr lỗi")
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, f"ASR lỗi: {exc}"))
             return None
@@ -327,11 +429,11 @@ class LaneWorker:
             return None
 
         try:
-            mt_res = self._translate_locked(text, asr_res.lang, self.tgt_lang)
+            mt_res = self._live_mt or self._translate_locked(text, asr_res.lang, self.tgt_lang)
         except ProviderUnavailable as exc:
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, str(exc)))
             return None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("mt lỗi")
             self.emit(error(ERR_PROVIDER_UNAVAILABLE, f"MT lỗi: {exc}"))
             return None
@@ -339,17 +441,18 @@ class LaneWorker:
         if not (mt_res.text or "").strip():
             return None
 
-        self.emit(
-            mt_final(
-                self.session_id,
-                self.lane,
-                utterance_id,
-                mt_res.text,
-                asr_res.lang,
-                self.tgt_lang,
-                mt_res.elapsed_ms,
-            )
-        )
+        reason = ''
+        if self.settings.streaming and self.settings.guard_voice:
+            reason = risk(text, mt_res.text, asr_res.lang, self.tgt_lang)
+        caption = mt_final(self.session_id, self.lane, utterance_id, mt_res.text,
+                           asr_res.lang, self.tgt_lang, mt_res.elapsed_ms)
+        if reason:
+            caption['speechSuppressed'] = reason
+        self.emit(caption)
+        if reason:
+            # Đây không phải lỗi WS. Không tự ngắt cả phiên chỉ vì một câu cần kiểm tra.
+            self.on_utterance_done()
+            return None
         return mt_res.text, asr_res.elapsed_ms, mt_res.elapsed_ms, 0
 
     # ------------------------------------------------------------------

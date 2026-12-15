@@ -25,8 +25,8 @@ from __future__ import annotations
 import threading
 import time
 
-from .base import MtResult, ProviderUnavailable
 from ..langs import PIVOT_LANG, SUPPORTED_LANGS, normalize, plan_route
+from .base import MtResult, ProviderUnavailable
 
 # OPUS-MT có model chính thức cho các chặng đi/đến tiếng Anh. Các cặp khác
 # trong bộ 6 (ví dụ vi->de) được thực hiện qua pivot en, không giả vờ có model
@@ -55,7 +55,8 @@ class OpusMt:
         self._max_new_tokens = max_new_tokens
         self._num_beams = num_beams
         self._cache: dict[tuple[str, str], tuple[object, object]] = {}
-        self._lock = threading.Lock()
+        self._locks = {pair: threading.Lock() for pair in _KNOWN_PAIRS}
+        self._load_lock = threading.Lock()
         self.name = "opus-mt"
 
     def supports(self, src_lang: str, tgt_lang: str) -> bool:
@@ -73,7 +74,7 @@ class OpusMt:
         try:
             import torch  # noqa: F401
             from transformers import MarianMTModel, MarianTokenizer  # noqa: F401
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise ProviderUnavailable("opus-mt", f"thiếu transformers/torch: {exc}") from exc
 
     def _load(self, src: str, tgt: str) -> tuple[object, object]:
@@ -88,7 +89,7 @@ class OpusMt:
         try:
             tok = MarianTokenizer.from_pretrained(model_id)
             mdl = MarianMTModel.from_pretrained(model_id)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise ProviderUnavailable("opus-mt", f"không nạp được {model_id!r}: {exc}") from exc
         mdl.eval()
         self._cache[key] = (tok, mdl)
@@ -96,7 +97,9 @@ class OpusMt:
 
     def _translate_pair(self, text: str, src: str, tgt: str) -> str:
         """Dịch **một chặng** đã biết là có model trực tiếp. Gọi dưới khoá."""
-        tok, mdl = self._load(src, tgt)
+        # Chỉ tuần tự hoá phần nạp model lười; không giữ khoá chung khi sinh từ.
+        with self._load_lock:
+            tok, mdl = self._load(src, tgt)
         import torch
 
         batch = tok([text], return_tensors="pt", padding=True)  # type: ignore[operator]
@@ -125,9 +128,10 @@ class OpusMt:
         _kind, hops = route
 
         start = time.perf_counter()
-        with self._lock:
-            out = text
-            for hop_src, hop_tgt in hops:
+        out = text
+        for hop_src, hop_tgt in hops:
+            # Mỗi lần chỉ giữ một khoá, kể cả tuyến phải dịch qua tiếng Anh.
+            with self._locks[hop_src, hop_tgt]:
                 out = self._translate_pair(out, hop_src, hop_tgt)
         elapsed = int((time.perf_counter() - start) * 1000)
         return MtResult(text=out, src_lang=src_lang, tgt_lang=tgt_lang, elapsed_ms=elapsed)

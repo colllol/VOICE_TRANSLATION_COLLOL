@@ -61,6 +61,14 @@ class Segmenter:
             return self.short_boost_frames
         return self.hangover_frames
 
+    @property
+    def active_frames(self) -> int:
+        return len(self._buf)
+
+    def stream_start(self) -> bytes:
+        """Lấy đúng phần pre-roll và frame đầu mà VAD đã chọn cho cụm này."""
+        return b"".join(self._buf)
+
     def reset(self) -> None:
         self._pre.clear()
         self._buf.clear()

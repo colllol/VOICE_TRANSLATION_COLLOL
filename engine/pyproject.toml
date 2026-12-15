@@ -1,6 +1,6 @@
 [project]
 name = "livevoice-engine"
-version = "2.0.0"
+version = "3.0.0.dev1"
 description = "LiveVoice translation engine (VAD -> ASR -> MT -> TTS) over WebSocket"
 requires-python = ">=3.10"
 dependencies = [
@@ -11,6 +11,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mt-ct2 = ["ctranslate2>=4.6,<5", "sentencepiece>=0.2"]
+local-voice = ["piper-tts>=1.9.1,<2", "moonshine-voice==0.1.6", "silero-vad>=5", "websocket-client>=1.8"]
+pc-bridge = ["numpy>=1.26", "sounddevice>=0.5", "av>=14", "websocket-client>=1.8"]
 realtime = ["numpy>=1.26", "onnxruntime>=1.17"]
 asr = ["faster-whisper>=1.0"]
 nmt = ["transformers>=4.40", "sentencepiece>=0.2", "torch>=2.2"]

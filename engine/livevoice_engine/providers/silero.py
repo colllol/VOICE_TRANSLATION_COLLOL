@@ -15,6 +15,8 @@ hangover riêng; khi chạy end-to-end hai lớp cộng lại.
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
 from .base import ProviderUnavailable
@@ -37,12 +39,12 @@ class SileroVad:
         try:
             import torch
             from silero_vad import load_silero_vad
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise ProviderUnavailable("silero-vad", f"thiếu gói silero-vad/torch: {exc}") from exc
 
         try:
             self._model = load_silero_vad()
-        except Exception as exc:  # noqa: BLE001 - model hỏng/không nạp được
+        except Exception as exc:
             raise ProviderUnavailable("silero-vad", f"không nạp được model: {exc}") from exc
 
         self._torch = torch
@@ -54,6 +56,10 @@ class SileroVad:
         self._prob = 0.0
         self._speech = False
         self._hold = 0
+
+    def fork(self) -> SileroVad:
+        # Model JIT giữ trạng thái LSTM: không thể dùng chung qua hai chiều.
+        return SileroVad(self.threshold, self.hangover_ms, self.sample_rate)
 
     def is_speech(self, pcm: bytes) -> bool:
         if not pcm:
@@ -84,5 +90,5 @@ class SileroVad:
         self._hold = 0
         try:
             self._model.reset_states()
-        except Exception:  # noqa: BLE001 - model cũ không có reset_states
-            pass
+        except Exception:
+            logging.getLogger(__name__).debug('Không thể đặt lại VAD Silero', exc_info=True)

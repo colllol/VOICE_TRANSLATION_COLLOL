@@ -10,8 +10,8 @@ from fastapi import FastAPI, WebSocket
 
 from . import CLIENT_VERSION, __version__
 from .config import Settings, load_settings
-from .providers.registry import ProviderRegistry
 from .langs import LANG_NAMES, SUPPORTED_LANGS
+from .providers.registry import ProviderRegistry
 from .store.db import MetricsStore
 from .ws import handle_session
 
@@ -70,4 +70,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
+def __getattr__(name: str):
+    # Chỉ tạo app mặc định khi chạy dạng uvicorn livevoice_engine.app:app.
+    # CLI đã tạo app theo settings riêng; không nạp model và mở DB hai lần.
+    if name != 'app':
+        raise AttributeError(name)
+    app = create_app()
+    globals()['app'] = app
+    return app

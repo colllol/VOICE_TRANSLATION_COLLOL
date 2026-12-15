@@ -7,6 +7,7 @@ import logging
 import time
 
 from .config import Settings
+from .langs import normalize, validate_session_langs
 from .pipeline.orchestrator import LaneWorker
 from .protocol import (
     ERR_SESSION_NOT_READY,
@@ -16,7 +17,6 @@ from .protocol import (
     error,
     session_ready,
 )
-from .langs import normalize, validate_session_langs
 from .providers.base import ProviderSet
 from .store.db import MetricsStore, SessionRow
 
@@ -44,12 +44,20 @@ class Session:
         self.ready = False
         self.langs: dict[str, tuple[str, str]] = {}
         self._send: asyncio.Queue = asyncio.Queue(maxsize=400)
+        self._loop = None
 
     async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
         p = self.start_payload
         # Từ chối ngay khi mở phiên thay vì để từng câu báo lỗi: người dùng chọn
         # ngôn ngữ ngoài bộ 6 sẽ thấy lỗi rõ ràng một lần, không phải mỗi cụm nói.
         lang_problem = validate_session_langs(p.sourceLang, p.targetLang, p.direction)
+        if not lang_problem and self.settings.mt_provider == 'opus-ct2':
+            mt = self.providers.mt
+            if not mt.supports(p.sourceLang, p.targetLang) or (
+                p.direction == 'both' and not mt.supports(p.targetLang, p.sourceLang)
+            ):
+                lang_problem = 'OPUS CT2 chỉ dịch Việt ↔ Anh. Hãy chọn rõ hai ngôn ngữ.'
         if lang_problem:
             log.warning("session %s: %s", self.id, lang_problem)
             await self._send.put(error(ERR_UNSUPPORTED_LANG, lang_problem))
@@ -90,7 +98,8 @@ class Session:
         for lane, (src, tgt) in self.langs.items():
             queue: asyncio.Queue = asyncio.Queue(maxsize=200)
             self.queues[lane] = queue
-            worker = LaneWorker(
+            worker = await asyncio.to_thread(
+                LaneWorker,
                 lane=lane,
                 session_id=self.id,
                 src_lang=src,
@@ -111,10 +120,7 @@ class Session:
                 session_id=self.id,
                 engine=self.providers.describe(),
                 budget_ms=self.settings.budget_ms,
-                # Chỉ khai báo thứ engine thật sự phát ra. `partial` và `barge_in`
-                # mới có message type trong protocol.py, chưa có producer/handler,
-                # nên không được quảng cáo (xem docs/CONTRACT.md §2).
-                capabilities=[],
+                capabilities=['tts.stream'] if hasattr(self.providers.tts, 'stream') else [],
             )
         )
 
@@ -133,21 +139,26 @@ class Session:
 
     async def stop(self) -> None:
         self.ready = False
+        # Khi WS đã đóng thì không phát lại phần tồn. Luôn chừa chỗ cho sentinel.
+        for worker in self.workers.values():
+            worker.abort()
         for queue in self.queues.values():
-            try:
-                queue.put_nowait(None)
-            except asyncio.QueueFull:
-                pass
+            while not queue.empty():
+                queue.get_nowait()
+            queue.put_nowait(None)
         if self.tasks:
             await asyncio.gather(*self.tasks, return_exceptions=True)
-        loop = asyncio.get_running_loop()
-        for worker in self.workers.values():
-            await loop.run_in_executor(None, worker.flush)
         if self.store is not None:
             self.store.end_session(self.id)
 
     # -- callback (có thể gọi từ thread của executor) ------------------------
     def _emit(self, payload: dict) -> None:
+        if self._loop is not None and self.ready:
+            self._loop.call_soon_threadsafe(self._enqueue, payload)
+
+    def _enqueue(self, payload: dict) -> None:
+        if not self.ready:
+            return
         try:
             self._send.put_nowait(payload)
         except asyncio.QueueFull:
@@ -168,7 +179,7 @@ class Session:
                 rtf=float(payload.get("rtf", 0.0)),
                 tier=str(payload.get("tier", "")),
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("ghi metrics thất bại")
 
     def _bump_utterances(self) -> None:

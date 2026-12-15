@@ -1,0 +1,6 @@
+# Nguồn	Đích	Cụm được nhận dạng	Bản dịch máy	Cách gọi mong muốn
+vi	en	hoá đơn	a bill	an invoice
+vi	en	hóa đơn	a bill	an invoice
+vi	en	hoá đơn	bill	invoice
+vi	en	hóa đơn	bill	invoice
+en	vi	invoice	biên lai	hóa đơn
