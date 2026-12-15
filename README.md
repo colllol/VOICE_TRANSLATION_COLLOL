@@ -1,109 +1,70 @@
-# LiveVoice — Plugin dịch giọng nói thời gian thực
+# LiveVoice V3 — Dịch giọng nói Việt ↔ Anh
 
-Ứng dụng Android dạng **plugin chạy nền**: một bên (A) cài đặt và điều khiển toàn bộ,
-bên còn lại (B) **không cần cài gì**. A nghe B bằng tiếng Việt và/hoặc B nghe A bằng
-ngôn ngữ của B, tuỳ chế độ một chiều hay hai chiều.
+LiveVoice nhận giọng nói, hiện phụ đề và đọc bản dịch. Bạn có thể xử lý ngay trên điện thoại Android hoặc gửi âm thanh tới engine chạy trên PC trong mạng nội bộ.
 
-> Nhánh này là bản viết lại từ đầu (orphan branch, không kế thừa mã nguồn prototype cũ).
-> Prototype cũ vẫn nằm nguyên trên `dev-mobile` / `DEV`.
+**[Tải APK cho Android](https://github.com/colllol/VOICE_TRANSLATION_COLLOL/releases/download/v3.0.0-dev6-b1/livevoice-3.0.0-dev6-b1-debug.apk)** · [Ghi chú phát hành](https://github.com/colllol/VOICE_TRANSLATION_COLLOL/releases/tag/v3.0.0-dev6-b1) · [Hướng dẫn chạy V3](docs/LIVEVOICE-V3.md) · [Cầu âm thanh trên PC](docs/PC-BRIDGE.md)
 
-## Bản phát hành mới nhất
+## Bản thử nghiệm 3.0.0-dev6
 
-| | |
+| | Thông tin |
 |---|---|
-| Release | [`v2.0.0-b4`](https://github.com/colllol/VOICE_TRANSLATION_COLLOL/releases/tag/v2.0.0-b4) — prerelease, 2026-12-06 |
-| Commit | `a7e82f4` trên nhánh `voice-plugin-v2` |
-| APK | `livevoice-2.0.0-b4-debug.apk` — 33.766.549 bytes, `arm64-v8a` |
-| SHA-256 | `4842111d4704efee91d4ab57e799014b5b8af51ff7978f58c26422db821d5051` |
+| Bản build | [`v3.0.0-dev6-b1`](https://github.com/colllol/VOICE_TRANSLATION_COLLOL/releases/tag/v3.0.0-dev6-b1) · nhánh `voice-plugin-v2` · `versionCode` 7 |
+| Thiết bị | Android 8.0 (API 26) trở lên · `arm64-v8a` |
+| Tệp cài đặt | `livevoice-3.0.0-dev6-b1-debug.apk` · 265.314.221 byte · ký bằng debug key |
+| SHA-256 | `61d084158f7bcca6ca4547892ce99323ca5e4e19ab7d7a189b59d6e7883bd15d` |
 
-APK ký bằng **debug key**, chưa phải bản phát hành cho người dùng cuối. Repo hiện
-**không có GitHub Actions**: release được tạo thủ công bằng
-[`scripts/release_android.sh`](scripts/release_android.sh). `versionCode` trong APK
-vẫn là `1`, nên danh tính bản phát hành lấy theo tag `v<versionName>-b<N>`.
+> **Cài mới:** APK có sẵn Pocket TTS để thử giọng cá nhân, nhưng **không kèm bộ nhận dạng và dịch**. Nếu chọn **Điện thoại**, hãy [chuẩn bị model](docs/LIVEVOICE-V3.md) trước khi dịch. Đây là bản thử nghiệm, không phải bản phát hành chính thức.
 
-## Trạng thái
+## Chọn cách dịch
 
-| Hạng mục | Trạng thái |
-|---|---|
-| Thiết kế, sơ đồ, contract | ✅ hoàn tất (P0) |
-| Engine Python (ASR/NMT/TTS/VAD) | ✅ chạy được với provider thật (xem `/health`) |
-| Android app (setup + overlay) | ✅ build và cài được trên thiết bị thật |
-| Chế độ **Trên máy này** (offline) | ✅ whisper.cpp + Marian ONNX + TTS hệ thống |
-| Chế độ **LAN** (engine trên PC) | ✅ chạy end-to-end; điện thoại gọi được `/health` qua LAN |
-| Bộ 6 ngôn ngữ (vi, en, zh, ja, ko, de) | 🚧 hạ tầng xong; MT on-device mới chỉ `en ↔ vi`; chưa có số đo cho zh/ja/ko/de |
-| Đo hiệu năng | ✅ có số đo trên thiết bị thật, xem [`docs/ONDEVICE-BENCH.md`](docs/ONDEVICE-BENCH.md) |
-| Đo chất lượng ≥ 80% | ❌ chưa đạt, xem [`docs/QUALITY-REPORT.md`](docs/QUALITY-REPORT.md) |
+| Chế độ | Cách bắt đầu | Âm thanh đi đâu? |
+|---|---|---|
+| **Điện thoại** | Cài model, chọn **Micro**, đặt ngôn ngữ nguồn và đích rồi bật **Đọc bản dịch** nếu cần. | Xử lý trên Android bằng whisper.cpp và OPUS-MT. Giọng đọc mặc định dùng TTS hệ thống. |
+| **Qua PC** | [Khởi động engine V3](docs/LIVEVOICE-V3.md), nhập địa chỉ IP của PC và cổng `8767` vào hai ô riêng. | Điện thoại gửi âm thanh qua WebSocket đến PC và nhận kết quả. Chỉ dùng trên mạng tin cậy. |
 
-Bảng trạng thái chi tiết: [`docs/PLAN.md`](docs/PLAN.md).
+Chế độ **Qua PC** không tự đưa giọng dịch vào cuộc gọi của ứng dụng khác. Nếu dùng ứng dụng gọi trên máy tính, xem [cách cấu hình hai cáp âm thanh ảo và kiểm tra trước khi chạy](docs/PC-BRIDGE.md).
 
-## Kiến trúc trong một câu
+## Thử Giọng cá nhân
 
-Có **hai chế độ**, cùng một giao diện:
+1. Dừng phiên dịch và cuộc gọi. Mở **Cài đặt → Giọng cá nhân**, đồng ý và thu **6 giây** bằng giọng của chính bạn.
+2. Chọn **Nghe lại bản thu** rồi **Nghe thử tiếng Anh** để nghe một câu mới. Nếu hài lòng, chọn **Lưu mẫu giọng** và bật **Dùng cho bản dịch tiếng Anh**.
+3. Chọn **Điện thoại → Micro**, đặt **Việt → Anh**, bật **Đọc bản dịch** rồi bắt đầu phiên mới.
 
-- **Trên máy này** — mọi thứ chạy trên điện thoại, không cần PC cũng không cần mạng:
-  VAD + gom câu → whisper.cpp → Marian ONNX → TTS hệ thống → overlay.
-- **LAN** — engine Python chạy trên máy của A:
-  Silero VAD → Faster-Whisper → OPUS-MT (pivot qua `en`) → Edge TTS, rồi trả PCM về loa A.
-  NLLB là provider dự phòng; `google-tts` chỉ dùng khi có `GOOGLE_APPLICATION_CREDENTIALS`.
-  Cho tiếng Việt có thể bật model dịch riêng chất lượng cao hơn (tùy chọn):
-  `LV_MT_VI_EN=envit5` cho MT — xem `docs/USER-GUIDE.md` để biết số đo.
-  `LV_ASR_MODEL_VI=diepho/PhoWhisper-small-ct2` hiện **chưa khuyến khích**: model này bịa
-  thêm câu khi audio đã qua VAD, xem cảnh báo trong `docs/LANGUAGES.md`.
+Mẫu được mã hóa và lưu riêng trên máy, không gửi đến PC. Tắt công tắc để dùng lại giọng hệ thống hoặc chọn **Xóa mẫu giọng** để xóa. Tính năng này không áp dụng cho cuộc gọi hay chế độ **Qua PC**.
 
-```
-[Trên máy này]  mic → VAD/gom câu → whisper.cpp → OPUS-MT → TTS hệ thống → overlay
-[LAN]           điện thoại A ──ws──► Engine của A (VAD→ASR→MT→TTS) ──ws──► loa A
-```
+Trên Redmi K70, Whisper nhận lại sai hoặc thiếu từ đầu ở cả 3 đoạn tổng hợp từ mẫu thử. Đây là kết quả nhận dạng lại, không phải đánh giá độ giống giọng bằng tai. Xem [số đo và cách tự kiểm tra](docs/superpowers/plans/2026-12-15-livevoice-dev6.md).
 
-## Bắt đầu nhanh
+## Cài đặt và build
 
-### Engine LAN
+Nếu tải APK có sẵn, mở tệp trên điện thoại hoặc cài từ máy tính đã kết nối ADB:
 
 ```bash
-cd engine
-python -m venv .venv && . .venv/Scripts/activate
-pip install -e ".[dev,realtime,asr,nmt,tts]"
-
-# Mặc định: whisper small, độ chính xác cao hơn nhưng chậm hơn
-python -m livevoice_engine --host 0.0.0.0 --port 8765
-
-# Nhanh hơn (~1,5 RTF thay vì ~3,5 trên PC đo được): model base + warm-up lúc khởi động
-$env:LV_SPEED_PROFILE="fast"; $env:LV_WARMUP="1"
-python -m livevoice_engine --host 0.0.0.0 --port 8765
+adb install -r livevoice-3.0.0-dev6-b1-debug.apk
 ```
 
-Kiểm tra: `curl http://localhost:8765/health` — trường `providers` và `config`
-cho biết provider thật có được dùng hay đang rơi về fallback. Trên điện thoại điền
-`http://<IP-LAN-của-PC>:8765` (cổng mặc định trong app là `8765`).
-
-> `LV_ASR_MODEL` ghi đè `LV_SPEED_PROFILE`. Có thể bật audio-LLM thay cho cặp ASR+MT
-> bằng `LV_HEAR_BASE`, `LV_HEAR_MODEL`, `LV_HEAR_KEY`; thiếu một trong ba thì tự động
-> dùng lại đường ASR+MT.
-
-### Android
+Để build từ mã nguồn, dùng JDK 17, Android SDK 36, NDK `27.3.13750724`, CMake `3.22.1` và Python 3.11+. Chạy từ thư mục gốc bằng Bash. Lần đầu cần mạng để tải thư viện và model giọng đọc.
 
 ```bash
+bash scripts/fetch_whisper_cpp.sh
+python scripts/fetch_personal_voice.py
 cd android
-./gradlew :app:assembleDebug
+bash gradlew :app:assembleDebug :app:testDebugUnitTest :mtcore:test :app:lintDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Chế độ **Trên máy này** cần đặt model trên thiết bị trước; xem
-[`docs/ONDEVICE-BENCH.md#1-chuẩn-bị-model-trên-máy`](docs/ONDEVICE-BENCH.md).
+[Script phát hành](scripts/release_android.sh) tạo tag `v<versionName>-b<N>` và tải APK kèm SHA-256 lên GitHub Releases dưới dạng **Pre-release**. Chỉ chạy sau khi kiểm tra và push đúng commit lên nhánh phát hành.
 
-### Phát hành bản build lên GitHub Releases
+## Kết quả kiểm tra dev6
 
-```bash
-scripts/release_android.sh              # build lại rồi phát hành
-scripts/release_android.sh --no-build   # dùng APK đã build sẵn
-```
+| Phạm vi | Kết quả |
+|---|---|
+| Android | 193 test ứng dụng và 9 test `mtcore` đạt. Lint: 0 lỗi, 34 cảnh báo, 2 gợi ý. |
+| Engine Python | 191 test đạt, 6 bỏ qua do cần cấu hình model thực hoặc kết nối dịch vụ mạng. |
+| APK | Đã kiểm tra chữ ký, căn chỉnh ZIP, 7 thư viện ARM64 và 11 tệp Pocket TTS. |
 
-Mỗi lần chạy tạo một tag `v<versionName>-b<N>` trên nhánh `voice-plugin-v2`, một
-release **prerelease** kèm `livevoice-<version>-b<N>-debug.apk`, và ghi commit +
-SHA-256 vào mô tả release. Script tự chặn khi working tree bẩn, khi HEAD chưa
-push, hoặc khi tag đã tồn tại.
+Đã thử tổng hợp trên Redmi K70. Chưa xác nhận độ giống giọng, độ trễ hội thoại thực tế hay việc người bên kia nghe được bản dịch trong ứng dụng gọi của bên thứ ba. Android không cung cấp API công khai để ứng dụng thông thường thay thế micro của ứng dụng khác.
 
-## Hiệu năng đã đo
+## Số đo tham khảo từ các cấu hình trước
 
 | Môi trường | Cấu hình | Kết quả | Nguồn |
 |---|---|---|---|
@@ -117,38 +78,19 @@ Con số RTF ở bảng trên thuộc **từng cấu hình cụ thể**, không 
 
 ## Tài liệu
 
+Ưu tiên [hướng dẫn V3](docs/LIVEVOICE-V3.md) khi cài đặt. Các tài liệu thiết kế và phép đo bên dưới có thể mô tả các phiên bản cũ.
+
 | File | Nội dung |
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Sơ đồ dự án, sơ đồ luồng, use-case, state machine |
 | [`docs/CONTRACT.md`](docs/CONTRACT.md) | Giao thức WebSocket (hợp đồng chung giữa app và engine) |
-| [`docs/LANGUAGES.md`](docs/LANGUAGES.md) | 6 ngôn ngữ hỗ trợ, định tuyến dịch qua tiếng Anh, giới hạn |
+| [`docs/LANGUAGES.md`](docs/LANGUAGES.md) | 6 ngôn ngữ trong giao diện, định tuyến dịch qua tiếng Anh, giới hạn |
 | [`docs/ONDEVICE-BENCH.md`](docs/ONDEVICE-BENCH.md) | Cách đo và số đo hiệu năng trên thiết bị thật |
 | [`docs/PLAN-ONDEVICE.md`](docs/PLAN-ONDEVICE.md) | Kế hoạch và hạng mục chế độ trên máy |
-| [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | Hướng dẫn cài đặt, chạy và cấu hình |
-| [`docs/QUALITY-REPORT.md`](docs/QUALITY-REPORT.md) | Bộ tiêu chí chất lượng và số đo hiện tại |
+| [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | Hướng dẫn cấu hình cũ (cổng `8765`) |
+| [`docs/QUALITY-REPORT.md`](docs/QUALITY-REPORT.md) | Bộ tiêu chí chất lượng và số đo trước V3 |
 | [`docs/QUALITY-UPGRADE-PLAN.md`](docs/QUALITY-UPGRADE-PLAN.md) | Kế hoạch nâng chất lượng |
 | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) | Bảng thuật ngữ và từ điển sửa lỗi phát âm |
 | [`docs/PLAN.md`](docs/PLAN.md) | Plan chính, chia phase, checkbox tiến độ |
 | [`docs/PLAN-AGENTS.md`](docs/PLAN-AGENTS.md) | Plan phân công agent, phạm vi, nghiệm thu |
 | [`docs/adr/`](docs/adr/) | Các quyết định kiến trúc kèm lý do |
-
-## Giới hạn đã biết (đọc trước khi kỳ vọng)
-
-1. **Không thể chèn audio vào app bên thứ ba** (Zalo/Messenger/Zoom) khi chưa root.
-   Android không có API công khai cho việc này. Vì vậy:
-   - **Chế độ VoIP dự án kiểm soát**: hai chiều đầy đủ, chất lượng tốt nhất.
-   - **Chế độ Overlay**: chỉ dịch chiều *vào* (B→A) với các app cho phép
-     `AudioPlaybackCapture`; chiều ra dùng relay qua loa–mic, chất lượng hạn chế.
-   - **Chế độ Root**: thử nghiệm, không cam kết.
-2. **Độ trễ < 1 s** là mục tiêu, không phải mặc định. Trên thiết bị đo được, chỉ
-   whisper `base` đạt RTF < 1 khi chạy streaming; `small` cần máy mạnh hơn. Engine LAN
-   trên PC cần bật `LV_SPEED_PROFILE=fast` để về khoảng 1,5 RTF.
-3. **Giữ giọng** (voice cloning) là tuỳ chọn; mặc định dùng Edge TTS / TTS hệ thống
-   cho giọng tự nhiên nhưng **không phải giọng gốc** của người nói.
-4. **MT trên thiết bị mới có `en ↔ vi`.** Các cặp còn lại đi qua engine LAN, nơi dịch
-   pivot qua tiếng Anh và mất chất lượng ở hai lần chuyển.
-5. **Chất lượng chưa đạt mốc 80%.** Số đo hiện tại lấy từ bộ fixture sạch, chưa đại
-   diện cho micro thật, tiếng ồn và hội thoại dài liên tục.
-
-Chi tiết và bằng chứng: [`docs/ARCHITECTURE.md#giới-hạn`](docs/ARCHITECTURE.md),
-[`docs/QUALITY-REPORT.md`](docs/QUALITY-REPORT.md).
