@@ -31,6 +31,20 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+tasks.named<Test>("test") {
+    exclude("**/OfflineMtQualityTest*")
+}
+
+tasks.register<Test>("offlineMtQuality") {
+    group = "verification"
+    description = "Required semantic MT gate on bundled models; separate from 30-direction smoke tests."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    include("**/OfflineMtQualityTest*")
+    dependsOn(tasks.named("testClasses"))
+    outputs.upToDateWhen { false }
+}
+
 tasks.withType<Test>().configureEach {
     // Đường dẫn bộ model trên máy dev; có thể ghi đè bằng -Dlv.models=...
     systemProperty("lv.models", System.getProperty("lv.models") ?: "D:/Android/models/opus")
