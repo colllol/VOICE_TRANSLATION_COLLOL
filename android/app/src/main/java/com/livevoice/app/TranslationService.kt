@@ -30,10 +30,13 @@ import com.livevoice.app.call.PcmResampler
 import com.livevoice.app.call.RemoteAudioSink
 import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.local.AndroidTts
+import com.livevoice.app.local.SpeechProfile
+import com.livevoice.app.local.OfflineAssets
 import com.livevoice.app.local.PersonalSpeechSession
 import com.livevoice.app.local.PersonalVoice
 import com.livevoice.app.local.CaptureResampler
 import com.livevoice.app.local.GlossaryStore
+import com.livevoice.app.local.LocalSessionNotes
 import com.livevoice.app.local.OnDevicePipeline
 import com.livevoice.app.mt.MtTranslator
 import com.livevoice.app.summary.Transcript
@@ -286,7 +289,8 @@ class TranslationService : Service() {
         if (glossary.size > 0) {
             Log.i(TAG, "glossary: ${glossary.size} mục từ (bỏ ${glossary.rejected})")
         }
-        val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang, glossary)
+        val pipeline = OnDevicePipeline(asrDir, mtRoot, sourceLang, targetLang, glossary,
+            bundledAsr = OfflineAssets.root(filesDir).resolve("asr"))
         // Số hiệu phiên lấy TRƯỚC khi nạp model, và chỉ tăng đúng một lần cho mỗi phiên.
         // `load()` chặn 500–900 ms (lâu hơn khi cache nguội) nên người dùng có thể bấm Dừng
         // trong lúc chờ; callback nạp xong so số hiệu này để biết phiên đã bị huỷ.
@@ -295,7 +299,12 @@ class TranslationService : Service() {
         // `onStartCommand` — mở whisper.cpp rồi Marian ONNX ở đó đủ để ANR khi bấm Bắt đầu.
         Thread({
             val t0 = SystemClock.elapsedRealtime()
-            val report = runCatching { pipeline.load() }.getOrElse { e ->
+            val report = runCatching {
+                OfflineAssets.prepare(applicationContext, "asr")
+                OfflineAssets.prepare(applicationContext, "mt")
+                if (gen != sessionGen) return@Thread
+                pipeline.load()
+            }.getOrElse { e ->
                 Log.e(TAG, "pipeline.load hỏng", e)
                 null
             }
@@ -315,7 +324,7 @@ class TranslationService : Service() {
                 if (report == null) {
                     // Nạp ném ngoại lệ (thiếu file, ONNX hỏng…): báo lỗi rồi dọn đúng như nhánh
                     // thiếu model ASR bên dưới, kể cả trường hợp đang trong cuộc gọi.
-                    SessionBus.setError("Không nạp được model.")
+                    SessionBus.setError("Không nạp được mô hình. Kiểm tra dung lượng trống rồi thử lại.")
                     runCatching { pipeline.close() }
                     if (CallTranslation.inCall) {
                         Log.w(TAG, "nạp model hỏng — giữ cuộc gọi, chỉ không dịch")
@@ -402,24 +411,16 @@ class TranslationService : Service() {
                 conn = ConnState.READY,
                 engine = EngineInfo(
                     asr = report.asrModelId,
-                    nmt = if (report.mtOk) "marian-$sourceLang-$targetLang" else "",
+                    nmt = if (report.mtOk) "local-$sourceLang-$targetLang" else "",
                     // Nhãn thật do initTts() điền sau khi engine trả lời; rỗng = chưa/không đọc.
                     tts = "",
                     vad = "energy-frame",
                     budgetMs = 0,
                 ),
-                errorMsg = listOfNotNull(
-                    when {
-                        !report.mtOk -> "Thiếu model dịch $sourceLang-$targetLang " +
-                            "(${report.mtMissing.joinToString(", ")}). Chỉ hiện chữ nhận dạng, chưa dịch."
-                        report.asrFallback -> "Không có model riêng cho '$sourceLang' — " +
-                            "đang dùng ${report.asrModelId}, chất lượng thấp hơn."
-                        else -> null
-                    },
-                    ttsNote,
-                // Mỗi ghi chú một dòng: join bằng " " làm hai cảnh báo dính thành một câu dài,
-                // vừa khó đọc vừa khiến removeNote() không gỡ được đúng ghi chú nào.
-                ).joinToString("\n").ifEmpty { null },
+                errorMsg = LocalSessionNotes.build(
+                    sourceLang, targetLang, report.mtOk, report.mtMissing,
+                    report.asrFallback, report.asrModelId, ttsNote,
+                ),
             )
         }
         if (report.asrFallback) Log.w(TAG, "ASR fallback: ${report.asrModelId} cho '$sourceLang'")
@@ -480,7 +481,25 @@ class TranslationService : Service() {
             }
             sample?.pcm?.fill(0)
         }
-        if (capturing && gen == sessionGen) openSessionTts(targetLang, gen)
+        if (!SpeechProfile.load(applicationContext, targetLang).bundled) {
+            if (capturing && gen == sessionGen) openSessionTts(targetLang, gen)
+            return@synchronized
+        }
+        mainHandler.post {
+            if (!capturing || gen != sessionGen) return@post
+            personalTts = PersonalSpeechSession(applicationContext, null, targetLang, !mic,
+                onStart = { latency -> SessionBus.update { s ->
+                    if (capturing && gen == sessionGen) s.copy(metrics = s.metrics.copy(ttsMs = latency)) else s
+                } },
+                onFailure = { mainHandler.post {
+                    if (capturing && gen == sessionGen) SessionBus.update { s ->
+                        s.copy(engine = s.engine.copy(tts = ""), errorMsg = appendNote(s.errorMsg,
+                            "Không đọc được bằng giọng AI. Vẫn dịch chữ. Thử chọn giọng hệ thống trong Cài đặt."))
+                    }
+                } },
+            )
+            SessionBus.update { it.copy(engine = it.engine.copy(tts = "AI ngoại tuyến · $targetLang")) }
+        }
     }
 
     private fun personalError(gen: Int) {
@@ -695,6 +714,7 @@ class TranslationService : Service() {
                         asrMs = out.asrMs.toInt(),
                         mtMs = 0,
                         ttsMs = 0,
+                        tier = "on-device",
                         e2eMs = out.asrMs.toInt(),
                         rtf = if (audioMs > 0) out.asrMs.toFloat() / audioMs else 0f,
                     ),
@@ -720,6 +740,7 @@ class TranslationService : Service() {
                     asrMs = out.asrMs.toInt(),
                     mtMs = out.mtMs.toInt(),
                     ttsMs = 0,
+                    tier = "on-device",
                     e2eMs = computeMs.toInt(),
                     // RTF < 1 nghĩa là nhanh hơn thời gian thực; đo trên chính câu vừa xử lý.
                     rtf = if (audioMs > 0) computeMs.toFloat() / audioMs else 0f,

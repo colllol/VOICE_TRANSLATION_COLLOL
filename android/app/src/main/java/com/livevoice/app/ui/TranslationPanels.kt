@@ -16,7 +16,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -28,11 +27,6 @@ import com.livevoice.app.Direction
 import com.livevoice.app.SessionConfig
 import com.livevoice.app.TranslationService
 import com.livevoice.app.UiState
-import com.livevoice.app.asr.AsrModels
-import com.livevoice.app.local.OnDevicePipeline
-import com.livevoice.app.mt.MtTranslator
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
@@ -192,7 +186,7 @@ internal fun SessionDetails(ui: UiState) {
     val m = ui.metrics
     val e = ui.engine
     val rows = buildList {
-        if (m.e2eMs > 0) add("Xử lý (E2E): ${m.e2eMs} ms")
+        if (m.e2eMs > 0) add("${m.processingLabel}: ${m.e2eMs} ms")
         if (m.rtf.isFinite() && m.rtf > 0) add("Hệ số thời gian thực (RTF): ${m.rtf}")
         if (m.tier.isNotBlank()) add("Cấu hình: ${m.tier}")
         if (m.asrMs > 0) add("Nhận dạng: ${m.asrMs} ms")
@@ -207,7 +201,7 @@ internal fun SessionDetails(ui: UiState) {
     if (rows.isNotEmpty()) {
         ExpandablePanel(if (ui.conn == ConnState.READY) "Thông số phiên" else "Thông số gần nhất") {
             rows.forEach { Hint(it) }
-            if (m.e2eMs > 0) Hint("Thời gian xử lý không bao gồm thời điểm người nghe thực sự nghe thấy âm thanh.")
+            if (m.e2eMs > 0) Hint(m.processingNote)
         }
     }
 }
@@ -235,41 +229,14 @@ private fun ExpandablePanel(title: String, caption: String? = null, details: @Co
     }
 }
 
-private data class ModelStatus(val model: String?, val fallback: Boolean, val pairs: List<String>)
-
 @Composable
 internal fun ModelStatusCard(srcLang: String, tgtLang: String) {
-    val filesDir = LocalContext.current.filesDir
-    val asrDir = OnDevicePipeline.asrDir(filesDir)
-    val mtRoot = MtTranslator.rootDir(filesDir)
-    val pair = "$srcLang-$tgtLang"
-    // Đọc tệp ngoài luồng giao diện và không hiển thị kết quả của cặp trước khi đổi nhanh.
-    val status by produceState<ModelStatus?>(null, filesDir, pair) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            val asr = AsrModels.resolve(asrDir, srcLang)
-            ModelStatus(asr?.model?.id, asr?.fallback == true, MtTranslator.availablePairs(filesDir))
-        }
-    }
-    val result = status
-    val caption = when {
-        result == null -> "Đang kiểm tra…"
-        result.model == null -> "Thiếu mô hình nhận dạng cho ${langLabel(srcLang)}"
-        pair !in result.pairs -> "Thiếu mô hình dịch $pair · chỉ nhận dạng"
-        result.fallback -> "Dùng mô hình nhận dạng đa ngữ"
-        else -> "Đã có mô hình nhận dạng và dịch $pair"
-    }
+    val supported = srcLang != "auto" && srcLang != tgtLang
+    val caption = if (supported) "Ngoại tuyến · ${langLabel(srcLang)} → ${langLabel(tgtLang)}"
+        else "Chọn hai ngôn ngữ khác nhau"
     ExpandablePanel("Mô hình trên điện thoại", caption) {
-        if (result != null) {
-            if (result.model == null) Hint("Chép ggml-*.bin vào ${asrDir.absolutePath}", GsTheme.amber)
-            else Hint("Nhận dạng: ${result.model}", GsTheme.accent)
-            if (result.fallback) Hint("Mô hình đa ngữ có thể kém chính xác hơn mô hình riêng.", GsTheme.amber)
-            if (pair !in result.pairs) {
-                Hint("Chép tok.txt và hai tệp .onnx vào ${mtRoot.absolutePath}/$pair", GsTheme.amber)
-                if (result.pairs.isNotEmpty()) Hint("Cặp đã có: ${result.pairs.joinToString()}")
-            } else Hint("Dịch: $pair", GsTheme.accent)
-            Hint("Khi thiếu mô hình, ứng dụng không tự chuyển sang PC.")
-        }
+        Hint("APK có sẵn Whisper và M2M100 cho 6 ngôn ngữ. Lần đầu cần khoảng 1 GB trống để chuẩn bị mô hình.")
+        Hint("Nếu đã có mô hình riêng phù hợp, ứng dụng ưu tiên dùng mô hình đó. Không tự chuyển sang PC.")
     }
 }
 

@@ -386,7 +386,7 @@ class OverlayService : Service() {
             if (ui.errorMsg != null) {
                 append("⚠ ${ui.errorMsg}")
             } else {
-                append("e2e ${m.e2eMs} ms")
+                append("${m.processingLabel} ${m.e2eMs} ms")
                 if (m.rtf > 0f) append(" · rtf ${"%.2f".format(m.rtf)}")
                 if (m.tier.isNotEmpty()) append(" · ${m.tier}")
             }

@@ -42,7 +42,26 @@ data class EngineInfo(
 data class MetricsView(
     val e2eMs: Int = 0, val rtf: Float = 0f, val tier: String = "",
     val asrMs: Int = 0, val mtMs: Int = 0, val ttsMs: Int = 0,
-)
+) {
+    val isLocal: Boolean get() = tier == "on-device"
+    /**
+     * MT chỉ được tính khi thực sự chạy. Mảnh đang gom câu, câu chưa nạp được MT và câu mà
+     * MT trả lỗi ngay đều có `mtMs = 0`; lúc đó `e2eMs` chỉ là thời gian ASR.
+     */
+    private val mtMeasured: Boolean get() = mtMs > 0
+    val processingLabel: String
+        get() = when {
+            !isLocal -> "Xử lý (máy chủ)"
+            mtMeasured -> "ASR+MT"
+            else -> "ASR"
+        }
+    val processingNote: String
+        get() = when {
+            !isLocal -> "Thời gian xử lý không bao gồm thời điểm người nghe thực sự nghe thấy âm thanh."
+            mtMeasured -> "Chỉ tính ASR+MT; không gồm VAD, hàng đợi, TTS hoặc phát lại."
+            else -> "Chỉ tính ASR; câu này chưa chạy MT nên chưa gồm thời gian dịch."
+        }
+}
 
 data class Caption(
     val id: String,
