@@ -13,7 +13,7 @@ Nói một câu, xem phụ đề gốc và bản dịch, rồi nghe câu trả l
 
 ## 🚀 Thử một câu trên điện thoại
 
-1. Cài APK dev7-b2 trên Android 8.0 trở lên, kiến trúc `arm64-v8a`. Tệp debug **1.224.152.270 bytes** (SHA-256 `208f3293da417e7dece8ec25e04aeda8550ab8b50d383fecc561adedf1ccba9b`, build máy cục bộ 2026-12-18). Chừa thêm dung lượng để ứng dụng giải nén model vào vùng riêng khi mở lần đầu.
+1. Cài APK dev7-b2 trên Android 8.0 trở lên, kiến trúc `arm64-v8a`. Tệp debug **1.224.011.347 bytes** (SHA-256 `f389f53d1892e880cffe1db80be10a036f8aefe5abf4be2a0168e0757b70c4aa`, build máy cục bộ 2026-12-18). Chừa thêm dung lượng để ứng dụng giải nén model vào vùng riêng khi mở lần đầu.
 2. Chọn **Điện thoại → Micro**, đặt nguồn **Việt**, đích **Nhật**. Bật **Đọc bản dịch** và cấp quyền micro khi ứng dụng hỏi.
 3. Bắt đầu phiên và nói “Nhà ga ở đâu?”. Để đổi chiều, dừng phiên rồi chọn **Nhật → Việt**. Khi dịch ngoại tuyến, chọn rõ hai ngôn ngữ khác nhau.
 
@@ -67,7 +67,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | Chất lượng dịch (ngữ nghĩa) | **5/6 ca đạt, 1 ca hỏng:** `zh→vi` dịch `火车站在哪里？` thành “Tàu ở đâu?”, mất khái niệm “nhà ga”. Task riêng `:mtcore:offlineMtQuality` **đỏ** — không được coi là sẵn sàng phát hành ngữ nghĩa. |
 | Smoke kỹ thuật dịch | 30/30 chiều cho kết quả khác câu nguồn. Chỉ chứng minh pipeline chạy, **không** chứng minh đúng nghĩa. |
 | Giọng đọc | Cả 6 ngôn ngữ tạo được âm thanh có tín hiệu ở 44,1 kHz trên PC. Chưa đánh giá bằng tai trên điện thoại. |
-| APK debug b2 | `1.224.152.270` bytes; verifier `ok`; 29 mục ngoại tuyến incl. `ggml-PhoWhisper-base-q5_1.bin`; `assets/build-provenance.json` (1.763 file nguồn, commit `09743f5…`, dirty); chữ ký v2, `zipalign -P 16`, SHA-256 `208f3293…1ccba9b`. Xem [DEV7-B2-VERIFICATION.md](docs/DEV7-B2-VERIFICATION.md). |
+| APK debug b2 | `1.224.011.347` bytes; verifier `ok`; 29 mục ngoại tuyến incl. `ggml-PhoWhisper-base-q5_1.bin`; `assets/build-provenance.json` (1.763 file nguồn, commit `ce7c05b…`, dirty); chữ ký v2, `zipalign -P 16`, SHA-256 `f389f53d…70c4aa`. Xem [DEV7-B2-VERIFICATION.md](docs/DEV7-B2-VERIFICATION.md). |
 
 **Chưa xác nhận trên Redmi K70:** cài mới, dịch ở chế độ máy bay, phát âm đầu/cuối câu, độ giống giọng và độ trễ. Android không cung cấp API công khai cho ứng dụng thông thường thay micro của ứng dụng khác.
 

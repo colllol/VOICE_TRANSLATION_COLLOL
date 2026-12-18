@@ -17,15 +17,20 @@ Tài liệu này **chỉ** ghi những gì đã chạy được trên máy build
 | `targetSdkVersion` | `36` |
 | ABI | `arm64-v8a` |
 | APK | `android/app/build/outputs/apk/debug/app-debug.apk` |
-| Kích thước | `1.224.152.270` bytes |
-| SHA-256 | `208f3293da417e7dece8ec25e04aeda8550ab8b50d383fecc561adedf1ccba9b` |
-| Commit nguồn | `09743f5e2b1238263868b0adbcc150fe304ee34b` (`dirty = true`) |
+| Kích thước | `1.224.011.347` bytes |
+| SHA-256 | `f389f53d1892e880cffe1db80be10a036f8aefe5abf4be2a0168e0757b70c4aa` |
+| Commit nguồn | `ce7c05b02ac1f422f0eef24f332c88e5c802d0ec` (`dirty = true`) |
 
-`dirty = true` là đúng: bản build này chứa thay đổi chưa commit của chính nhóm A.
-Sau khi tách các commit local, đối chiếu lại SHA-256 của toàn bộ **1.763 tệp nguồn**
-ghi trong provenance với cây làm việc: **0 tệp thiếu, 0 tệp lệch**. APK được build
-trước khi tách commit nên trường `source_commit` vẫn là `09743f5`; không build lại
-APK sau commit, vì vậy các commit A không tự thay đổi hash APK.
+`dirty = true` là đúng: lúc build, ba tệp lịch sử ngoài phạm vi A vẫn chưa được
+theo dõi. APK này được build lại bằng `--rerun-tasks` **sau** khi tách đủ bảy
+commit A, nên `source_commit` là commit tài liệu `ce7c05b`, không còn là
+`09743f5`. Đối chiếu lại SHA-256 của toàn bộ **1.763 tệp nguồn** ghi trong
+provenance với cây làm việc: **0 tệp thiếu, 0 tệp lệch**.
+
+Provenance chứa `generated_at` và commit nguồn, nên mỗi lần build lại cho một
+hash APK khác. Con số trong bảng chỉ đúng cho tệp đang nằm ở
+`android/app/build/outputs/apk/debug/app-debug.apk`; hash cũ `208f3293…` thuộc
+lần build trước khi tách commit và không còn là artifact hiện tại.
 
 ## 2. Lệnh build
 
@@ -35,7 +40,19 @@ bash gradlew -PpocketAssetsDir=<scratch>/lv-pocket-build/assets \
   :app:testDebugUnitTest :mtcore:test :app:lintDebug :app:assembleDebug --console=plain
 ```
 
-Kết quả Gradle: `BUILD SUCCESSFUL in 38s`, `60 actionable tasks: 17 executed, 43 up-to-date`.
+Kết quả Gradle lần đầu: `BUILD SUCCESSFUL in 38s`, `60 actionable tasks: 17 executed, 43 up-to-date`.
+
+Artifact hiện tại được sinh lại từ cây đã commit bằng lệnh chỉ build APK:
+
+```bash
+cd android
+bash gradlew -PpocketAssetsDir=<scratch>/lv-pocket-build/assets \
+  :app:assembleDebug --rerun-tasks --console=plain
+```
+
+`BUILD SUCCESSFUL in 1m 11s`, `41 actionable tasks: 41 executed` — mọi task chạy
+lại, không dùng cache, nên kích thước/hash dưới đây là của một lần đóng gói đầy đủ
+chứ không phải bản ghép tăng dần.
 
 `-PpocketAssetsDir` trỏ tới bản phục hồi hash-pinned của gói Pocket trong thư mục
 scratch. Lý do: 11 tệp gốc dưới `models/pocket-dev6/assets/pocket/` trả
@@ -51,7 +68,7 @@ khi không truyền property.
 | `:mtcore:test` | **16 test, 0 lỗi, 0 bỏ qua** (3 tệp XML) | `android/mtcore/build/test-results/test` |
 | `:app:lintDebug` | **0 lỗi**, 34 cảnh báo, 2 gợi ý | `android/app/build/reports/lint-results-debug.xml` |
 | `scripts/tests` (Python) | đạt, gồm verifier APK và fetch offline | `python -m unittest discover -s scripts/tests` |
-| `verify_offline_apk.py` | `EXIT=0`, `ok` | `$TMPDIR/vv.json` |
+| `verify_offline_apk.py` | `EXIT=0`, `ok` | `lv-final-head-verify-rerun.json` |
 | `apksigner verify` | `EXIT=0`, `Verifies`, v2 `true`, 1 signer (`CN=Android Debug`) | build-tools `36.0.0` |
 | `zipalign -c -P 16 -v 4` | `EXIT=0`, `Verification successful` | build-tools `36.0.0` |
 
@@ -62,7 +79,8 @@ khi không truyền property.
   (`59.707.642` bytes, SHA-256 `fb9388ae89e3d2dcc3a15c464f9f4c9304bcfc6fb78d00c97ad4fd0a9f899065`)
   và `ggml-base-q5_1.bin` (`59.707.625` bytes) làm dự phòng.
 - `assets/build-provenance.json`: schema `1`, `version_code 9`,
-  `version_name 3.0.0-dev7-b2`, `generated_at 2026-12-18T07:37:21.275259Z`,
+  `version_name 3.0.0-dev7-b2`, `source_commit ce7c05b…`,
+  `generated_at 2026-12-18T08:52:06.743648700Z`,
   **1.763 tệp nguồn** kèm SHA-256 từng tệp, `native_dirty false`.
 - Provenance được nối vào task graph: `:app:generateBuildProvenance` là dependency
   của `preBuild`, và `sourceSets` dùng thư mục đầu ra của task. Dry-run xác nhận
