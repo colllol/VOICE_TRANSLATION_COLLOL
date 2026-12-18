@@ -1,0 +1,11 @@
+LiveVoice dev7 | Offline model terms
+PhoWhisper base Q5_1 (VinAI; third-party GGML via dongxiat, quantized by LiveVoice):
+BSD-3-Clause with the underlying Whisper MIT notice. See PhoWhisper.txt and Whisper.txt.
+Whisper base Q5_1 (OpenAI via whisper.cpp), M2M100 418M (Meta via Xenova),
+MeloTTS zh_en (MyShell via csukuangfj): MIT. See Whisper.txt, M2M100.txt and zh/LICENSE.
+Supertonic 3 (Supertone, int8 via csukuangfj2): the weights and voice styles are governed
+by OpenRAIL-M.txt, not the MIT code license in super/LICENSE. Use and redistribution of
+these files are expressly subject to paragraph 5 and Attachment A of OpenRAIL-M.txt.
+Pass these restrictions and the full license on to all recipients. Do not use for impersonation.
+LiveVoice redistributes converted weights without further changes and derives bpe.tsv from
+the Xenova tokenizer. Exact sources and checksums: offline-models.json.

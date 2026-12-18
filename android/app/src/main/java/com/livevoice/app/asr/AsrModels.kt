@@ -140,12 +140,12 @@ object AsrModels {
      * File sai kích thước bị coi như **không có**: file cụt do tải dở mà vẫn được nạp sẽ làm
      * whisper.cpp đọc rác, hỏng theo kiểu khó lần ra hơn nhiều so với việc lùi model.
      */
-    fun resolve(dir: File, language: String): ResolvedAsrModel? {
-        val candidates = candidatesFor(language)
-        candidates.forEachIndexed { index, model ->
-            val file = File(dir, model.fileName)
-            if (file.isFile && file.length() == model.bytes) {
-                return ResolvedAsrModel(model, file, fallback = index > 0)
+    fun resolve(dir: File, language: String, bundledDir: File? = null): ResolvedAsrModel? {
+        val directories = listOfNotNull(dir, bundledDir).distinct()
+        candidatesFor(language).forEachIndexed { index, model ->
+            for (directory in directories) {
+                val resolved = resolveExact(directory, model)
+                if (resolved != null) return resolved.copy(fallback = index > 0)
             }
         }
         return null

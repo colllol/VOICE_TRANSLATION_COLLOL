@@ -106,6 +106,61 @@ class AsrModelsTest {
     }
 
     @Test
+    fun `nâng cấp có Whisper cũ vẫn chọn PhoWhisper trong bundle`() {
+        val user = tempDir()
+        val bundle = tempDir()
+        sparseModel(user, AsrModels.WHISPER_BASE_Q5_1)
+        val pho = sparseModel(bundle, AsrModels.PHOWHISPER_BASE_Q5_1)
+        val result = AsrModels.resolve(user, "vi", bundle)
+        assertEquals(pho, result?.file)
+        assertFalse(result!!.fallback)
+    }
+
+    @Test
+    fun `model cùng loại ưu tiên thư mục người dùng`() {
+        val user = tempDir()
+        val bundle = tempDir()
+        val pho = sparseModel(user, AsrModels.PHOWHISPER_BASE_Q5_1)
+        sparseModel(bundle, AsrModels.PHOWHISPER_BASE_Q5_1)
+        assertEquals(pho, AsrModels.resolve(user, "vi", bundle)?.file)
+    }
+
+    @Test
+    fun `PhoWhisper cụt ở user vẫn thử PhoWhisper bundle trước fallback`() {
+        val user = tempDir()
+        val bundle = tempDir()
+        sparseModel(user, AsrModels.PHOWHISPER_BASE_Q5_1, 1)
+        sparseModel(user, AsrModels.WHISPER_BASE_Q5_1)
+        val pho = sparseModel(bundle, AsrModels.PHOWHISPER_BASE_Q5_1)
+        assertEquals(pho, AsrModels.resolve(user, "vi", bundle)?.file)
+    }
+
+    @Test
+    fun `thiếu PhoWhisper ở cả hai nơi mới fallback`() {
+        val user = tempDir()
+        val bundle = tempDir()
+        sparseModel(bundle, AsrModels.PHOWHISPER_BASE_Q5_1, 1)
+        sparseModel(bundle, AsrModels.WHISPER_BASE_Q5_1)
+        val result = AsrModels.resolve(user, "vi", bundle)
+        assertEquals(AsrModels.WHISPER_BASE_Q5_1, result?.model)
+        assertTrue(result!!.fallback)
+        assertNull(AsrModels.resolve(tempDir(), "vi", tempDir()))
+    }
+
+    @Test
+    fun `en và auto không dùng PhoWhisper từ bundle`() {
+        val user = tempDir()
+        val bundle = tempDir()
+        sparseModel(user, AsrModels.PHOWHISPER_BASE_Q5_1)
+        val generic = sparseModel(bundle, AsrModels.WHISPER_BASE_Q5_1)
+        for (lang in listOf("en", "auto", "")) {
+            val result = AsrModels.resolve(user, lang, bundle)
+            assertEquals(generic, result?.file)
+            assertFalse(result!!.fallback)
+        }
+    }
+
+    @Test
     fun `sha256 từ chối file sai nội dung và tên lạ`() {
         val dir = tempDir()
         val file = File(dir, AsrModels.PHOWHISPER_BASE_Q5_1.fileName)

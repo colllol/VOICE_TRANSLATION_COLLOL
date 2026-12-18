@@ -38,6 +38,7 @@ class OnDevicePipeline(
      * mặc định, vì lúc đó nhãn "đang đo model X" là sai.
      */
     private val asrModelId: String? = null,
+    private val bundledAsr: File? = null,
 ) : Closeable {
 
     /** Kết quả một câu. `translated == null` nghĩa là MT không chạy được, không phải "rỗng". */
@@ -78,7 +79,7 @@ class OnDevicePipeline(
         report?.let { return it }
 
         val resolved = if (asrModelId == null) {
-            AsrModels.resolve(modelsDir, sourceLang)
+            AsrModels.resolve(modelsDir, sourceLang, bundledAsr)
         } else {
             val model = AsrModels.byId(asrModelId)
             if (model == null) {
