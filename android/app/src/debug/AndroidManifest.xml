@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest của build type debug: chỉ tồn tại trong bản debug nên các activity
+  đo hiệu năng không lọt vào APK release.
+  exported=true là bắt buộc để `adb shell am start` gọi được từ ngoài app;
+  các activity này không có intent-filter nên không hiện trên launcher.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Công cụ đo: bơm câu mẫu vào Transcript để kiểm luồng tóm tắt mà không cần nói
+             vào micro. Chỉ có ở bản debug, không có intent-filter. -->
+        <receiver
+            android:name=".bench.SeedTranscriptReceiver"
+            android:exported="true" />
+        <activity
+            android:name=".bench.AsrBenchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
+            android:name=".bench.MtBenchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
+            android:name=".bench.LocalBenchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
+            android:name=".bench.MicLoopBenchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
+            android:name=".bench.TtsProbeActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!-- Fixed, synthetic fixtures only. Never reads or writes the real voice. -->
+        <activity
+            android:name=".bench.PersonalVoiceBenchActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    </application>
+</manifest>

@@ -1,0 +1,68 @@
+{
+  "pair": "en-vi",
+  "dir": "\/data\/data\/com.livevoice.app\/files\/models\/opus\/en-vi",
+  "cpu_count": 8,
+  "warmup": 2,
+  "repeat": 5,
+  "load_ms": 118,
+  "model_bytes": 103033231,
+  "threads": 4,
+  "runs": [
+    {
+      "src": "Hello, nice to meet you.",
+      "text": "Xin chào, rất vui được gặp cô.",
+      "src_tokens": 8,
+      "out_tokens": 9,
+      "enc_ms": 2,
+      "min_ms": 123,
+      "median_ms": 126,
+      "max_ms": 139,
+      "ms_per_token": 14,
+      "samples": [
+        125,
+        139,
+        128,
+        126,
+        123
+      ]
+    },
+    {
+      "src": "Where is the nearest train station?",
+      "text": "Trạm xe lửa ở đâu?",
+      "src_tokens": 8,
+      "out_tokens": 7,
+      "enc_ms": 2,
+      "min_ms": 93,
+      "median_ms": 95,
+      "max_ms": 100,
+      "ms_per_token": 13.571428571428571,
+      "samples": [
+        100,
+        95,
+        93,
+        96,
+        94
+      ]
+    },
+    {
+      "src": "Thank you very much.",
+      "text": "Cảm ơn rất nhiều.",
+      "src_tokens": 6,
+      "out_tokens": 5,
+      "enc_ms": 2,
+      "min_ms": 70,
+      "median_ms": 72,
+      "max_ms": 74,
+      "ms_per_token": 14.4,
+      "samples": [
+        70,
+        74,
+        72,
+        71,
+        73
+      ]
+    }
+  ],
+  "rss_kb": 324192,
+  "peak_rss_kb": 720420
+}

@@ -1,0 +1,102 @@
+{
+  "whisper_version": "1.9.6",
+  "language": "auto",
+  "threads": 4,
+  "cpu_count": 8,
+  "wav_count": 7,
+  "model_selection": "auto",
+  "model_dir": "\/data\/data\/com.livevoice.app\/files\/bench\/models",
+  "runs": [
+    {
+      "file": "en_01.wav",
+      "language": "en",
+      "model": "ggml-base-q5_1.bin",
+      "model_id": "whisper-base-q5_1",
+      "model_bytes": 59707625,
+      "fallback": false,
+      "load_ms": 170,
+      "audio_ms": 2904,
+      "asr_ms": 2309,
+      "rtf": 0.7951101928374655,
+      "text": "Hello, can you hear me clearly now?"
+    },
+    {
+      "file": "en_02.wav",
+      "language": "en",
+      "model": "ggml-base-q5_1.bin",
+      "model_id": "whisper-base-q5_1",
+      "model_bytes": 59707625,
+      "fallback": false,
+      "load_ms": 170,
+      "audio_ms": 4152,
+      "asr_ms": 2048,
+      "rtf": 0.4932562620423892,
+      "text": "The meeting has been moved to three o'clock tomorrow afternoon."
+    },
+    {
+      "file": "en_03.wav",
+      "language": "en",
+      "model": "ggml-base-q5_1.bin",
+      "model_id": "whisper-base-q5_1",
+      "model_bytes": 59707625,
+      "fallback": false,
+      "load_ms": 170,
+      "audio_ms": 3720,
+      "asr_ms": 2016,
+      "rtf": 0.5419354838709678,
+      "text": "Please send me the invoice before the end of this week."
+    },
+    {
+      "file": "vi_01.wav",
+      "language": "vi",
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_id": "phowhisper-base-q5_1",
+      "model_bytes": 59707642,
+      "fallback": false,
+      "load_ms": 185,
+      "audio_ms": 3432,
+      "asr_ms": 2082,
+      "rtf": 0.6066433566433567,
+      "text": "blue thư trào bạn có nghe rõ tôi nói không."
+    },
+    {
+      "file": "vi_02.wav",
+      "language": "vi",
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_id": "phowhisper-base-q5_1",
+      "model_bytes": 59707642,
+      "fallback": false,
+      "load_ms": 185,
+      "audio_ms": 3288,
+      "asr_ms": 2016,
+      "rtf": 0.6131386861313869,
+      "text": "blue moon hỏi cuộc họp đã được giờ sang ba giờ chiều mai."
+    },
+    {
+      "file": "vi_03.wav",
+      "language": "vi",
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_id": "phowhisper-base-q5_1",
+      "model_bytes": 59707642,
+      "fallback": false,
+      "load_ms": 185,
+      "audio_ms": 3480,
+      "asr_ms": 2554,
+      "rtf": 0.7339080459770115,
+      "text": "blue thảy trên tuyến đường thị trấn thành khá lớn."
+    },
+    {
+      "file": "vi_09_long.wav",
+      "language": "vi",
+      "model": "ggml-PhoWhisper-base-q5_1.bin",
+      "model_id": "phowhisper-base-q5_1",
+      "model_bytes": 59707642,
+      "fallback": false,
+      "load_ms": 185,
+      "audio_ms": 27840,
+      "asr_ms": 6216,
+      "rtf": 0.22327586206896552,
+      "text": "blue lòng gửi cho tôi hóa đơn trước cuối tuần này."
+    }
+  ]
+}

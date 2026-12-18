@@ -1,0 +1,96 @@
+{
+  "n": 6,
+  "chrfpp_corpus": 78.55,
+  "chrfpp_per_sentence": [
+    71.6,
+    100.0,
+    100.0,
+    100.0,
+    72.8,
+    33.7
+  ],
+  "exact_match": 3,
+  "decode_ms_p50": 288.8,
+  "decode_ms_p95": 571.3,
+  "ms_per_token_p50": 28.9,
+  "rows": [
+    {
+      "src": "Hello, can you hear me clearly now?",
+      "ref": "Xin chào, anh nghe rõ chưa?",
+      "hyp": "Xin chào, anh nghe thấy tôi nói chưa?",
+      "ms": 571.3089999999283,
+      "ms_per_token": 57.130899999992835,
+      "out_tokens": 10,
+      "samples": [
+        780.2,
+        743.7,
+        571.3
+      ]
+    },
+    {
+      "src": "The meeting has been moved to three o'clock tomorrow afternoon.",
+      "ref": "Cuộc họp đã được chuyển đến 3 giờ trưa.",
+      "hyp": "Cuộc họp đã được chuyển đến 3 giờ trưa.",
+      "ms": 289.4661999998789,
+      "ms_per_token": 28.946619999987888,
+      "out_tokens": 10,
+      "samples": [
+        466.5,
+        322.5,
+        289.5
+      ]
+    },
+    {
+      "src": "Please send me the invoice before the end of this week.",
+      "ref": "Làm ơn gửi hóa đơn cho tôi trước khi kết thúc tuần này.",
+      "hyp": "Làm ơn gửi hóa đơn cho tôi trước khi kết thúc tuần này.",
+      "ms": 396.09269999982644,
+      "ms_per_token": 28.292335714273317,
+      "out_tokens": 14,
+      "samples": [
+        402.0,
+        389.7,
+        396.1
+      ]
+    },
+    {
+      "src": "Xin chào, bạn có nghe rõ tui nói không?",
+      "ref": "Hello, can you hear me?",
+      "hyp": "Hello, can you hear me?",
+      "ms": 277.9405000001134,
+      "ms_per_token": 39.70578571430191,
+      "out_tokens": 7,
+      "samples": [
+        239.4,
+        228.0,
+        277.9
+      ]
+    },
+    {
+      "src": "Cục hợp đã được dựa săng 3 giờ chụp máy.",
+      "ref": "The combination is based on three hours of tap.",
+      "hyp": "The joint is based on three hours of tap.",
+      "ms": 288.77749999992375,
+      "ms_per_token": 28.877749999992375,
+      "out_tokens": 10,
+      "samples": [
+        286.0,
+        289.4,
+        288.8
+      ]
+    },
+    {
+      "src": "Vui lòng gửi cho tôi hóa đơn trước cuối tuần này.",
+      "ref": "Send me a bill by the end of the week, please.",
+      "hyp": "Send me a receipt before the weekend.",
+      "ms": 235.19579999992857,
+      "ms_per_token": 29.39947499999107,
+      "out_tokens": 8,
+      "samples": [
+        233.4,
+        234.6,
+        235.2
+      ]
+    }
+  ]
+}

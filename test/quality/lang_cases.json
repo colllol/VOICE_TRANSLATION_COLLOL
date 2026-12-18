@@ -1,0 +1,42 @@
+{
+  "_note": "Bộ câu song ngữ dùng chung cho harness chất lượng (test/quality/eval_quality.py) và sinh fixture âm thanh (test/fixtures/make_fixtures.py). Mỗi mục 'sentences' là CÙNG MỘT Ý ở 6 ngôn ngữ, nên dùng được cho cả WER (so giả thuyết ASR với câu gốc) lẫn chrF++/adequacy (so bản dịch với câu tham chiếu ở ngôn ngữ đích).",
+  "reference_note": "Câu vi/en lấy từ bộ fixture cũ (giữ nguyên để số WER cũ còn so sánh được). Câu zh/ja/ko/de là BẢN DỊCH THAM CHIẾU DO TRỢ LÝ AI SOẠN, CHƯA QUA NGƯỜI BẢN NGỮ DUYỆT. Dùng để chấm hồi quy (phát hiện tụt chất lượng), KHÔNG dùng để công bố chất lượng tuyệt đối; muốn công bố phải có người bản ngữ chấm lại.",
+  "languages": ["vi", "en", "zh", "ja", "ko", "de"],
+  "voices": {
+    "vi": "vi-VN-HoaiMyNeural",
+    "en": "en-US-AriaNeural",
+    "zh": "zh-CN-XiaoxiaoNeural",
+    "ja": "ja-JP-NanamiNeural",
+    "ko": "ko-KR-SunHiNeural",
+    "de": "de-DE-KatjaNeural"
+  },
+  "sentences": [
+    {
+      "id": "greet",
+      "vi": "Xin chào, bạn có nghe rõ tôi nói không?",
+      "en": "Hello, can you hear me clearly now?",
+      "zh": "你好，你现在能清楚地听到我说话吗？",
+      "ja": "こんにちは、私の声ははっきり聞こえますか？",
+      "ko": "안녕하세요, 제 말이 잘 들리시나요?",
+      "de": "Hallo, können Sie mich jetzt klar hören?"
+    },
+    {
+      "id": "meeting",
+      "vi": "Cuộc họp đã được dời sang ba giờ chiều mai.",
+      "en": "The meeting has been moved to three o'clock tomorrow afternoon.",
+      "zh": "会议已改到明天下午三点。",
+      "ja": "会議は明日の午後3時に変更されました。",
+      "ko": "회의가 내일 오후 세 시로 변경되었습니다.",
+      "de": "Das Meeting wurde auf morgen Nachmittag um drei Uhr verschoben."
+    },
+    {
+      "id": "invoice",
+      "vi": "Vui lòng gửi cho tôi hoá đơn trước cuối tuần này.",
+      "en": "Please send me the invoice before the end of this week.",
+      "zh": "请在本周末之前把发票发给我。",
+      "ja": "今週の終わりまでに請求書を送ってください。",
+      "ko": "이번 주가 끝나기 전까지 청구서를 보내 주세요.",
+      "de": "Bitte senden Sie mir die Rechnung vor Ende dieser Woche."
+    }
+  ]
+}

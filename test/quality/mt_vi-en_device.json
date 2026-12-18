@@ -1,0 +1,86 @@
+{
+  "pair": "vi-en",
+  "dir": "\/data\/data\/com.livevoice.app\/files\/models\/opus\/vi-en",
+  "cpu_count": 8,
+  "warmup": 2,
+  "repeat": 5,
+  "load_ms": 254,
+  "model_bytes": 103091256,
+  "threads": 4,
+  "runs": [
+    {
+      "src": "Cảm ơn bạn rất nhiều.",
+      "text": "Thank you very much.",
+      "src_tokens": 7,
+      "out_tokens": 5,
+      "enc_ms": 2,
+      "min_ms": 68,
+      "median_ms": 69,
+      "max_ms": 69,
+      "ms_per_token": 13.8,
+      "samples": [
+        69,
+        69,
+        68,
+        68,
+        69
+      ]
+    },
+    {
+      "src": "Hôm nay trời đẹp quá.",
+      "text": "It's a beautiful day.",
+      "src_tokens": 7,
+      "out_tokens": 7,
+      "enc_ms": 3,
+      "min_ms": 91,
+      "median_ms": 93,
+      "max_ms": 97,
+      "ms_per_token": 13.285714285714286,
+      "samples": [
+        91,
+        93,
+        91,
+        97,
+        95
+      ]
+    },
+    {
+      "src": "Tôi muốn đặt một bàn cho hai người.",
+      "text": "I'd like to make a reservation for you.",
+      "src_tokens": 10,
+      "out_tokens": 11,
+      "enc_ms": 2,
+      "min_ms": 136,
+      "median_ms": 139,
+      "max_ms": 141,
+      "ms_per_token": 12.636363636363637,
+      "samples": [
+        136,
+        136,
+        140,
+        141,
+        139
+      ]
+    },
+    {
+      "src": "Xin chào, rất vui được gặp bạn.",
+      "text": "Hello, nice to meet you.",
+      "src_tokens": 10,
+      "out_tokens": 7,
+      "enc_ms": 2,
+      "min_ms": 93,
+      "median_ms": 95,
+      "max_ms": 100,
+      "ms_per_token": 13.571428571428571,
+      "samples": [
+        93,
+        95,
+        100,
+        94,
+        97
+      ]
+    }
+  ],
+  "rss_kb": 325328,
+  "peak_rss_kb": 719304
+}

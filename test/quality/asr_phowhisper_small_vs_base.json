@@ -1,0 +1,425 @@
+{
+ "measuredAt": "2026-12-13",
+ "condition": "silero hangover 0 + Segmenter hangover 250ms, pre-roll 200ms (10 khung), 16kHz mono, beam 2, int8, trong process qua cùng các lớp ProviderRegistry dựng; cụm đầu tiên do Segmenter trả",
+ "fixtures": [
+  "vi_01",
+  "vi_02",
+  "vi_03"
+ ],
+ "rows": [
+  {
+   "model": "diepho/PhoWhisper-base-ct2",
+   "clip": "vi_01",
+   "text": "tranh chào và hẹn gặp lại.",
+   "wer": 0.8889,
+   "firstWordOk": false,
+   "firstWord": "xin",
+   "sub": 5,
+   "del": 3,
+   "ins": 0,
+   "asrMs": 1047,
+   "repeatAsrMs": [
+    1047,
+    921
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "diepho/PhoWhisper-base-ct2",
+   "clip": "vi_02",
+   "text": "cuộc họp đã được giờ sang ba giờ chiều mai.",
+   "wer": 0.1,
+   "firstWordOk": true,
+   "firstWord": "cuộc",
+   "sub": 1,
+   "del": 0,
+   "ins": 0,
+   "asrMs": 902,
+   "repeatAsrMs": [
+    902,
+    890
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "diepho/PhoWhisper-base-ct2",
+   "clip": "vi_03",
+   "text": "vui lòng gửi cho tôi hoá đơn trước cuối tuần này.",
+   "wer": 0.0,
+   "firstWordOk": true,
+   "firstWord": "vui",
+   "sub": 0,
+   "del": 0,
+   "ins": 0,
+   "asrMs": 1027,
+   "repeatAsrMs": [
+    1027,
+    951
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "diepho/PhoWhisper-small-ct2",
+   "clip": "vi_01",
+   "text": "xin chào.",
+   "wer": 0.7778,
+   "firstWordOk": true,
+   "firstWord": "xin",
+   "sub": 0,
+   "del": 7,
+   "ins": 0,
+   "asrMs": 2536,
+   "repeatAsrMs": [
+    2536,
+    2536
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "diepho/PhoWhisper-small-ct2",
+   "clip": "vi_02",
+   "text": "cuộc học đã được đời sang ba giờ chiều mai.",
+   "wer": 0.1,
+   "firstWordOk": true,
+   "firstWord": "cuộc",
+   "sub": 1,
+   "del": 0,
+   "ins": 0,
+   "asrMs": 2700,
+   "repeatAsrMs": [
+    2700,
+    2821
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "diepho/PhoWhisper-small-ct2",
+   "clip": "vi_03",
+   "text": "vui lòng gửi cho tôi hoá đơn trước cuối tuần này.",
+   "wer": 0.0,
+   "firstWordOk": true,
+   "firstWord": "vui",
+   "sub": 0,
+   "del": 0,
+   "ins": 0,
+   "asrMs": 3018,
+   "repeatAsrMs": [
+    3018,
+    3079
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "small",
+   "clip": "vi_01",
+   "text": "Xin chào.",
+   "wer": 0.7778,
+   "firstWordOk": true,
+   "firstWord": "xin",
+   "sub": 0,
+   "del": 7,
+   "ins": 0,
+   "asrMs": 2650,
+   "repeatAsrMs": [
+    2650,
+    2613
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "small",
+   "clip": "vi_02",
+   "text": "Cuộc hợp đã được giờ sang 3 giờ chiều mai.",
+   "wer": 0.3,
+   "firstWordOk": true,
+   "firstWord": "cuộc",
+   "sub": 3,
+   "del": 0,
+   "ins": 0,
+   "asrMs": 2875,
+   "repeatAsrMs": [
+    2875,
+    2938
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "small",
+   "clip": "vi_03",
+   "text": "Vui lòng gửi cho tôi hóa đơn trước cuối tuần này.",
+   "wer": 0.0909,
+   "firstWordOk": true,
+   "firstWord": "vui",
+   "sub": 1,
+   "del": 0,
+   "ins": 0,
+   "asrMs": 3547,
+   "repeatAsrMs": [
+    3547,
+    3230
+   ],
+   "repeatStable": true
+  },
+  {
+   "model": "base",
+   "clip": "vi_01",
+   "text": "Xin chào!",
+   "wer": 0.7778,
+   "firstWordOk": true,
+   "asrMs": 784,
+   "firstWord": "xin",
+   "note": "whisper `base` đa ngữ = đường đi thật khi effective_asr_model_vi() trả ''"
+  },
+  {
+   "model": "base",
+   "clip": "vi_02",
+   "text": "Cục học đã được dựa sáng 3 giờ chụy máy.",
+   "wer": 0.7,
+   "firstWordOk": false,
+   "asrMs": 883,
+   "firstWord": "cuoc",
+   "note": "whisper `base` đa ngữ = đường đi thật khi effective_asr_model_vi() trả ''"
+  },
+  {
+   "model": "base",
+   "clip": "vi_03",
+   "text": "Vui lòng gửi cho tôi hóa đơn trước cuối tuần này.",
+   "wer": 0.0909,
+   "firstWordOk": true,
+   "asrMs": 917,
+   "firstWord": "vui",
+   "note": "whisper `base` đa ngữ = đường đi thật khi effective_asr_model_vi() trả ''"
+  }
+ ],
+ "repeats": "Mỗi cặp (model, fixture) chạy 2 lần, text/WER giống hệt nhau; mảng repeatAsrMs ghi cả 2 lần.",
+ "reference": "test/quality/lang_cases.json: vi_01=greet, vi_02=meeting, vi_03=invoice; WER chuẩn hoá (thường hoá dấu, bỏ dấu câu) theo .dsh-tmp/asr_vi_compare.py",
+ "firstWord": "Từ đầu của câu tham chiếu sau chuẩn hoá: vi_01='xin', vi_02='cuoc', vi_03='vui'",
+ "secondary": {
+  "condition": "Nối mọi cụm Segmenter trả được (= cả câu), cùng VAD/beam/int8; nguyên file WAV cho cùng kết quả nên chỉ ghi một bản",
+  "note": "vi_01 cụm đầu chỉ 1,00s (câu WAV 3,43s): bảng chính đo đúng hành vi engine là cụm đầu, bảng này cho thấy lỗi nằm ở VAD cắt cụm chứ không chỉ ở model.",
+  "rows": [
+   {
+    "model": "diepho/PhoWhisper-base-ct2",
+    "clip": "vi_01",
+    "condition": "all-utterances",
+    "text": "thinh chào bạn có nghe rõ tôi nói không.",
+    "wer": 0.1111,
+    "firstWordOk": false,
+    "ins": 0,
+    "asrMs": 856,
+    "audioMs": 2860,
+    "utterances": [
+     [
+      40,
+      1040
+     ],
+     [
+      1040,
+      2900
+     ]
+    ]
+   },
+   {
+    "model": "diepho/PhoWhisper-base-ct2",
+    "clip": "vi_02",
+    "condition": "all-utterances",
+    "text": "cuộc họp đã được giờ sang ba giờ chiều mai.",
+    "wer": 0.1,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 870,
+    "audioMs": 2740,
+    "utterances": [
+     [
+      40,
+      2780
+     ]
+    ]
+   },
+   {
+    "model": "diepho/PhoWhisper-base-ct2",
+    "clip": "vi_03",
+    "condition": "all-utterances",
+    "text": "vui lòng gửi cho tôi hoá đơn trước cuối tuần này.",
+    "wer": 0.0,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 950,
+    "audioMs": 2920,
+    "utterances": [
+     [
+      40,
+      2960
+     ]
+    ]
+   },
+   {
+    "model": "diepho/PhoWhisper-small-ct2",
+    "clip": "vi_01",
+    "condition": "all-utterances",
+    "text": "xin chào bạn có nghe rõ tôi nói không.",
+    "wer": 0.0,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 2944,
+    "audioMs": 2860,
+    "utterances": [
+     [
+      40,
+      1040
+     ],
+     [
+      1040,
+      2900
+     ]
+    ]
+   },
+   {
+    "model": "diepho/PhoWhisper-small-ct2",
+    "clip": "vi_02",
+    "condition": "all-utterances",
+    "text": "cuộc học đã được đời sang ba giờ chiều mai.",
+    "wer": 0.1,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 2804,
+    "audioMs": 2740,
+    "utterances": [
+     [
+      40,
+      2780
+     ]
+    ]
+   },
+   {
+    "model": "diepho/PhoWhisper-small-ct2",
+    "clip": "vi_03",
+    "condition": "all-utterances",
+    "text": "vui lòng gửi cho tôi hoá đơn trước cuối tuần này.",
+    "wer": 0.0,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 2975,
+    "audioMs": 2920,
+    "utterances": [
+     [
+      40,
+      2960
+     ]
+    ]
+   },
+   {
+    "model": "small",
+    "clip": "vi_01",
+    "condition": "all-utterances",
+    "text": "Xin chào, bạn có nghe rõ tôi nói không?",
+    "wer": 0.0,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 2829,
+    "audioMs": 2860,
+    "utterances": [
+     [
+      40,
+      1040
+     ],
+     [
+      1040,
+      2900
+     ]
+    ]
+   },
+   {
+    "model": "small",
+    "clip": "vi_02",
+    "condition": "all-utterances",
+    "text": "Cuộc hợp đã được giờ sang 3 giờ chiều mai.",
+    "wer": 0.3,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 2865,
+    "audioMs": 2740,
+    "utterances": [
+     [
+      40,
+      2780
+     ]
+    ]
+   },
+   {
+    "model": "small",
+    "clip": "vi_03",
+    "condition": "all-utterances",
+    "text": "Vui lòng gửi cho tôi hóa đơn trước cuối tuần này.",
+    "wer": 0.0909,
+    "firstWordOk": true,
+    "ins": 0,
+    "asrMs": 3239,
+    "audioMs": 2920,
+    "utterances": [
+     [
+      40,
+      2960
+     ]
+    ]
+   }
+  ]
+ },
+ "vi_01StillWrong": true,
+ "decision": "GIỮ auto-route: profile fast vẫn tự dùng diepho/PhoWhisper-base-ct2 khi LV_ASR_MODEL_VI rỗng. Lý do: quy tắc 'base không thắng 2/3 thì bỏ auto-route' chỉ đúng nếu đường thay thế tốt hơn, nhưng đường thay thế là whisper `base` đa ngữ và nó tệ hơn hẳn ở câu thật (vi_02: WER 0,7000 so với 0,1000, cùng ~0,9 s). Bản base chỉ thua ở vi_01, nơi cụm Segmenter chỉ dài 1,00 s và bản này bịa thêm 'và hẹn gặp lại'. Việc còn phải làm là ngưỡng VAD (hangover/min-speech) và bộ lọc hallucination trên cụm ngắn, không phải đổi model.",
+ "harness": [
+  "test/quality/asr_small_vs_base_measure.py",
+  "test/quality/asr_small_vs_base_secondary.py"
+ ],
+ "fallbackCheck": {
+  "why": "Bảng chính so PhoWhisper-base với hai bản small. Nếu bỏ auto-route thì nhánh vi rơi về whisper `base` ĐA NGỮ (effective_asr_model()='base' ở profile fast), model này chưa có trong bảng chính — nên đo bổ sung cùng điều kiện.",
+  "harness": "test/quality/asr_base_multilingual_check.py",
+  "raw": ".dsh-tmp/asr_base_multilingual_check.json",
+  "result": "base đa ngữ: vi_01 0,7778 (Xin chào!) · vi_02 0,7000 (dựa sáng 3 giờ chụy máy) · vi_03 0,0909; asrMs 784/883/917. PhoWhisper-base: 0,8889 · 0,1000 · 0,0000; asrMs 860/817/985."
+ },
+ "harnessNote": "Các script đo nằm trong repo (test/quality/). File raw trung gian ghi vào .dsh-tmp/ (scratch, không track) — chỉ số trong file này là bản đã chốt.",
+ "asrMsIsNotConstant": {
+  "why": "Cột asrMs phụ thuộc tải CPU của máy đo, không phải thuộc tính của model. Đo lại 2026-12-13 trên cùng máy, cùng harness, cùng utterance vi_02 (2,74 s, PhoWhisper-base-ct2 int8 beam 2):",
+  "idleMachineMs": [
+   1075,
+   1087,
+   1096
+  ],
+  "engineRunningMs": [
+   1777,
+   1800,
+   1840
+  ],
+  "note": "Khi engine đang chạy, process thứ hai cũng nạp torch/ct2 nên 4 core bị chia đôi → chậm ~1,7 lần. Vì vậy đừng trích các con số 890–902 ms ở trên như sàn độ trễ; sàn thật là ~1,1 s khi máy nhàn rỗi.",
+  "repro": "test/quality/asr_small_vs_base_measure.py"
+ },
+ "decodeFloor": {
+  "measuredAt": "2026-12-13",
+  "machine": "Intel i5-9400H, 4 core / 8 luồng, CPU int8",
+  "utterance": "vi_02 (2,74 s sau Segmenter)",
+  "model": "diepho/PhoWhisper-base-ct2",
+  "matrix": [
+   {
+    "cpuThreads": 0,
+    "beam1Ms": 1129,
+    "beam2Ms": 1122
+   },
+   {
+    "cpuThreads": 4,
+    "beam1Ms": 1099,
+    "beam2Ms": 1140
+   },
+   {
+    "cpuThreads": 6,
+    "beam1Ms": 1132,
+    "beam2Ms": 1167
+   },
+   {
+    "cpuThreads": 8,
+    "beam1Ms": 1532,
+    "beam2Ms": 1120
+   }
+  ],
+  "conclusion": "Beam 2 không tốn thêm thời gian so với beam 1 (1122 vs 1129 ms) mà trả đúng 'cuộc họp' thay vì 'học' → giữ LV_ASR_BEAM_VI=2. Chỉnh cpu_threads không cải thiện. Sàn asr.final ≈ 0,25 s hangover + 1,1 s giải mã; mt.final cộng thêm 0,5–0,65 s ⇒ ~1,85 s, nên mục tiêu 1000 ms không đạt được bằng đường này."
+ }
+}
