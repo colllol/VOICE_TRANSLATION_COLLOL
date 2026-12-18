@@ -1,0 +1,7 @@
+source	target	input	mustContain	forbidden
+zh	vi	火车站在哪里？	nhà ga/trạm tàu/trạm xe lửa/ga tàu|đâu	
+en	vi	Where is the train station?	nhà ga/trạm tàu/trạm xe lửa/ga tàu|đâu	
+vi	en	Nhà ga ở đâu?	station|where	
+zh	en	火车站在哪里？	station|where	
+en	zh	Where is the train station?	火车站/车站|哪里/哪儿	
+vi	zh	Nhà ga ở đâu?	火车站/车站|哪里/哪儿	
