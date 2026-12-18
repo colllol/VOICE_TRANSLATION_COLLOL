@@ -16,6 +16,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livevoice.app.ConnState
 import com.livevoice.app.SessionBus
 import com.livevoice.app.local.AndroidTts
+import com.livevoice.app.local.NeuralVoice
+import com.livevoice.app.local.VoiceAudio
 import com.livevoice.app.local.SpeechProfile
 import com.livevoice.app.local.SpeechVoice
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +28,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val speechLanguages = listOf("vi" to "Việt", "en" to "Anh", "zh" to "Trung")
+private val speechLanguages = listOf("vi" to "Việt", "en" to "Anh", "zh" to "Trung",
+    "ja" to "Nhật", "ko" to "Hàn", "de" to "Đức")
 private fun factor(value: Int) = String.format(Locale.forLanguageTag("vi"), "%.2f×", value / 100.0)
 
 @Composable
@@ -57,7 +60,7 @@ internal fun VoiceSettings(target: String) {
                 HorizontalDivider(color = GsTheme.cardBorder)
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Hint("Chế độ Điện thoại tự lưu cài đặt riêng cho từng ngôn ngữ và dùng từ phiên dịch tiếp theo.")
-                    Choices(speechLanguages, lang) { lang = it }
+                    speechLanguages.chunked(3).forEach { row -> Choices(row, lang) { lang = it } }
                     if (active) Notice("Dừng phiên dịch để chọn và nghe thử giọng.")
                     else key(lang) {
                         VoiceEditor(lang, profile) {
@@ -79,7 +82,7 @@ private fun VoiceEditor(lang: String, profile: SpeechProfile, save: (SpeechProfi
     var playing by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
     var generation by remember { mutableIntStateOf(0) }
-    val requests = remember(resumed, generation) { Channel<SpeechProfile>(1) }
+    val requests = remember(resumed, generation, profile.bundled) { Channel<SpeechProfile>(1) }
     LifecycleResumeEffect(Unit) {
         resumed = true
         onPauseOrDispose { resumed = false }
@@ -90,18 +93,41 @@ private fun VoiceEditor(lang: String, profile: SpeechProfile, save: (SpeechProfi
         playing = false
         status = ""
         if (!resumed) return@LaunchedEffect
+        val sample = when (lang) {
+            "vi" -> "Xin chào! Hẹn gặp bạn lúc tám giờ sáng mai nhé."
+            "zh" -> "你好！我们明天早上八点见。"
+            "de" -> "Hallo! Wir sehen uns morgen früh um acht Uhr."
+            "ja" -> "こんにちは。明日の朝八時に会いましょう。"
+            "ko" -> "안녕하세요. 내일 아침 여덟 시에 만나요."
+            else -> "Hello! Let's meet at eight tomorrow morning."
+        }
+        if (profile.bundled) {
+            for (snapshot in requests) {
+                status = "Đang chuẩn bị giọng ngoại tuyến…"
+                try {
+                    NeuralVoice.use(context, lang, snapshot) { generate ->
+                        val audio = generate(sample)
+                        try { VoiceAudio.play(audio, snapshot.volume / 100f, 44100, pitch = snapshot.pitch) }
+                        finally { audio.fill(0) }
+                    }
+                    status = "Đã phát mẫu."
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    status = "Không phát được mẫu. Kiểm tra dung lượng trống hoặc thử giọng hệ thống."
+                } catch (_: LinkageError) {
+                    status = "Máy không hỗ trợ bộ đọc này. Thử giọng hệ thống."
+                } finally { playing = false }
+            }
+            return@LaunchedEffect
+        }
         val reader = AndroidTts(context)
         try {
             catalog = withContext(Dispatchers.IO) { reader.catalog(lang) }
             for (snapshot in requests) {
                 status = "Đang chuẩn bị…"
                 val ready = withContext(Dispatchers.IO) { reader.configure(lang, snapshot, 4_000) }
-                val samples = when (lang) {
-                    "vi" -> listOf("Xin chào!", "Hẹn gặp bạn lúc tám giờ sáng mai nhé.")
-                    "zh" -> listOf("你好！", "我们明天早上八点见。")
-                    else -> listOf("Hello!", "Let's meet at eight tomorrow morning.")
-                }
-                if (ready.ok && samples.all { reader.speak(it) }) {
+                if (ready.ok && reader.speak(sample)) {
                     status = "Đang phát · ${ready.label}"
                     while (reader.blocksMic()) delay(100)
                     status = if (reader.lastError == null) "" else "Bộ đọc gặp lỗi. Hãy chọn giọng khác."
@@ -130,8 +156,14 @@ private fun VoiceEditor(lang: String, profile: SpeechProfile, save: (SpeechProfi
     val available = catalog.orEmpty().filter { !profile.offlineOnly || !it.network }
     val selected = available.find { it.id == profile.voiceId }
     val missing = profile.voiceId.isNotEmpty() && selected == null
-    val canPreview = available.any { !it.network } || (!missing && available.isNotEmpty())
-    if (catalog == null) {
+    val canPreview = profile.bundled || available.any { !it.network } || (!missing && available.isNotEmpty())
+    Choices(listOf(true to "AI ngoại tuyến", false to "Hệ thống"), profile.bundled, !playing) {
+        update(profile.copy(bundled = it))
+    }
+    if (profile.bundled) {
+        Hint(if (lang == "zh") "MeloTTS · Có sẵn trong ứng dụng."
+            else "Supertonic 3 · Có sẵn trong ứng dụng. Áp dụng các giới hạn sử dụng của OpenRAIL-M, mục 5.")
+    } else if (catalog == null) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         Hint("Đang tìm giọng trên máy…")
     } else {
@@ -144,7 +176,7 @@ private fun VoiceEditor(lang: String, profile: SpeechProfile, save: (SpeechProfi
             TextButton(onClick = { generation++ }) { Text("Tìm lại giọng") }
         }
     }
-    SwitchRow("Chỉ dùng giọng ngoại tuyến", profile.offlineOnly, enabled = !playing,
+    if (!profile.bundled) SwitchRow("Chỉ dùng giọng ngoại tuyến", profile.offlineOnly, enabled = !playing,
         note = "Nếu tắt, bộ đọc có thể gửi văn bản qua Internet. Tự chọn vẫn ưu tiên giọng trên máy.") {
         update(profile.copy(offlineOnly = it, voiceId = if (it && selected?.network == true) "" else profile.voiceId))
     }
@@ -166,7 +198,7 @@ private fun VoiceEditor(lang: String, profile: SpeechProfile, save: (SpeechProfi
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = GsTheme.control) {
         Text("Khôi phục giọng tự nhiên")
     }
-    Hint("Đây là giọng hệ thống. Để đọc tiếng Anh theo mẫu của bạn, mở Giọng cá nhân ở phía trên.")
+    Hint("Với Micro → tiếng Anh, Giọng cá nhân được ưu tiên nếu đã bật.")
 }
 
 @Composable

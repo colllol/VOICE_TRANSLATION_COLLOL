@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.livevoice.app.local.OfflineAssets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.livevoice.app.call.CallLoopbackSelfTest
 import com.livevoice.app.data.TranscriptLog
 import com.livevoice.app.ui.*
@@ -93,6 +97,15 @@ class MainActivity : ComponentActivity() {
         // Mở database lịch sử sớm để tab LỊCH SỬ có dữ liệu ngay lần vẽ đầu, và để phiên mồ côi
         // của lần chạy trước được đánh dấu interrupted (xem TranscriptLog.beginSession).
         TranscriptLog.init(this)
+        // Prepare in the background. A direct service launch also checks its own files.
+        val app = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            for (group in listOf("asr", "mt", "super", "zh")) {
+                try { OfflineAssets.prepare(app, group) }
+                catch (e: java.io.IOException) { break } // Service retries with a visible error.
+                catch (e: IllegalStateException) { break }
+            }
+        }
         setContent {
             LiveVoiceTheme {
                 MainApp(
@@ -345,7 +358,12 @@ private fun TranslateScreen(
     val pc = mode == TranslationService.MODE_WS
     var deviceMic by rememberSaveable { mutableStateOf(false) }
     val config = SessionConfig(host, port, srcLang, tgtLang, direction, mode, readAloud, source, deviceMic)
-    val problem = if (pc) config.pcProblem() else null
+    val problem = when {
+        pc -> config.pcProblem()
+        srcLang == "auto" -> "Chọn ngôn ngữ nguồn để dịch ngoại tuyến."
+        srcLang == tgtLang -> "Chọn hai ngôn ngữ khác nhau."
+        else -> null
+    }
     val scroll = rememberScrollState()
     var previousRunning by rememberSaveable { mutableStateOf(running) }
     LaunchedEffect(running, ui.errorMsg) {
@@ -369,17 +387,18 @@ private fun TranslateScreen(
                         ModePicker(mode) { focus.clearFocus(); mode = it }
                         LanguagePair(srcLang, tgtLang, { srcLang = it; prefs.edit().putString("src", it).apply() },
                     { tgtLang = it; prefs.edit().putString("tgt", it).apply() },
-                            allowAuto = !pc || direction != Direction.BOTH)
+                            allowAuto = pc && direction != Direction.BOTH)
                         if (pc) {
                             DirectionPicker(direction, srcLang, tgtLang) { direction = it }
                             PcFields(host, port, { host = it }, { port = it })
-                            if (problem != null) Notice(problem, GsTheme.red)
+
                         } else {
                             LocalAudio(source, { source = it }, readAloud) {
                                 readAloud = it
                                 prefs.edit().putBoolean("readAloud", it).apply()
                             }
                         }
+                        if (problem != null) Notice(problem, GsTheme.red)
                         if (pc || source == TranslationService.SOURCE_MIC) {
                             Text("Chế độ micro", fontWeight = FontWeight.SemiBold)
                             Choices(listOf(false to "Nhận giọng", true to "Micro máy"), deviceMic,

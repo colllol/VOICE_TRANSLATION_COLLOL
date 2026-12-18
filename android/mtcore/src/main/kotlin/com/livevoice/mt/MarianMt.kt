@@ -45,12 +45,15 @@ class MarianMt(
         val msPerToken: Double get() = if (outTokens > 0) decMs.toDouble() / outTokens else 0.0
     }
 
-    val tokenizer: UnigramTokenizer = UnigramTokenizer.load(File(dir, "tok.txt"))
+    private val bpe = File(dir, "bpe.tsv").takeIf { it.isFile }?.let { M2mBpe(it) }
+    private val tokenizer = if (bpe == null) UnigramTokenizer.load(File(dir, "tok.txt")) else null
 
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val opts: OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(threads)
-        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        // The merged M2M graph shares quantization scales across subgraphs.
+        setOptimizationLevel(if (bpe == null) OrtSession.SessionOptions.OptLevel.ALL_OPT
+            else OrtSession.SessionOptions.OptLevel.BASIC_OPT)
     }
 
     private var encoderRef: OrtSession? = null
@@ -79,8 +82,9 @@ class MarianMt(
      * một câu 24 s (trần mới của [UtteranceSegmenter]) có thể vượt 128 token đích, và bản
      * dịch cụt trông y hệt bản dịch xong nên người dùng chỉ thấy "dịch sai".
      */
-    fun translate(text: String, maxNew: Int = 0): Result {
-        val ids = tokenizer.encode(text, addEos = true)
+    fun translate(text: String, maxNew: Int = 0, source: String = "", target: String = ""): Result {
+        val ids = bpe?.encode(text, source) ?: tokenizer!!.encode(text, addEos = true)
+        val forced = bpe?.language(target)
         require(ids.isNotEmpty()) { "Câu nguồn rỗng" }
         val cap = if (maxNew > 0) maxNew else outputCap(ids.size)
         val seqLen = ids.size.toLong()
@@ -110,12 +114,12 @@ class MarianMt(
             for (name in pastInputNames) {
                 val z = OnnxTensor.createTensor(
                     env, FloatBuffer.allocate(0),
-                    longArrayOf(1, tokenizer.heads.toLong(), 0, tokenizer.headDim.toLong()))
+                    longArrayOf(1, (tokenizer?.heads ?: 16).toLong(), 0, (tokenizer?.headDim ?: 64).toLong()))
                 zeros.add(z)
                 past[name] = z
             }
 
-            var cur = intArrayOf(tokenizer.startId)
+            var cur = intArrayOf(tokenizer?.startId ?: 2)
             var step = 0
             while (step < cap) {
                 val curTensor = OnnxTensor.createTensor(
@@ -132,14 +136,11 @@ class MarianMt(
                 feed["encoder_hidden_states"] = hidden
                 feed["use_cache_branch"] = useCache
                 feed.putAll(past)
-                val res = decoder.run(feed)
+                val res = try { decoder.run(feed) } finally { curTensor.close(); useCache.close() }
                 decNanos += System.nanoTime() - t0
 
-                curTensor.close()
-                useCache.close()
-
                 val logits = res.get("logits").get() as OnnxTensor
-                val next = argMax(logits.floatBuffer)
+                val next = if (step == 0 && forced != null) forced else argMax(logits.floatBuffer)
 
                 if (step == 0) firstResult = res
                 val nextPast = HashMap<String, OnnxTensor>(pastInputNames.size)
@@ -160,7 +161,11 @@ class MarianMt(
                 latestResult = res
 
                 step++
-                if (next == tokenizer.eosId) {
+                if (step == 1 && forced != null) {
+                    cur = intArrayOf(next)
+                    continue
+                }
+                if (next == (tokenizer?.eosId ?: 2)) {
                     hitEos = true
                     break
                 }
@@ -175,12 +180,11 @@ class MarianMt(
                     break
                 }
                 cur = intArrayOf(next)
-                cur = intArrayOf(next)
             }
 
             val decMs = decNanos / 1_000_000
             return Result(
-                text = tokenizer.decode(outIds.toIntArray()),
+                text = bpe?.decode(outIds.toIntArray()) ?: tokenizer!!.decode(outIds.toIntArray()),
                 srcTokens = ids.size,
                 outTokens = outIds.size,
                 encMs = encMs,

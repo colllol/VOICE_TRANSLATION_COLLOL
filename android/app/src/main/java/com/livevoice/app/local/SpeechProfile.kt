@@ -22,6 +22,7 @@ internal data class SpeechProfile(
     val volume: Int = 100,
     val pauses: Boolean = true,
     val offlineOnly: Boolean = true,
+    val bundled: Boolean = true,
 ) {
     fun pick(locale: String, voices: List<SpeechVoice>): SpeechVoice? = voices
         .filter { it.language == locale.substringBefore('-') }
@@ -48,6 +49,7 @@ internal data class SpeechProfile(
             putInt("volume", volume)
             putBoolean("pauses", pauses)
             putBoolean("offline", offlineOnly)
+            putBoolean("bundled", bundled)
         }
     }
 
@@ -63,6 +65,7 @@ internal data class SpeechProfile(
                 volume = getInt("volume", 100).coerceIn(10, 100),
                 pauses = getBoolean("pauses", true),
                 offlineOnly = getBoolean("offline", true),
+                bundled = getBoolean("bundled", getString("voice", null).isNullOrBlank()),
             )
         }
     }

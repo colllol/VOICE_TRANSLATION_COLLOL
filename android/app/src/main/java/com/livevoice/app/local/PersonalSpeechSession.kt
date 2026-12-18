@@ -13,7 +13,9 @@ import kotlinx.coroutines.launch
 /** Bounded FIFO. Only audible playback (plus its tail), not model inference, gates the mic. */
 internal class PersonalSpeechSession(
     context: Context,
-    pcm: ShortArray,
+    pcm: ShortArray?,
+    lang: String = "en",
+    separate: Boolean = false,
     private val onStart: (Int) -> Unit,
     private val onFailure: () -> Unit,
 ) {
@@ -25,13 +27,15 @@ internal class PersonalSpeechSession(
     init {
         scope.launch {
             try {
-                val profile = SpeechProfile.load(context, "en")
-                PocketSpeech.use(context, pcm) {
+                val profile = SpeechProfile.load(context, lang)
+                suspend fun consume(generate: suspend (String) -> ShortArray) {
                     for (phrase in queue) {
                         for ((index, part) in PocketSpeech.chunks(phrase.text).withIndex()) {
                             val audio = generate(part)
                             try {
-                                VoiceAudio.play(audio, profile.volume / 100f) {
+                                VoiceAudio.play(audio, profile.volume / 100f,
+                                    if (pcm == null) 44100 else PersonalVoice.RATE, separate,
+                                    pitch = if (pcm == null) profile.pitch else 100) {
                                     blockUntil = Long.MAX_VALUE
                                     if (index == 0) onStart((SystemClock.elapsedRealtime() - phrase.queuedAt).toInt())
                                 }
@@ -40,8 +44,11 @@ internal class PersonalSpeechSession(
                                 audio.fill(0)
                             }
                         }
+                        if (pcm == null) kotlinx.coroutines.delay(profile.pauseAfter(phrase.text))
                     }
                 }
+                if (pcm != null) PocketSpeech.use(context, pcm) { consume(::generate) }
+                else NeuralVoice.use(context, lang, profile, ::consume)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -52,7 +59,7 @@ internal class PersonalSpeechSession(
                 onFailure()
             } finally {
                 queue.cancel()
-                pcm.fill(0)
+                pcm?.fill(0)
             }
         }
     }

@@ -27,10 +27,17 @@ class MtTranslator(
 
     val pair: String get() = "$sourceLang-$targetLang"
 
-    val modelDir: File get() = File(root, pair)
+    private val legacy = File(root, pair)
+    private val bundled = File(root.parentFile, "offline-v7/mt")
+    private val useLegacy = REQUIRED.all { File(legacy, it).isFile }
+    val modelDir: File get() = if (useLegacy) legacy else bundled
 
     /** Các file bắt buộc phải có trước khi nạp; trả về danh sách file thiếu. */
-    fun missingFiles(): List<String> = REQUIRED.filterNot { File(modelDir, it).isFile }
+    fun missingFiles(): List<String> = when {
+        useLegacy -> emptyList()
+        pair !in pairs -> listOf(pair)
+        else -> (REQUIRED.drop(1) + "bpe.tsv").filterNot { File(modelDir, it).isFile }
+    }
 
     /** Nạp model. Trả về false kèm log rõ nếu thiếu file hoặc ORT lỗi. */
     fun load(): Boolean {
@@ -58,7 +65,7 @@ class MtTranslator(
     fun translate(text: String): MarianMt.Result? {
         val mt = impl ?: return null
         if (text.isBlank()) return null
-        val r = mt.translate(text)
+        val r = mt.translate(text, source = sourceLang, target = targetLang)
         // Câu cụt và câu có vòng lặp đều trông như câu dịch xong trên màn hình, nên phải
         // để lại dấu vết trong log — nếu không, "dịch sai" sẽ bị quy cho model hoặc cho ASR.
         if (r.capped) Log.w(TAG, "bản dịch chạm trần token (${r.outTokens}): ${r.text.take(80)}")
@@ -83,13 +90,14 @@ class MtTranslator(
         /** Thư mục gốc chứa các cặp model, nằm trong bộ nhớ riêng của app. */
         fun rootDir(filesDir: File): File = File(filesDir, "models/opus")
 
-        /** Cặp có model sẵn trên máy (dùng để quyết định `auto` chạy local hay WS). */
+        private val languages = listOf("vi", "en", "zh", "ko", "ja", "de")
+        private val pairs = languages.flatMap { from -> (languages - from).map { "$from-$it" } }
+
         fun availablePairs(filesDir: File): List<String> {
-            val root = rootDir(filesDir)
-            val dirs = root.listFiles { f -> f.isDirectory } ?: return emptyList()
-            return dirs.filter { d -> REQUIRED.all { File(d, it).isFile } }
-                .map { it.name }
-                .sorted()
+            val extra = rootDir(filesDir).listFiles().orEmpty().filter { dir ->
+                dir.isDirectory && REQUIRED.all { File(dir, it).isFile }
+            }.map { it.name }
+            return (pairs + extra).distinct().sorted()
         }
     }
 }

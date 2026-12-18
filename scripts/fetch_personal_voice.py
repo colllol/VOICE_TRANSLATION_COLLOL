@@ -34,13 +34,13 @@ def fetch(url, checksum, dest):
 
 def main():
     ASSETS.mkdir(exist_ok=True, parents=True)
-    aar = "sherpa-onnx-static-link-onnxruntime-1.13.0.aar"
-    fetch(RELEASES + "v1.13.0/" + aar,
-          "03efd25ed3c9e8b4ff96ab7806ceb42e7606c49448e9cf6ef8686dcbe79f2e4f", ROOT / aar)
+    aar = "sherpa-onnx-static-link-onnxruntime-1.13.8.aar"
+    fetch(RELEASES + "v1.13.8/" + aar,
+          "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471", ROOT / aar)
     model = fetch(RELEASES + f"tts-models/{MODEL}.tar.bz2",
                   "f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293",
                   ROOT / f"{MODEL}.tar.bz2")
-    fetch("https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.0/LICENSE",
+    fetch("https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/LICENSE",
           "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
           ASSETS / "LICENSE-sherpa.txt")
     fetch("https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/LICENSE",

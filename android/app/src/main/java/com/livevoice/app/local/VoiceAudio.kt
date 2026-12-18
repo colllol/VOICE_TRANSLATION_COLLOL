@@ -62,20 +62,25 @@ internal object VoiceAudio {
         }
     }
 
-    suspend fun play(pcm: ShortArray, volume: Float = 1f, onStart: () -> Unit = {}) = withContext(Dispatchers.IO) {
+    suspend fun play(pcm: ShortArray, volume: Float = 1f, sampleRate: Int = RATE,
+                     separate: Boolean = false, pitch: Int = 100, onStart: () -> Unit = {}) = withContext(Dispatchers.IO) {
         val track = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(
+                if (separate) AudioAttributes.USAGE_NOTIFICATION else AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(PCM).setSampleRate(RATE)
+            .setAudioFormat(AudioFormat.Builder().setEncoding(PCM).setSampleRate(sampleRate)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setBufferSizeInBytes(pcm.size * 2).setTransferMode(AudioTrack.MODE_STATIC).build()
         try {
             check(track.write(pcm, 0, pcm.size) == pcm.size)
             check(track.setVolume(volume.coerceIn(0f, 1f)) == AudioTrack.SUCCESS)
+            if (pitch != 100) {
+                track.playbackParams = android.media.PlaybackParams().setPitch(pitch.coerceIn(80, 120) / 100f)
+            }
             ensureActive()
             onStart()
             track.play()
-            val deadline = SystemClock.elapsedRealtime() + pcm.size * 1000L / RATE + 2000
+            val deadline = SystemClock.elapsedRealtime() + pcm.size * 1000L / sampleRate + 2000
             while (track.playbackHeadPosition < pcm.size) {
                 check(SystemClock.elapsedRealtime() < deadline)
                 delay(20)
