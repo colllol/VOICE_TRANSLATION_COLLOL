@@ -2,15 +2,21 @@
 
 ## 1. Dịch trên điện thoại
 
-APK dev6 chỉ dành cho `arm64-v8a`, Android 8.0 trở lên. Xem [tệp cài đặt và mã SHA-256](../README.md). Cài model vào vùng riêng của gói `com.livevoice.app` trước khi dịch. Không đặt mẫu giọng cá nhân trong các thư mục model.
+**dev7-b2** (code `9`, `3.0.0-dev7-b2`) yêu cầu Android 8.0+ và `arm64-v8a`. [Build APK từ mã nguồn](../README.md) hoặc dùng đúng tệp dev7-b2 khi đã phát hành. Trên máy mới không cần chép model thủ công. Lần mở đầu tiên có thể chậm vì ứng dụng sao chép và kiểm tra tệp trước khi dùng. Nếu thiếu chỗ, giải phóng dung lượng và mở lại; không cần xóa dữ liệu hay mẫu giọng.
 
-| Thư mục trong dữ liệu ứng dụng | Nội dung |
-|---|---|
-| `files/models/whisper/` | `ggml-PhoWhisper-base-q5_1.bin` cho tiếng Việt hoặc `ggml-base-q5_1.bin` đa ngôn ngữ. Xem [tên, kích thước và SHA-256](../android/app/src/main/java/com/livevoice/app/asr/AsrModels.kt). |
-| `files/models/opus/vi-en/` | `tok.txt`, `encoder_model_quantized.onnx`, `decoder_model_merged_quantized.onnx` cho Việt → Anh. |
-| `files/models/opus/en-vi/` | Ba tệp tương ứng của model Anh → Việt, không dùng lại trọng số chiều ngược. |
+| Thành phần | Mặc định trên máy mới | Thư mục dưới `files/models/offline-v7/` |
+|---|---|---|
+| Nhận dạng tiếng Việt | **PhoWhisper base Q5_1 (ưu tiên, đóng gói trong APK)** | `asr/` |
+| Nhận dạng đa ngôn ngữ | Whisper base Q5_1 (dự phòng) | `asr/` |
+| Dịch | M2M100 418M, 30 chiều giữa Việt, Anh, Trung, Nhật, Hàn, Đức | `mt/` |
+| Đọc tiếng Trung | MeloTTS | `zh/` |
+| Đọc năm ngôn ngữ còn lại | Supertonic 3, [điều kiện OpenRAIL-M](offline-licenses/OpenRAIL-M.txt) | `super/` |
 
-Xem [ví dụ chép model bằng ADB](ONDEVICE-BENCH.md). Nếu đã cài bản dev6, bỏ qua bước build trong tài liệu đó. Khi thiếu model dịch đúng chiều, ứng dụng có thể chỉ hiện kết quả nhận dạng. Cách thử **Giọng cá nhân** và các giới hạn của bản dev6 nằm trong [biên bản kiểm tra](superpowers/plans/2026-12-15-livevoice-dev6.md).
+Khi nâng cấp, ứng dụng **ưu tiên theo model trước, thư mục sau**: với nguồn tiếng Việt, PhoWhisper trong APK thắng Whisper generic cũ trong `files/models/whisper/`; cùng một model mới ưu tiên bản người dùng đã cài. Bộ OPUS-MT đủ tệp cho đúng chiều trong `files/models/opus/<nguồn>-<đích>/` vẫn được ưu tiên tương tự. Đây là dữ liệu riêng của ứng dụng, không phải nơi lưu mẫu giọng. Nếu model tiếng Việt ưu tiên không dùng được, phiên ghi đồng thời cảnh báo bản dịch dự phòng, ASR fallback và TTS khi có liên quan. Nhãn độ trễ local là `ASR+MT`; chế độ máy chủ ghi `Xử lý (máy chủ)`. [Cách chép model cũ bằng ADB](ONDEVICE-BENCH.md) chỉ cần cho cấu hình thủ công hoặc bản dev6. Bằng chứng build/kiểm tra b2: [DEV7-B2-VERIFICATION.md](DEV7-B2-VERIFICATION.md).
+
+**Kiểm tra ngoại tuyến:** bật chế độ máy bay, chọn **Điện thoại → Micro**, chọn hai ngôn ngữ khác nhau và bật **Đọc bản dịch**. Chọn **AI ngoại tuyến** nếu đã từng lưu giọng hệ thống. Dừng phiên trước khi đổi chiều. Với đích tiếng Anh, tắt **Giọng cá nhân** nếu muốn thử giọng tích hợp thay vì mẫu đã lưu.
+
+**Kiểm tra trên PC:** sau khi tải model bằng hai script Python trong README, chạy `:mtcore:test` bằng Gradle từ `android/`. Để kiểm tra tín hiệu của sáu giọng, cài `sherpa-onnx==1.13.8` trong môi trường Python riêng rồi chạy `python scripts/check_offline_voices.py` từ gốc dự án. Hai phép thử không dùng micro và không xác nhận chất lượng nghe trên Android.
 
 ## 2. Chuẩn bị engine trên PC
 
