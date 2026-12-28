@@ -34,6 +34,17 @@ py -3.14 -B -m livevoice_engine.pc_bridge --dry-run --mic-in ID_MIC --cable-a-ou
 
 `--validate` hoặc bỏ `--dry-run` có cùng tác dụng. Kiểm tra ID, tên, chiều và khả năng hỗ trợ mono PCM16 16 kHz từng thiết bị; **không** nối WS, không mở luồng, không xác minh được bốn thiết bị chạy đồng thời. Cầu từ chối cả đầu ghép `Speakers/Headphones`. Lỗi định dạng/`PortAudioError`: xem lại ID và API; nếu không có bộ phù hợp thì dừng. Cầu chỉ đổi tần số TTS, không chuyển đổi định dạng phần cứng.
 
+### 2.1. Dùng với ứng dụng khác ngoài Telegram (`--topology custom`)
+
+Mặc định (`--topology cable-ab`) giữ nguyên cặp CABLE-A Input / CABLE-B Output. Với Zalo, Google Meet, Zoom, Teams… dùng `--topology custom`: cầu nhận **hai bus ảo khác nhau cùng họ** (VB-Cable A/B, Voicemeeter VAIO/AUX, BlackHole, hoặc thiết bị ảo có tên chứa `Virtual In/Out/Bus`), miễn là tên bus sau khi bỏ các từ chung (`input`, `output`, `virtual`, `vb`, `cable`, `audio`…) khác nhau. Mic và tai nghe vẫn phải là thiết bị vật lý riêng; cầu vẫn từ chối loa, Stereo Mix, loopback, monitor, đường trộn và ID trùng; vẫn bắt buộc 4 ID khác nhau và mono PCM16 16 kHz.
+
+```powershell
+py -3.14 -B -m livevoice_engine.pc_bridge --topology custom --dry-run `
+  --mic-in ID_MIC --cable-a-out ID_BUS_1_PHAT --cable-b-in ID_BUS_2_THU --headphones-out ID_TAI_NGHE
+```
+
+Chọn đúng thiết bị trong ứng dụng đích: ví dụ Meet/Zalo chọn mic = đầu **thu** của bus 1 (thiết bị cầu phát ra) và loa = đầu **phát** của bus 2 (thiết bị cầu thu vào). Tên và ID không chứng minh được đường dây thực — vẫn kiểm tra bằng một câu thoại ngắn trước khi dùng cho cuộc gọi thật. `--list-devices` liệt kê cả tên lẫn host API để phân biệt các bản trùng của cùng bus.
+
 ## 3. Điều kiện trước khi chạy thật (người dùng tự thực hiện)
 
 1. Chỉ sử dụng khi có sự đồng ý của các bên. Kiểm tra sơ đồ, âm lượng tai nghe và chính sách riêng tư. Nút tắt mic trong Telegram **không dừng mic của cầu**.
@@ -57,6 +68,6 @@ Từ `engine/`, với `pytest` và `pytest-asyncio`:
 py -3.14 -B -m pytest -p no:cacheprovider -q tests/test_pc_bridge.py
 ```
 
-**Đã kiểm tra:** luồng giả hai chiều qua WS loopback, PCM tổng hợp, gói TTS xen kẽ và gói cuối rỗng, đổi tần số, các trường hợp từ chối và đóng luồng giả; `--list-devices` chỉ đọc danh sách trên Windows.
+**Đã kiểm tra:** luồng giả hai chiều qua WS loopback, PCM tổng hợp, gói TTS xen kẽ và gói cuối rỗng, đổi tần số, các trường hợp từ chối và đóng luồng giả; `--list-devices` chỉ đọc danh sách trên Windows; hai topology `cable-ab` (mặc định) và `custom` với thiết bị giả (bus ảo khác biệt, chặn chung bus / Stereo Mix / mic-tai nghe trùng bus).
 
 **Chưa kiểm tra:** thu/phát phần cứng, hai cáp thật, mô hình dịch/giọng thật, Telegram Web, cuộc gọi, độ trễ và chất lượng đầu xa. Test không cần tài khoản, driver cáp hay engine đang chạy.

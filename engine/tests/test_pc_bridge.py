@@ -271,3 +271,76 @@ async def test_failure_closes_both_paths(audio, streams, fault):
         await asyncio.wait_for(bridge.stream_audio(audio[0], args, SimpleNamespace(send=send, recv=recv), "s"), 2)
     assert "private-test" not in str(exc.value)
     assert len(streams) == 4 and all(s.closed and s.aborted for s in streams.values())
+
+
+def _custom_devices(monkeypatch):
+    def device(name, inputs, outputs):
+        return {"name": name, "hostapi": 0, "max_input_channels": inputs, "max_output_channels": outputs}
+
+    devices = [device("Microphone (USB)", 1, 0), device("CABLE-A Input (VB-Audio Cable A)", 0, 2),
+               device("CABLE-B Output (VB-Audio Cable B)", 2, 0), device("Headphones (USB)", 0, 2),
+               device("VB-Cable A Input (Virtual)", 0, 2), device("VB-Cable B Output (Virtual)", 2, 0)]
+    checks = []
+    sd = SimpleNamespace(query_devices=lambda: devices, query_hostapis=lambda: [{"name": "MME"}],
+                         check_input_settings=lambda **kw: checks.append(("input", kw)),
+                         check_output_settings=lambda **kw: checks.append(("output", kw)))
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    return sd, devices, checks
+
+
+CUSTOM = ["--topology", "custom", "--mic-in", "0", "--cable-a-out", "4",
+          "--cable-b-in", "5", "--headphones-out", "3"]
+
+
+def test_custom_topology_accepts_two_distinct_virtual_buses(monkeypatch):
+    sd, _, checks = _custom_devices(monkeypatch)
+    args = SimpleNamespace(mic_in=0, cable_a_out=4, cable_b_in=5, headphones_out=3,
+                           local_lang="vi", remote_lang="en", port=8767, topology="custom")
+    bridge.validate(sd, sd.query_devices(), args)
+    assert {(kind, cfg["device"]) for kind, cfg in checks} == {
+        ("input", 0), ("input", 5), ("output", 4), ("output", 3)}
+
+
+def _dev(name, inputs, outputs):
+    return {"name": name, "hostapi": 0, "max_input_channels": inputs, "max_output_channels": outputs}
+
+
+@pytest.mark.parametrize("names,ok", [
+    (("Microphone (USB)", "Headphones (USB)", "VB-Cable A Input (Virtual)", "VB-Cable B Output (Virtual)"), True),
+    (("Microphone (USB)", "Headphones (USB)", "VB-Cable A Input (Virtual)", "VB-Cable A Output (Virtual)"), False),
+    (("VB-Cable A Input (Virtual)", "Headphones (USB)", "VB-Cable A Input (Virtual)", "VB-Cable B Output (Virtual)"), False),
+    (("Microphone (USB)", "VB-Cable B Output (Virtual)", "VB-Cable A Input (Virtual)", "VB-Cable B Output (Virtual)"), False),
+    (("Microphone (USB)", "Headphones (USB)", "Speakers (Realtek)", "VB-Cable B Output (Virtual)"), False),
+    (("Microphone (USB)", "Headphones (USB)", "VB-Cable A Input (Virtual)", "Stereo Mix"), False),
+    (("Microphone (USB)", "Headphones (USB)", "Voicemeeter VAIO Input", "Voicemeeter AUX Output"), True),
+], ids=["two-buses", "same-bus-both-sides", "mic-is-bus", "ears-is-bus",
+        "a-not-virtual", "b-is-stereo-mix", "voicemeeter-two-buses"])
+def test_custom_topology_bus_rules(monkeypatch, names, ok):
+    devices = [_dev(names[0], 1, 0), _dev(names[1], 0, 2),
+               _dev(names[2], 2, 2), _dev(names[3], 2, 2)]
+    sd = SimpleNamespace(query_devices=lambda: devices, query_hostapis=lambda: [{"name": "MME"}],
+                         check_input_settings=lambda **kw: None,
+                         check_output_settings=lambda **kw: None)
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    args = SimpleNamespace(mic_in=0, cable_a_out=2, cable_b_in=3, headphones_out=1,
+                           local_lang="vi", remote_lang="en", port=8767, topology="custom")
+    if ok:
+        bridge.validate(sd, devices, args)
+    else:
+        with pytest.raises(bridge.BridgeError):
+            bridge.validate(sd, devices, args)
+
+
+def test_custom_topology_cli_dry_run(monkeypatch, capsys):
+    sd, _, checks = _custom_devices(monkeypatch)
+    monkeypatch.setattr(bridge, "run", lambda *a: pytest.fail("không được kết nối"))
+    assert bridge.main(CUSTOM + ["--dry-run"]) == 0
+    assert len(checks) == 4 and "Dry-run OK" in capsys.readouterr().out
+
+
+def test_default_topology_still_rejects_custom_buses(monkeypatch):
+    sd, _, _ = _custom_devices(monkeypatch)
+    args = SimpleNamespace(mic_in=0, cable_a_out=4, cable_b_in=5, headphones_out=3,
+                           local_lang="vi", remote_lang="en", port=8767)
+    with pytest.raises(bridge.BridgeError):
+        bridge.validate(sd, sd.query_devices(), args)

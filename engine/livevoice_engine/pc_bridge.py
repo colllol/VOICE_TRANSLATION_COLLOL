@@ -27,10 +27,20 @@ from .protocol import (
 FORMAT = {"channels": 1, "dtype": "int16", "samplerate": SAMPLE_RATE}
 PIPER_LANGS = ("vi", "en")
 SILENCE = bytes(BYTES_PER_FRAME)
+# Chế độ --topology custom: hai bus ảo độc lập (VB-Cable A/B, Voicemeeter VAIO/AUX,
+# BlackHole…) cho ứng dụng khác ngoài Telegram. Bất kỳ tên bus nào cũng được miễn là
+# thiết bị ảo và hai bus khác nhau theo tên đã chuẩn hoá — không dựa vào ID hay API.
+VIRTUAL_BUS = re.compile(r"\b(vb-?cable|vb-?audio|virtual cable|voicemeeter|blackhole|virtual\s+(in|out|bus|mic|speaker|cable))\b")
+BANNED_MIC_EARS = (r"cable|virtual|loopback|stereo mix|mapper|primary|monitor|"
+                   r"voicemeeter|speaker|\bloa\b")
 
 
 class BridgeError(RuntimeError):
     """Chỉ dùng thông báo cố định, không kèm nội dung phiên."""
+
+
+def _matches_any(name: str, patterns) -> bool:
+    return any(re.search(p, name) for p in patterns)
 
 
 def validate(sd, devices, args):
@@ -39,16 +49,43 @@ def validate(sd, devices, args):
         raise BridgeError("Cần 4 ID khác nhau từ --list-devices; không dùng thiết bị mặc định.")
     if args.local_lang == args.remote_lang or not 1 <= args.port <= 65535:
         raise BridgeError("Cần hai ngôn ngữ khác nhau và cổng 1..65535.")
+    topology = getattr(args, "topology", "cable-ab")
+    if topology not in ("cable-ab", "custom"):
+        raise BridgeError("Topology chỉ hỗ trợ cable-ab hoặc custom.")
 
     mic, cable_a, cable_b, ears = (devices[i]["name"].casefold() for i in ids)
-    # Không suy đoán theo ID: Windows liệt kê cùng một cáp dưới nhiều host API.
-    if not (re.match(r"^cable[- ]a input\b", cable_a) and re.match(r"^cable[- ]b output\b", cable_b)):
-        raise BridgeError("Phải phát vào CABLE-A Input và thu từ CABLE-B Output.")
-    if (not re.search(r"\b(mic|microphone|headset)\b", mic)
-            or not re.search(r"\b(headphones?|headset|earphones?|tai nghe)\b", ears)
-            or re.search(r"cable|virtual|loopback|stereo mix|mapper|primary|monitor|voicemeeter|speaker|\bloa\b",
-                         mic + " " + ears)):
-        raise BridgeError("Chỉ nhận mic và tai nghe riêng, không loa, mix, cáp hay loopback.")
+    if topology == "cable-ab":
+        # Không suy đoán theo ID: Windows liệt kê cùng một cáp dưới nhiều host API.
+        if not (re.match(r"^cable[- ]a input\b", cable_a) and re.match(r"^cable[- ]b output\b", cable_b)):
+            raise BridgeError("Phải phát vào CABLE-A Input và thu từ CABLE-B Output.")
+        if (not re.search(r"\b(mic|microphone|headset)\b", mic)
+                or not re.search(r"\b(headphones?|headset|earphones?|tai nghe)\b", ears)
+                or re.search(r"cable|virtual|loopback|stereo mix|mapper|primary|monitor|voicemeeter|speaker|\bloa\b",
+                             mic + " " + ears)):
+            raise BridgeError("Chỉ nhận mic và tai nghe riêng, không loa, mix, cáp hay loopback.")
+    else:
+        # Chế độ mở rộng cho ứng dụng khác: hai bus ảo riêng biệt, không đụng
+        # mic/tai nghe thật và không dùng chung ID/API trùng tên.
+
+        def bus_key(name: str) -> str:
+            # Bỏ hậu tố host API/channels và token chung (input/output/virtual...) để
+            # chỉ so tên bus: "CABLE-A Input (VB-Audio Cable A)" và "CABLE-B Output
+            # (VB-Audio Cable B)" là hai bus khác nhau dù cùng họ driver.
+            tokens = re.findall(r"[a-z0-9]+", name)
+            stop = {"input", "output", "in", "out", "virtual", "vb", "cable", "audio", "device", "driver"}
+            return "".join(t for t in tokens if t not in stop)
+
+        a_virtual = bool(VIRTUAL_BUS.search(cable_a))
+        b_virtual = bool(VIRTUAL_BUS.search(cable_b))
+        if not (a_virtual and b_virtual and bus_key(cable_a) != bus_key(cable_b)):
+            raise BridgeError("custom cần hai bus ảo khác nhau: một đầu phát ra app và một đầu thu từ app.")
+        if not (re.search(r"\b(mic|microphone|headset)\b", mic)
+                and re.search(r"\b(headphones?|headset|earphones?|tai nghe)\b", ears)):
+            raise BridgeError("custom cần mic vật lý riêng và tai nghe riêng (không dùng bus ảo cho hai đầu này).")
+        if re.search(BANNED_MIC_EARS, mic + " " + ears):
+            raise BridgeError("Không nhận loa, mix, cáp, loopback hay đường trộn cho mic/tai nghe.")
+        if bus_key(mic) == bus_key(ears) or bus_key(mic) == bus_key(cable_b) or bus_key(ears) == bus_key(cable_a):
+            raise BridgeError("custom cần bốn luồng tên thiết bị khác nhau; không gộp chung bus.")
     for i, kind in zip(ids, ("input", "output", "input", "output")):
         if devices[i][f"max_{kind}_channels"] < 1:
             raise BridgeError(f"ID {i} không hỗ trợ {kind}.")
@@ -245,6 +282,9 @@ def main(argv=None) -> int:
     parser.add_argument("--local-lang", choices=PIPER_LANGS, default="vi")
     parser.add_argument("--remote-lang", choices=PIPER_LANGS, default="en")
     parser.add_argument("--port", type=int, default=8767, help="Cổng engine V3 trên 127.0.0.1")
+    parser.add_argument("--topology", choices=("cable-ab", "custom"), default="cable-ab",
+                        help="cable-ab: cặp CABLE-A/B cố định (mặc định); custom: hai bus ảo "
+                             "riêng cho ứng dụng khác (Zalo, Meet, Zoom…)")
     args = parser.parse_args(argv)
     try:
         import sounddevice as sd
