@@ -98,5 +98,9 @@
   "models/piper/vi_VN-vais1000-medium.onnx.json": {
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json",
     "sha256": "19240ab1eb13e5eb9c7dd00f9d1de5db08ff88d591c5008cbd24f1a25f51e13a"
+  },
+  "models/vad/silero_vad.onnx": {
+    "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx",
+    "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
   }
 }

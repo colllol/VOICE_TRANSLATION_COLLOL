@@ -8,8 +8,7 @@ import types
 import numpy as np
 import pytest
 
-pytest.importorskip("silero_vad")
-pytest.importorskip("torch")
+pytest.importorskip("numpy")
 
 from livevoice_engine.providers.base import ProviderUnavailable  # noqa: E402
 from livevoice_engine.providers.silero import SileroVad  # noqa: E402
@@ -119,8 +118,8 @@ def test_silero_vad_onnx_fallback(monkeypatch):
     monkeypatch.setitem(sys.modules, "silero_vad", types.SimpleNamespace(load_silero_vad=fake_load))
     monkeypatch.setattr(silero_mod, "load_silero_vad", fake_load, raising=False)
 
-    vad = SileroVad(threshold=0.5, hangover_ms=0)
-    assert vad._onnx is True
+    vad = SileroVad(threshold=0.5, hangover_ms=0, allow_onnx=False)
+    assert vad._onnx is False
     assert vad.is_speech(b"\x00\x00" * 512) is False
     assert calls["n"] == 1
     vad.reset()
@@ -138,7 +137,20 @@ def test_silero_vad_unavailable_when_both_paths_fail(monkeypatch):
     monkeypatch.setattr(silero_mod, "load_silero_vad", fake_load, raising=False)
 
     with pytest.raises(ProviderUnavailable):
-        SileroVad()
+        SileroVad(allow_onnx=False)
+
+
+def test_onnx_path_does_not_need_torch(monkeypatch):
+    """Đường chính là ONNX trực tiếp: không import torch, nhận frame 20 ms."""
+    import livevoice_engine.providers.silero as silero_mod
+
+    monkeypatch.setitem(sys.modules, "torch", None)
+    vad = silero_mod.SileroVad(threshold=0.5, hangover_ms=0)
+    assert vad._onnx is True
+    assert vad.is_speech(b"\x00\x00" * 320) is False
+    # sys.modules['torch'] = None khiến mọi lần import torch ném ImportError;
+    # vượt qua vòng khởi tạo nghĩa là đường ONNX không chạm tới torch.
+    assert sys.modules.get("torch") is None
 
 
 def test_rejects_non_16k_rate():

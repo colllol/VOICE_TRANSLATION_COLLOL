@@ -41,6 +41,9 @@ LOCK = HERE / "windows-models.json"
 MODELS = ROOT / "models" / "windows-v3"
 VENV = ROOT / ".venv-windows"
 VENV_PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+# Asset VAD (snakers4/silero-vad v6.3, MIT) nằm trong lock như mọi model khác;
+# engine gọi onnxruntime trực tiếp nên venv không cần gói silero-vad/torch.
+VAD_ONNX = MODELS / "vad" / "silero_vad.onnx"
 
 
 def digest(path: Path) -> str:
@@ -107,8 +110,9 @@ def create_venv() -> None:
 
 
 def _probe() -> subprocess.CompletedProcess[str]:
+    # silero-vad/torch không cần nữa: VAD chạy ONNX trực tiếp qua onnxruntime.
     return subprocess.run(
-        [str(VENV_PY), "-c", "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, silero_vad"],
+        [str(VENV_PY), "-c", "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, onnxruntime"],
         capture_output=True, text=True, check=False,
     )
 
@@ -123,7 +127,7 @@ def install_packages() -> None:
     packages = [
         "fastapi", "uvicorn[standard]", "websockets>=12", "pydantic>=2.6",
         "ctranslate2>=4.6,<5", "sentencepiece", "faster-whisper>=1.0",
-        "piper-tts>=1.9.1,<2", "silero-vad>=5", "numpy>=1.26",
+        "piper-tts>=1.9.1,<2", "numpy>=1.26",
         "onnxruntime>=1.17", "websocket-client>=1.8", "httpx",
         f"{ROOT / 'engine'}[pc-bridge]",
     ]
@@ -141,6 +145,7 @@ def install_packages() -> None:
 
 
 def download_models(offline: bool) -> None:
+    """Tải model theo lock (gồm cả VAD onnx) và đối chiếu SHA-256."""
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     if offline:
         missing = []
@@ -168,6 +173,7 @@ def run_engine(port: int, host: str) -> int:
         "LV_OPUS_CT2_DIR": str(m / "opus-ct2"),
         "LV_PIPER_EN": str(m / "piper" / "en_US-ljspeech-medium.onnx"),
         "LV_PIPER_VI": str(m / "piper" / "vi_VN-vais1000-medium.onnx"),
+        "LV_VAD_ONNX": str(VAD_ONNX),
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
     })

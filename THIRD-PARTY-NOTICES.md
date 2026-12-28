@@ -23,7 +23,7 @@ quyết định license riêng.
 
 | Thành phần | License | Nguồn | Đã xác minh? |
 |---|---|---|---|
-| Silero VAD (`snakers4/silero-vad`, ONNX dùng trong engine) | MIT | theo `ADR-007` §2 | có — `ADR-007` §2 ghi MIT, 2026-12-13 |
+| Silero VAD (`snakers4/silero-vad` v6.3 `silero_vad.onnx`, engine gọi trực tiếp qua onnxruntime, SHA-256 `f6f4407b…9b31`) | MIT | `https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/LICENSE` | có — tải LICENSE gốc, 2026-12-28 |
 | `rhasspy/piper-voices` (giọng TTS on-device) | MIT | theo repo Piper | có — theo repo Piper (như `ADR-007` ghi), 2026-12-13 |
 
 ## 3. Thành phần chưa xác minh

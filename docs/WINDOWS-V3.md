@@ -8,7 +8,7 @@ Yêu cầu: Windows 10/11 64-bit, Python 3.12+ (bản cài từ python.org có `
 py -3.14 scripts/install_windows.py
 ```
 
-Script tạo venv `.venv-windows`, cài các gói engine cần trên CPU, tải 25 tệp model (~740 MB — vòng 3 thay `PhoWhisper-base` 290 MB bằng `pho-tiny` 151 MB) vào `models/windows-v3/`, đối chiếu SHA-256 với `scripts/windows-models.json` rồi chạy `engine/run_v3.py` ở `127.0.0.1:8767`.
+Script tạo venv `.venv-windows`, cài các gói engine cần trên CPU, tải 26 tệp model (~740 MB — vòng 3 thay `PhoWhisper-base` 290 MB bằng `pho-tiny` 151 MB; vòng 4 thêm `vad/silero_vad.onnx` 2,2 MB) vào `models/windows-v3/`, đối chiếu SHA-256 với `scripts/windows-models.json` rồi chạy `engine/run_v3.py` ở `127.0.0.1:8767`.
 
 - Chỉ cài, không chạy server: `py -3.14 scripts/install_windows.py --setup`
 - Dùng model đã có, không tải (báo lỗi nếu thiếu/sai digest): thêm `--offline`
@@ -135,9 +135,28 @@ tới `asr-pho-tiny`. Engine vẫn tôn trọng `LV_ASR_MODEL_VI` tường minh 
 `vi_02` giờ đủ chữ “dời” và bản dịch đúng hơn (“The meeting is scheduled for
 three o'clock tomorrow afternoon.”). Cả 6 câu đúng chữ mục tiêu ở cả 3 lượt.
 
-## 6. Chưa kiểm chứng
+## 6. Vòng tối ưu 4 — bỏ `torch` cho VAD (Silero ONNX trực tiếp)
+
+Trên Windows, gói `silero-vad 6.3` kéo theo `torch` (~566 MB, `import torch` ~2,06 s)
+dù VAD chỉ gọi `silero_vad.onnx`. Engine giờ gọi thẳng `onnxruntime.InferenceSession`
+với cùng state `(2,1,128)` và context 64 sample của `OnnxWrapper`; đường torch
+JIT/ONNX vẫn còn làm dự phòng khi thiếu onnxruntime (`allow_onnx=False` để test).
+
+- Đối chiếu xác suất từng chunk 512 sample với `OnnxWrapper` gốc (107 chunk `vi_01`,
+  90 chunk `en_01`, 200 chunk nhiễu ngẫu nhiên): **lệch tối đa 0.0**.
+- Quyết định speech trên 6 fixture (cùng `hangover_ms=0`, so bản torch với bản ONNX
+  trực tiếp qua `allow_onnx`): **0 lệch trên 1051 frame**; lệch 104/1051 frame ở lần
+  đo đầu là do harness để mặc định `hangover_ms=240`, không phải do model.
+- Thời gian xử lý VAD trên 6 fixture (median 5 lượt, một luồng): bản torch
+  23,8–30,7 ms → ONNX trực tiếp 15,8–23,0 ms (nhanh hơn ~28–34%).
+- Khởi động: bỏ hẳn `import torch` khỏi đường VAD; venv Windows không cần cài
+  `silero-vad`/`torch` nữa. Installer tải `models/windows-v3/vad/silero_vad.onnx` theo lock JSON
+  từ `snakers4/silero-vad` tag `v6.3` (MIT), pin SHA-256 `f6f4407b…9b31`, truyền
+  `LV_VAD_ONNX`; `pip`/`uv` không còn gói `silero-vad`. Tổng model: 26 tệp.
+
+## 7. Chưa kiểm chứng
 
 - Chưa có giọng người thật, tiếng ồn hay câu dài ngoài 3 câu TTS tổng hợp.
 - Số đo trên một máy Windows 8 lõi; máy khác sẽ khác.
 - Cầu âm thanh hai cáp (`pc_bridge`) chưa thử với thiết bị thật — xem `docs/PC-BRIDGE.md`.
-- `scripts/install_windows.py` được kiểm bằng test tĩnh (lock 25 model, trong đó có `asr-pho-tiny` từ vòng 3, và tên biến môi trường) và bằng cách chạy tay các bước tương đương trên máy này (venv sẵn trong scratch, model sẵn); chưa chạy trọn quy trình tạo venv + tải model từ đầu bằng chính script trên máy sạch.
+- `scripts/install_windows.py` được kiểm bằng test tĩnh (lock 26 tệp gồm `vad/silero_vad.onnx` và `asr-pho-tiny` từ vòng 3, và tên biến môi trường) và bằng cách chạy tay các bước tương đương trên máy này (venv sẵn trong scratch, model sẵn); chưa chạy trọn quy trình tạo venv + tải model từ đầu bằng chính script trên máy sạch.
