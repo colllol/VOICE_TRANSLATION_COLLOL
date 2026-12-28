@@ -198,7 +198,41 @@ fixture vẫn ~500–613 ms; thay đổi MT ở §6.2 làm mtMs tăng ~10–20 m
 định 16 kHz nên không cần resample ở đường thu. Chưa đo giọng người thật,
 tiếng ồn hay câu dài.
 
-## 7. Chưa kiểm chứng
+## 7. Bộ cài Inno Setup
+
+Từ vòng đóng gói Inno, người dùng cuối chạy một file `LiveVoiceSetup-v3.0.0-win4-b1.exe`
+(~106 MB) thay vì cài Python + chạy `scripts/install_windows.py`. Cách build và
+cơ chế tải model:
+
+- `scripts/build_setup_inno.py` dựng `build-setup/app` gồm mã nguồn engine,
+  Python 3.14.9 embeddable và `Lib/site-packages` từ `.venv-windows` (399 MB,
+  không có torch), sinh hai file include đúng thứ tự khóa từ
+  `scripts/windows-models.json`, rồi biên dịch `packaging/windows-inno/LiveVoiceSetup.iss`
+  bằng Inno Setup 6 và cài thử im lặng (`/VERYSILENT`) + gỡ cài đặt.
+- Script cài đặt tải 26 model (~740 MB) ở bước chuẩn bị bằng `CreateDownloadPage`
+  của Inno, thử lại tối đa 5 lần mỗi file, kiểm kích thước và SHA-256, ghi vào
+  cache bền `%LOCALAPPDATA%\LiveVoice V3\SetupCache` (ghi đè bằng `/CACHE=<dir>`);
+  file đã đúng digest trong cache được tái dùng khi chạy lại. `[Files]` sau đó
+  copy cache vào `{app}\models`.
+- Entry điểm là `LiveVoiceStart.bat`, gọi `runtime\python.exe` embeddable chạy
+  `scripts/windows_setup_launcher.py`, launcher này đặt toàn bộ biến môi trường
+  model (`LV_ASR_MODEL`, `LV_ASR_MODEL_VI`, `LV_ASR_MODEL_EN`, `LV_OPUS_CT2_DIR`,
+  `LV_PIPER_EN`, `LV_PIPER_VI`, `LV_VAD_ONNX`) rồi chạy `run_v3.py` tại cổng mặc định
+  8767. `LiveVoiceStart.bat --port 8771` đổi cổng; chạy thêm `--check-only` để chỉ
+  kiểm tra digest mà không khởi động server.
+- Đã kiểm chứng trên máy này: biên dịch lại từ đường dẫn trong repo cho exe
+  106.318.723 byte, SHA-256
+  `de1bab7c6d78b6a0ddfe55356ad4f320dd6c4924eccf98daa02f969ca85af5ea`;
+  cài im lặng vào thư mục thử (tổng ~1005 MB) xong, `--check-only` báo
+  `OK 26 model đúng SHA-256`; server từ bản cài cho `/health` `status=ok`,
+  `fallbacks=[]`; e2e WebSocket 2 lượt × 6 fixture lỗi 0; gỡ cài đặt bằng
+  `unins000.exe` xóa sạch thư mục cài đặt; `torch` không có trong runtime
+  (`find_spec('torch') is None`).
+- Lần cài thử đầu tiên bằng cờ `external download` trong `[Files]` đã rớt đúng
+  một model (`asr-tiny.en/model.bin`) do lỗi mạng `12030` và Inno hủy toàn bộ —
+  đó là lý do tải model chuyển sang `[Code]` có thử lại và cache bền như trên.
+
+## 8. Chưa kiểm chứng
 
 - Chưa có giọng người thật, tiếng ồn hay câu dài ngoài 3 câu TTS tổng hợp.
 - Số đo trên một máy Windows 8 lõi; máy khác sẽ khác.

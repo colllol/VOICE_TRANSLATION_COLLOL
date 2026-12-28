@@ -1,0 +1,11 @@
+LIVEVOICE V3 — BAN CAI DAT WINDOWS (Inno Setup)
+================================================
+1. Chay LiveVoiceSetup-v3.0.0-win4-b1.exe. Bo cai se tao runtime Python nhung
+   (khong can cai Python) va tai 26 model (~740 MB) co kiem SHA-256.
+2. Sau khi cai: Start Menu -> LiveVoice V3 -> Start LiveVoice Engine
+   hoac chay truc tiep: LiveVoiceStart.bat
+3. Engine lang nghe tai http://127.0.0.1:8767 (WebSocket /ws/session).
+   Kiem tra: curl http://127.0.0.1:8767/health
+4. Doi cong: LiveVoiceStart.bat --port 8771
+5. Chi kiem model (khong chay server): runtime\python.exe -B windows_setup_launcher.py --check-only
+6. Ket noi dien thoai Android: xem docs/PC-BRIDGE.md trong thu muc cai dat.

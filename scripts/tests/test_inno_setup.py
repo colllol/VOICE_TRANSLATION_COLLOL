@@ -1,0 +1,54 @@
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import build_setup_inno as bsi
+
+
+class InnoSetupBuildTest(unittest.TestCase):
+    def setUp(self):
+        self.lock = json.loads(bsi.LOCK.read_text(encoding="utf-8"))
+        self.iss = (bsi.PACKAGING / "LiveVoiceSetup.iss").read_text(encoding="utf-8")
+
+    def test_inno_script_downloads_and_verifies_models(self):
+        self.assertIn("CreateDownloadPage", self.iss)
+        self.assertIn("for Attempt := 1 to 5", self.iss)
+        self.assertIn("GetSHA256OfFile", self.iss)
+        self.assertIn("StringChangeEx(Result, '/', '_', False)", self.iss)
+        self.assertIn("(Models[I].Size = 0) or (Sz = Models[I].Size)", self.iss)
+        self.assertIn("abortedbyuser", self.iss.lower())
+        self.assertIn('Source: "..\\..\\build-setup\\app\\*"', self.iss)
+
+    def test_includes_cover_all_26_assets(self):
+        code, files = bsi.gen_includes(None)
+        self.assertEqual(len(self.lock), 26)
+        self.assertEqual(len(code), 26)
+        self.assertEqual(len(files), 26)
+        blob = "\n".join(code)
+        for item in self.lock.values():
+            self.assertIn(item["sha256"], blob)
+            self.assertIn(item["url"], blob)
+        for line in files:
+            self.assertIn("{code:GetCacheRoot}\\", line)
+            self.assertIn('DestDir: "{app}\\models\\', line)
+
+    def test_launcher_sets_all_engine_env(self):
+        src = (bsi.HERE / "windows_setup_launcher.py").read_text(encoding="utf-8")
+        for flag in ("LV_ASR_MODEL", "LV_ASR_MODEL_VI", "LV_ASR_MODEL_EN",
+                     "LV_OPUS_CT2_DIR", "LV_PIPER_EN", "LV_PIPER_VI", "LV_VAD_ONNX"):
+            self.assertIn(flag, src)
+        self.assertIn("--check-only", src)
+
+    def test_setup_metadata(self):
+        self.assertIn("#define MyAppName \"LiveVoice V3\"", self.iss)
+        self.assertIn("AppName={#MyAppName}", self.iss)
+        self.assertRegex(self.iss, r"OutputBaseFilename=LiveVoiceSetup-v3\.0\.0-win4-b1")
+        self.assertIn("PrivilegesRequired=lowest", self.iss)
+        self.assertIn("ArchitecturesAllowed=x64compatible", self.iss)
+        self.assertIn("UninstallDelete", self.iss)
+
+
+if __name__ == "__main__":
+    unittest.main()

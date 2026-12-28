@@ -68,6 +68,8 @@ tools/last_run.json
 # Goi phat hanh (sinh bang tools/package_demo.py, khong commit binary)
 dist/livevoice-demo-*/
 dist/*.zip
+build-setup/
+.venv-windows/
 
 # Local agent workspaces and research tools (preserve on disk)
 .hermes/
