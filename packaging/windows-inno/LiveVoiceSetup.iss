@@ -1,4 +1,4 @@
-; LiveVoice V3 Windows installer — sinh từ scripts/windows-models.json (26 asset)
+﻿; LiveVoice V3 Windows installer — sinh từ scripts/windows-models.json (26 asset)
 ; Tải model vào cache bền ({localappdata}\LiveVoice V3\SetupCache hoặc /CACHE=<dir>)
 ; rồi copy sang {app}\models qua [Files]; file sai/thiếu SHA-256 bị tải lại.
 #define MyAppName "LiveVoice V3"
@@ -67,6 +67,41 @@ var
   DownloadPage: TDownloadWizardPage;
   Models: array of TModelEntry;
   ModelCount: Integer;
+  TotalBytes: Int64;
+  DoneBytes: Int64;
+  CurrentIndex: Integer;
+
+function FmtGB(V: Int64): String;
+begin
+  Result := Format('%.2f', [V / 1073741824.0]) + ' GB';
+end;
+
+function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
+var
+  Done: Int64;
+begin
+  { Thanh tiến độ là của toàn bộ phần tải: TotalBytes = tổng 26 model trừ
+    file đã có đúng digest trong cache. DoneBytes = byte đã tải xong của các
+    file trước (cộng ở OnFileCompleted), Progress = byte hiện tại của file
+    đang tải. Inno gọi SetProgress(Progress, ProgressMax) TRƯỚC callback này,
+    nên callback ghi đè lại Max=1000 và Position theo tổng tiến độ; vì thế
+    thanh chạy đơn điệu 0..100%, không chạy ngược khi sang file mới.
+    Kẹp Done vào [0, TotalBytes] vì Progress có thể vượt/âm nếu máy chủ báo
+    khác kích thước trong khoá. }
+  Done := DoneBytes + Progress;
+  if Done < 0 then Done := 0;
+  if TotalBytes > 0 then begin
+    if Done > TotalBytes then Done := TotalBytes;
+    DownloadPage.ProgressBar.Style := npbstNormal;
+    DownloadPage.ProgressBar.Max := 1000;
+    DownloadPage.ProgressBar.Position := Integer(Round(Done * 1000.0 / TotalBytes));
+    DownloadPage.ProgressBar.Visible := True;
+    DownloadPage.Msg1Label.Caption := Format('Đang tải model %d/%d; còn lại %s. Vui lòng giữ kết nối.', [CurrentIndex + 1, ModelCount, FmtGB(TotalBytes - Done)]);
+  end else
+    DownloadPage.Msg1Label.Caption := Format('Đang tải model %d/%d; vui lòng giữ kết nối.', [CurrentIndex + 1, ModelCount]);
+  DownloadPage.Msg2Label.Caption := Models[CurrentIndex].DestName;
+  Result := True;
+end;
 
 function GetCacheRoot(Param: String): String;
 var
@@ -91,9 +126,13 @@ end;
 
 procedure InitializeWizard;
 begin
-  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), nil);
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), @OnDownloadProgress);
   DownloadPage.ShowBaseNameInsteadOfUrl := True;
+  DownloadPage.ProgressBar.Max := 1000;
   ModelCount := 0;
+  TotalBytes := 0;
+  DoneBytes := 0;
+  CurrentIndex := 0;
   SetArrayLength(Models, 0);
   // Sinh từ scripts/windows-models.json: URL, thư mục, tên tệp, SHA-256, kích thước
 #include "download_code.iss.inc"
@@ -102,6 +141,14 @@ end;
 function CachePath(const E: TModelEntry): String;
 begin
   Result := GetCacheRoot('') + '\' + E.DestDir + '\' + E.DestName;
+end;
+
+function ModelSkipped(const E: TModelEntry): Boolean;
+var
+  Sz: Integer;
+begin
+  Result := FileExists(CachePath(E)) and FileSize(CachePath(E), Sz) and
+    ((E.Size = 0) or (Sz = E.Size)) and SameText(GetSHA256OfFile(CachePath(E)), E.Sha256);
 end;
 
 function FlatName(const E: TModelEntry): String;
@@ -118,19 +165,19 @@ var
   I, Attempt: Integer;
   CacheDir, CacheFile, TmpFile: String;
   Sz: Integer;
-  Ok: Boolean;
+  Ok, WasSkipped: Boolean;
 begin
   Result := True;
+  DoneBytes := 0;
   for I := 0 to ModelCount - 1 do begin
+    CurrentIndex := I;
     CacheDir := ExtractFileDir(CachePath(Models[I]));
     CacheFile := CachePath(Models[I]);
     TmpFile := ExpandConstant('{tmp}') + '\' + FlatName(Models[I]);
     if not DirExists(CacheDir) then
       ForceDirectories(CacheDir);
-    Ok := False;
-    if FileExists(CacheFile) and FileSize(CacheFile, Sz) and ((Models[I].Size = 0) or (Sz = Models[I].Size)) and
-       SameText(GetSHA256OfFile(CacheFile), Models[I].Sha256) then
-      Ok := True;
+    Ok := ModelSkipped(Models[I]);
+    WasSkipped := Ok;
     if not Ok then begin
       for Attempt := 1 to 5 do begin
         DeleteFile(TmpFile);
@@ -175,11 +222,26 @@ begin
       Result := False;
       Exit;
     end;
+    { Chỉ file tải mới mới tính vào DoneBytes — file bị bỏ qua (đã có trong
+      cache) không nằm trong TotalBytes (xem NextButtonClick). }
+    if not WasSkipped then
+      DoneBytes := DoneBytes + Models[I].Size;
   end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  I: Integer;
 begin
+  if CurPageID = (wpReady - 1) then begin
+    { Tổng dung lượng cần tải = tổng 26 model trừ các model đã có đúng
+      kích thước + SHA-256 trong cache; chạy một lần trước khi sang trang Ready. }
+    TotalBytes := 0;
+    for I := 0 to ModelCount - 1 do
+      if not ModelSkipped(Models[I]) then
+        TotalBytes := TotalBytes + Models[I].Size;
+    Log(Format('Tổng cần tải: %s', [FmtGB(TotalBytes)]));
+  end;
   if CurPageID = wpReady then
     Result := DownloadModels
   else

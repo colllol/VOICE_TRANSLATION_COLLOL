@@ -19,6 +19,10 @@ class InnoSetupBuildTest(unittest.TestCase):
         self.assertIn("StringChangeEx(Result, '/', '_', False)", self.iss)
         self.assertIn("(Models[I].Size = 0) or (Sz = Models[I].Size)", self.iss)
         self.assertIn("abortedbyuser", self.iss.lower())
+        self.assertIn("CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), @OnDownloadProgress)", self.iss)
+        self.assertIn("DownloadPage.ProgressBar.Position := Integer(Round(Done * 1000.0 / TotalBytes))", self.iss)
+        self.assertIn("DownloadPage.Msg1Label.Caption := Format('Đang tải model %d/%d", self.iss)
+        self.assertIn("if not WasSkipped then", self.iss)
         self.assertIn('Source: "..\\..\\build-setup\\app\\*"', self.iss)
 
     def test_includes_cover_all_26_assets(self):

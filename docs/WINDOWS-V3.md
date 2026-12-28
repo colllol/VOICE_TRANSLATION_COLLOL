@@ -213,7 +213,13 @@ cơ chế tải model:
   của Inno, thử lại tối đa 5 lần mỗi file, kiểm kích thước và SHA-256, ghi vào
   cache bền `%LOCALAPPDATA%\LiveVoice V3\SetupCache` (ghi đè bằng `/CACHE=<dir>`);
   file đã đúng digest trong cache được tái dùng khi chạy lại. `[Files]` sau đó
-  copy cache vào `{app}\models`.
+  copy cache vào `{app}\models`. Thanh tiến độ là **tổng của phần còn thiếu**,
+  không phải reset theo từng file: nhãn trên cùng hiện `Đang tải model k/26;
+  còn lại X.XX GB`, nhãn dưới hiện tên file đang tải, còn thanh xanh chạy đơn
+  điệu 0–100% theo byte đã tải / tổng byte cần tải (file đã có sẵn trong cache
+  không tính vào tổng cần tải). Callback `OnDownloadProgress` ghi đè
+  `ProgressBar.Max`/`Position` sau mỗi sự kiện nội bộ của Inno và kẹp tiến độ
+  trong `[0, TotalBytes]`.
 - Entry điểm là `LiveVoiceStart.bat`, gọi `runtime\python.exe` embeddable chạy
   `scripts/windows_setup_launcher.py`, launcher này đặt toàn bộ biến môi trường
   model (`LV_ASR_MODEL`, `LV_ASR_MODEL_VI`, `LV_ASR_MODEL_EN`, `LV_OPUS_CT2_DIR`,
@@ -221,8 +227,8 @@ cơ chế tải model:
   8767. `LiveVoiceStart.bat --port 8771` đổi cổng; chạy thêm `--check-only` để chỉ
   kiểm tra digest mà không khởi động server.
 - Đã kiểm chứng trên máy này: biên dịch lại từ đường dẫn trong repo cho exe
-  106.318.723 byte, SHA-256
-  `de1bab7c6d78b6a0ddfe55356ad4f320dd6c4924eccf98daa02f969ca85af5ea`;
+  106.319.288 byte, SHA-256
+  `3647944da795fc2a209565f300421a7892c076dc84760081b08c14b456097425`;
   cài im lặng vào thư mục thử (tổng ~1005 MB) xong, `--check-only` báo
   `OK 26 model đúng SHA-256`; server từ bản cài cho `/health` `status=ok`,
   `fallbacks=[]`; e2e WebSocket 2 lượt × 6 fixture lỗi 0; gỡ cài đặt bằng
