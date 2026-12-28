@@ -70,12 +70,19 @@ class FasterWhisperAsr:
 
         language = None if lang in (None, "", "auto") else lang
         start = time.perf_counter()
+        # Bản cuối không cần mốc thời gian từng token: tắt timestamp (mặc định bắt
+        # token <|notimestamps|> ở đầu prompt). Trên fixture ``vi_01`` (TTS) tùy chọn
+        # này đổi decode từ "thân trào ..." thành "xin chào ..." với các fixture còn lại
+        # không đổi và thời gian không tăng (đo trực tiếp 2026-12-28: ``vi_01``
+        # 1033 ms so với 1061 ms; năm câu còn lại ±3%). ``transcribe_words`` giữ nguyên
+        # để vẫn có mốc thời gian cho chữ tạm.
         segments, info = self._model.transcribe(
             audio,
             language=language,
             beam_size=self.beam_size,
             vad_filter=False,
             condition_on_previous_text=False,
+            without_timestamps=True,
         )
         segs = list(segments)
         elapsed_ms = int((time.perf_counter() - start) * 1000)

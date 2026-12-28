@@ -1,4 +1,4 @@
-# LiveVoice V3 trên Windows — cài một lệnh và số đo vòng 1
+# LiveVoice V3 trên Windows — cài một lệnh và số đo vòng 1, 2
 
 ## 1. Cài và chạy
 
@@ -48,13 +48,47 @@ Một lượt đo sau đó trên cùng máy cho `tiny.en` 492–617 ms so với 
 | Tiếng Anh (`en_01..03`) | 1252–1379 ms | 553–622 ms |
 | Tiếng Việt (`vi_01..03`) | 1241–1383 ms | 1137–1813 ms (không đổi model) |
 
-Text tiếng Anh sau ASR đúng cả 3 câu; bản dịch giữ nghĩa. Riêng `vi_01` vẫn mất từ đầu (“Xin chào” → “thân trào”) do VAD cắt cụm đầu — lỗi có từ trước, không do thay đổi này.
+Text tiếng Anh sau ASR đúng cả 3 câu; bản dịch giữ nghĩa. Riêng `vi_01` vẫn mất từ đầu (“Xin chào” → “thân trào”) do decode của PhoWhisper-base chứ không phải VAD cắt tiếng — đã xử lý ở vòng 2, xem mục 3.
 
-## 3. Đo lại từ gói đã giải nén
+## 3. Vòng tối ưu 2 — tắt timestamp token ở bản cuối (`without_timestamps=True`)
+
+Nguồn thay đổi: `engine/livevoice_engine/providers/whisper.py`, `FasterWhisperAsr.transcribe` truyền thêm `without_timestamps=True` (bản cuối không cần mốc thời gian từng token). `transcribe_words` cho chữ tạm giữ nguyên `word_timestamps=True`. Test mới: `tests/test_asr_final_decode.py`.
+
+Vì sao: rà lỗi `vi_01` cho thấy cụm Segmenter bắt đầu ở 40 ms, gần như trọn câu — nguyên nhân là decode của PhoWhisper-base chứ không phải VAD cắt mất tiếng. Thử các hướng khác trước khi chọn:
+
+- **Im lặng dẫn vào trước ASR** (200/400/600/800 ms): không tổng quát — `vi_01` chỉ đúng ở 600/800 ms còn các câu khác hỏng (WER tăng; 600 ms làm `vi_01` còn sai nặng hơn). `bench_leadpad.py`.
+- **`cpu_threads` cố định** (0/4/6/8, 5 lượt/fixture, `bench_threads.py`): mặc định hoặc 4 tương đương (median vi 1027–1222 ms; 6/8 chậm hơn 30–80 ms), text không đổi → không sửa.
+- **`without_timestamps=True`**: toàn bộ đúng hoặc không đổi, không chậm thêm.
+
+Đo trực tiếp `WhisperModel` (5 lượt/fixture, median, int8; `bench_without_timestamps.json`):
+
+| Fixture | `without_timestamps=False` | `without_timestamps=True` | Text lệch |
+|---|---|---|---|
+| `vi_01` | 1061 ms | 1033 ms | `thân trào…` → `xin chào bạn có nghe rõ tôi nói không.` |
+| `vi_02` | 998 ms | 1020 ms | không đổi (vẫn thiếu “dời”: `đã được giờ`) |
+| `vi_03` | 1131 ms | 1150 ms | không đổi |
+| `en_01` | 536 ms | 503 ms | không đổi |
+| `en_02` | 514 ms | 528 ms | không đổi (`3 o'clock`) |
+| `en_03` | 524 ms | 535 ms | không đổi |
+
+Qua WebSocket server thật (code mới, cùng layout model, profile `fast`, cổng 8773), 3 lượt × 6 fixture, `errors=[]`, text ASR giống nhau cả 3 lượt:
+
+| Fixture | `asrMs` median | `mtMs` | `firstPcmMs` | Text ASR |
+|---|---|---|---|---|
+| `vi_01` | 1118 ms | 61 | 1223 | `xin chào bạn có nghe rõ tôi nói không.` |
+| `vi_02` | 1068 ms | 75 | 1346 | `cuộc họp đã được giờ sang ba giờ chiều mai.` |
+| `vi_03` | 1133 ms | 91 | 1390 | `vui lòng gửi cho tôi hoá đơn trước cuối tuần này.` |
+| `en_01` | 485 ms | 58 | 595 | `Hello, can you hear me clearly now?` |
+| `en_02` | 503 ms | 76 | 728 | `The meeting has been moved to 3 o'clock tomorrow afternoon.` |
+| `en_03` | 521 ms | 106 | 836 | `Please send me the invoice before the end of this week.` |
+
+`vi_01` trước đây ra thành “thân trào”/“thinh chào” (và bản dịch thành “Shut up.”); giờ ra đúng “xin chào” ở cả 3 lượt, bản dịch “Hello, do you hear me?”. `vi_02` vẫn mất “dời” — nằm ngoài phạm vi thay đổi này. Test: `199 passed, 8 skipped` (thêm 2 test mới; trước là 197/8).
+
+## 4. Đo lại từ gói đã giải nén
 
 Giải nén gói phát hành ra thư mục riêng, trỏ model vào bản đã tải, chạy `engine/run_v3.py` trong gói ở cổng 8772. `/health` báo `asr=faster-whisper:...|vi:...|en:...`, `nmt=opus-ct2-int8`, `tts=piper-local`, `vad=silero-vad`, `fallbacks=[]`. Chạy `e2e_ws` 6 fixture: 6/6 có metrics, `errors=[]`; `en_01..03` `asrMs` 527 / 491 / 504 ms, `firstPcmMs` 973 / 726 / 801 ms.
 
-## 4. Chưa kiểm chứng
+## 5. Chưa kiểm chứng
 
 - Chưa có giọng người thật, tiếng ồn hay câu dài ngoài 3 câu TTS tổng hợp.
 - Số đo trên một máy Windows 8 lõi; máy khác sẽ khác.
