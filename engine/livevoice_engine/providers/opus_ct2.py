@@ -13,9 +13,13 @@ class OpusCt2:
     name = 'opus-ct2-int8'
     pairs = (('vi', 'en'), ('en', 'vi'))
 
-    def __init__(self, root: str | Path, max_new_tokens: int = 96):
+    def __init__(self, root: str | Path, max_new_tokens: int = 96, beam_size: int = 2):
         self.root = Path(root)
         self.limit = max_new_tokens
+        # beam 2 so với greedy: vi_02 "scheduled" -> "has been moved", vi_03
+        # "Send me a bill..." -> "Please send me a bill..." (đo trên 6 fixture,
+        # chậm hơn ~10–20 ms/câu; xem docs/WINDOWS-V3.md mục vòng 4).
+        self.beam_size = max(1, int(beam_size))
         self._locks = {pair: threading.Lock() for pair in self.pairs}
         self._models = {}
         for pair in self.pairs:
@@ -52,7 +56,7 @@ class OpusCt2:
                 tokens = source.encode(text, out_type=str) + ['</s>']
                 if len(tokens) > 512:
                     raise ProviderUnavailable(self.name, 'Câu vượt giới hạn đầu vào')
-                item = model.translate_batch([tokens], beam_size=1, max_decoding_length=self.limit)[0]
+                item = model.translate_batch([tokens], beam_size=self.beam_size, max_decoding_length=self.limit)[0]
                 pieces = item.hypotheses[0]
                 if not pieces or len(pieces) >= self.limit:
                     raise ProviderUnavailable(self.name, 'Bản dịch trống hoặc chưa hoàn chỉnh')

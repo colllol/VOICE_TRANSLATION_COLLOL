@@ -39,6 +39,10 @@ class Settings:
     asr_provider: str = field(default_factory=lambda: _env("LV_ASR", "auto"))
     mt_provider: str = field(default_factory=lambda: _env("LV_MT", "auto"))
     opus_ct2_dir: str = field(default_factory=lambda: _env('LV_OPUS_CT2_DIR', ''))
+    # beam cho OpusCt2. Đo 6 fixture (vòng 4): beam 1 nhanh nhất; beam 2 sửa
+    # vi_02 ("scheduled" -> "has been moved") và vi_03 ("Send me..." -> "Please send me..."),
+    # chậm hơn ~10–20 ms/câu. Có thể đặt 1 để lấy tốc độ tối đa.
+    mt_beam_size: int = field(default_factory=lambda: _env_int('LV_MT_BEAM', 2))
     tts_provider: str = field(default_factory=lambda: _env("LV_TTS", "auto"))
     # V3 là cấu hình A/B riêng; không tự đổi đường ASR đã đo trên VIVOS.
     streaming: bool = field(default_factory=lambda: _env_bool("LV_STREAMING", False))

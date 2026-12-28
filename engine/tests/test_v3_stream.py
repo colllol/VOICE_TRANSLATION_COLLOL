@@ -231,7 +231,7 @@ def test_opus_ct2_decodes_only_the_target_tokenizer(tmp_path, monkeypatch):
 
     def translate(batch, **kwargs):
         assert batch == [['▁Hello', '</s>']]
-        assert kwargs['beam_size'] == 1 and kwargs['max_decoding_length'] == 64
+        assert kwargs['beam_size'] == 2 and kwargs['max_decoding_length'] == 64
         return [SimpleNamespace(hypotheses=[['▁Xin', '▁chào']])]
 
     for pair in ('en-vi', 'vi-en'):

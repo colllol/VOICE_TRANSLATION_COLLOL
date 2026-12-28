@@ -111,7 +111,8 @@ class ProviderRegistry:
 
             if not self.settings.allow_heavy or not self.settings.opus_ct2_dir:
                 return UnavailableProvider('mt', 'Chưa bật model OPUS CT2')  # type: ignore[return-value]
-            return OpusCt2(self.settings.opus_ct2_dir, self.settings.effective_mt_max_new_tokens())
+            return OpusCt2(self.settings.opus_ct2_dir, self.settings.effective_mt_max_new_tokens(),
+                           beam_size=self.settings.mt_beam_size)
         # OPUS-MT đứng đầu: nhỏ, nhanh (~0.25–0.4 s/câu) và chất lượng en↔vi tốt
         # trên CPU không GPU.
         # NLLB đã ra khỏi chuỗi mặc định (2026-12-13): giấy phép cc-by-nc-4.0, tức
