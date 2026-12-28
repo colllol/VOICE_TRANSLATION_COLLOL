@@ -1,0 +1,102 @@
+{
+  "models/asr-base/model.bin": {
+    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin",
+    "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"
+  },
+  "models/asr-base/config.json": {
+    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json",
+    "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"
+  },
+  "models/asr-base/tokenizer.json": {
+    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json",
+    "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+  },
+  "models/asr-base/vocabulary.txt": {
+    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt",
+    "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+  },
+  "models/asr-pho/model.bin": {
+    "url": "https://huggingface.co/diepho/PhoWhisper-base-ct2/resolve/1b2bbb10f8b97639cd602a7bd44281e9ff1e2097/model.bin",
+    "sha256": "fb53f635f3a7609f1e7c5c34d5a3f7e11734b8e60bb6c4d2848644f87f67f1ea"
+  },
+  "models/asr-pho/config.json": {
+    "url": "https://huggingface.co/diepho/PhoWhisper-base-ct2/resolve/1b2bbb10f8b97639cd602a7bd44281e9ff1e2097/config.json",
+    "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"
+  },
+  "models/asr-pho/vocabulary.json": {
+    "url": "https://huggingface.co/diepho/PhoWhisper-base-ct2/resolve/1b2bbb10f8b97639cd602a7bd44281e9ff1e2097/vocabulary.json",
+    "sha256": "5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47"
+  },
+  "models/asr-tiny.en/model.bin": {
+    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/model.bin",
+    "sha256": "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a"
+  },
+  "models/asr-tiny.en/config.json": {
+    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/config.json",
+    "sha256": "14b1b421a90349bc551b881461426b561a874049cb9e4c4864f2ca384f6a7cc5"
+  },
+  "models/asr-tiny.en/tokenizer.json": {
+    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/tokenizer.json",
+    "sha256": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df"
+  },
+  "models/asr-tiny.en/vocabulary.txt": {
+    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/vocabulary.txt",
+    "sha256": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"
+  },
+  "models/opus-ct2/vi-en/model.bin": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/model.bin",
+    "sha256": "da0c1a36f92c9826f5ce28e01d9301e4cbbde47f2923ade0c030fc75e5b3d251"
+  },
+  "models/opus-ct2/vi-en/config.json": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/config.json",
+    "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8"
+  },
+  "models/opus-ct2/vi-en/shared_vocabulary.json": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/shared_vocabulary.json",
+    "sha256": "1a261fb75cbe05d3f184b74199aecb8c764859d1324dd3203f080f3c181b4db5"
+  },
+  "models/opus-ct2/vi-en/source.spm": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/source.spm",
+    "sha256": "9deb4f9e7bebd3876f4bf238a9eb52f2f95a1fba2210a4a8239167c55c15e67d"
+  },
+  "models/opus-ct2/vi-en/target.spm": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/target.spm",
+    "sha256": "629182070d11db929990c603779345a11743b749f6586f224829303fa979c138"
+  },
+  "models/opus-ct2/en-vi/model.bin": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/model.bin",
+    "sha256": "53a1d87fbcdfe1b95e51a8da90b673208895fc986507b68dcd4a8031ca54676c"
+  },
+  "models/opus-ct2/en-vi/config.json": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/config.json",
+    "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8"
+  },
+  "models/opus-ct2/en-vi/shared_vocabulary.json": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/shared_vocabulary.json",
+    "sha256": "5f2a279e57b170f567fb605bd44fb40f8ed22f73a06648eefa9b877831e95a3e"
+  },
+  "models/opus-ct2/en-vi/source.spm": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/source.spm",
+    "sha256": "fdd9ab486ca8ea060967105e30db7d8928729c78a67448711d2dd7c3153b37cd"
+  },
+  "models/opus-ct2/en-vi/target.spm": {
+    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/target.spm",
+    "sha256": "fb8ad63c818f073c246952c91b2cb1f16aa30728bf51b5c179b8481bc0e20bb5"
+  },
+  "models/piper/en_US-ljspeech-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
+    "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22"
+  },
+  "models/piper/en_US-ljspeech-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json",
+    "sha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
+  },
+  "models/piper/vi_VN-vais1000-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx",
+    "sha256": "0567643f67b8329a46b3f0b549befc58e1e7e21ef558677768068d23a41d8471"
+  },
+  "models/piper/vi_VN-vais1000-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json",
+    "sha256": "19240ab1eb13e5eb9c7dd00f9d1de5db08ff88d591c5008cbd24f1a25f51e13a"
+  }
+}

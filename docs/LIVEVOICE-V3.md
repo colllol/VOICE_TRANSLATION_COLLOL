@@ -20,6 +20,8 @@ Khi nâng cấp, ứng dụng **ưu tiên theo model trước, thư mục sau**:
 
 ## 2. Chuẩn bị engine trên PC
 
+**Windows 10/11 64-bit, một lệnh:** `py -3.14 scripts/install_windows.py` (tạo venv `.venv-windows`, tải và kiểm SHA-256 bộ model đã đo vào `models/windows-v3/`, rồi chạy `run_v3.py` ở `127.0.0.1:8767`). Chi tiết, cờ `--setup`/`--offline`/`--port` và số đo vòng 1: [WINDOWS-V3.md](WINDOWS-V3.md).
+
 Dùng môi trường Python riêng. Từ thư mục gốc, chạy các lệnh sau trong môi trường đã kích hoạt:
 
 ```bash
