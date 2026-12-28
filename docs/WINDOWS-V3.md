@@ -1,4 +1,4 @@
-# LiveVoice V3 trên Windows — cài một lệnh và số đo vòng 1, 2
+# LiveVoice V3 trên Windows — cài một lệnh và số đo vòng 1, 2, 3
 
 ## 1. Cài và chạy
 
@@ -8,7 +8,7 @@ Yêu cầu: Windows 10/11 64-bit, Python 3.12+ (bản cài từ python.org có `
 py -3.14 scripts/install_windows.py
 ```
 
-Script tạo venv `.venv-windows`, cài các gói engine cần trên CPU, tải 25 tệp model (~880 MB) vào `models/windows-v3/`, đối chiếu SHA-256 với `scripts/windows-models.json` rồi chạy `engine/run_v3.py` ở `127.0.0.1:8767`.
+Script tạo venv `.venv-windows`, cài các gói engine cần trên CPU, tải 25 tệp model (~740 MB — vòng 3 thay `PhoWhisper-base` 290 MB bằng `pho-tiny` 151 MB) vào `models/windows-v3/`, đối chiếu SHA-256 với `scripts/windows-models.json` rồi chạy `engine/run_v3.py` ở `127.0.0.1:8767`.
 
 - Chỉ cài, không chạy server: `py -3.14 scripts/install_windows.py --setup`
 - Dùng model đã có, không tải (báo lỗi nếu thiếu/sai digest): thêm `--offline`
@@ -20,7 +20,7 @@ Model đã pin (đúng bản đã đo trên máy Windows 8 lõi):
 | Thư mục | Nội dung | Dùng cho |
 |---|---|---|
 | `asr-base/` | `Systran/faster-whisper-base` | ASR đa ngôn ngữ (dự phòng) |
-| `asr-pho/` | `diepho/PhoWhisper-base-ct2` | ASR nguồn tiếng Việt |
+| `asr-pho-tiny/` | `diepho/PhoWhisper-tiny-ct2` | ASR nguồn tiếng Việt |
 | `asr-tiny.en/` | `Systran/faster-whisper-tiny.en` | ASR nguồn tiếng Anh (chỉ bật khi đặt `LV_ASR_MODEL_EN`; script đặt sẵn) |
 | `opus-ct2/vi-en`, `opus-ct2/en-vi` | `dekthedev/opus-mt-*-ct2-int8` | MT OPUS-MT int8 hai chiều |
 | `piper/` | `en_US-ljspeech-medium`, `vi_VN-vais1000-medium` | TTS Piper |
@@ -41,7 +41,7 @@ Nguồn thay đổi: `engine/livevoice_engine/config.py` (`LV_ASR_MODEL_EN`), `p
 
 Một lượt đo sau đó trên cùng máy cho `tiny.en` 492–617 ms so với `base` 1059–1211 ms; text ba câu đúng nghĩa ở cả hai. Số dao động giữa các lượt là bình thường trên CPU dùng chung.
 
-Đo qua WebSocket server thật (`LV_ASR_MODEL=.../asr-base`, `LV_ASR_MODEL_VI=.../asr-pho`, `LV_ASR_MODEL_EN=.../asr-tiny.en`, profile `fast`), baseline là `base` không có route tiếng Anh, 3 lượt × 6 fixture, `errors=[]`:
+Đo qua WebSocket server thật (`LV_ASR_MODEL=.../asr-base`, `LV_ASR_MODEL_VI=.../asr-pho` lúc đó, `LV_ASR_MODEL_EN=.../asr-tiny.en`, profile `fast`), baseline là `base` không có route tiếng Anh, 3 lượt × 6 fixture, `errors=[]`:
 
 | Nhóm | `asrMs` baseline (median) | `asrMs` có `tiny.en` (median) |
 |---|---|---|
@@ -88,9 +88,56 @@ Qua WebSocket server thật (code mới, cùng layout model, profile `fast`, c�
 
 Giải nén gói phát hành ra thư mục riêng, trỏ model vào bản đã tải, chạy `engine/run_v3.py` trong gói ở cổng 8772. `/health` báo `asr=faster-whisper:...|vi:...|en:...`, `nmt=opus-ct2-int8`, `tts=piper-local`, `vad=silero-vad`, `fallbacks=[]`. Chạy `e2e_ws` 6 fixture: 6/6 có metrics, `errors=[]`; `en_01..03` `asrMs` 527 / 491 / 504 ms, `firstPcmMs` 973 / 726 / 801 ms.
 
-## 5. Chưa kiểm chứng
+## 5. Vòng tối ưu 3 — model tiếng Việt `PhoWhisper-tiny`
+
+Ứng viên đã đo trực tiếp trước khi chọn: `diepho/PhoWhisper-tiny-ct2` (cùng tác giả
+repo `diepho/PhoWhisper-base-ct2`, revision `02117b5c…`, `model.bin` 151.068.880 bytes,
+SHA-256 `3daa4af0…`). `int8_float32` và `float32` cho PhoWhisper-base không đổi chữ
+nhưng chậm gấp ~3 lần trên CPU này, nên vòng này không đổi `compute_type`.
+
+Đo trực tiếp qua đúng đường `SileroVad + Segmenter` (hangover 400 ms, pre-roll
+10 frame), beam=2, int8, median 5 lần; WER chuẩn hoá `hoá/hóa` (chỉ so fixture với nhau):
+
+| Fixture | `pho-base` median | `pho-tiny` beam 1 | `pho-tiny` beam 2 | Ghi chú |
+|---|---|---|---|---|
+| `vi_01` | 853 ms | 424 ms | 421 ms | đều đúng |
+| `vi_02` | 833 ms | 409 ms | 424 ms | `pho-base` thiếu “dời”, `pho-tiny` đủ cả hai beam |
+| `vi_03` | 934 ms | 460 ms | 521 ms | đều đúng sau chuẩn hoá `hoá/hóa` |
+
+Beam 1 nhanh hơn ít (vi_03 460 so với 521 ms) nhưng thua trên VIVOS (xem dưới),
+nên giữ beam=2.
+
+Kiểm trên giọng người thật VIVOS 40 câu (`D:/Android/models/vi-real/vivosb`, cùng
+đường Segmenter + decode):
+
+| Model | WER | Thời gian wall cho 40 câu |
+|---|---|---|
+| `pho-base` beam=2 | 49/492 = 0,0996 | 41 s |
+| `pho-tiny` beam=1 | 50/492 = 0,1016 | 22,1 s |
+| `pho-tiny` beam=2 | 46/492 = 0,0935 | 20,7 s |
+
+`0/40` câu bị tách cụm ở cả hai model. Đã đổi đường cài Windows: lock thay 3 tệp
+`asr-pho` bằng 3 tệp `asr-pho-tiny`, `install_windows.py` trỏ `LV_ASR_MODEL_VI`
+tới `asr-pho-tiny`. Engine vẫn tôn trọng `LV_ASR_MODEL_VI` tường minh / auto-route
+`fast` tới `diepho/PhoWhisper-base-ct2` khi không đặt biến — xem `config.py`.
+
+Đo qua WebSocket server thật (cổng 8773, 3 lượt × 6 fixture, `errors=[]`):
+
+| Fixture | `asrMs` median vòng 2 | `asrMs` median vòng 3 (`pho-tiny`) | Text ASR vòng 3 |
+|---|---|---|---|
+| `vi_01` | 1118 ms | 477 ms | `xin chào bạn có nghe rõ tôi nói không.` |
+| `vi_02` | 1068 ms | 462 ms | `cuộc họp đã được dời sang ba giờ chiều mai.` |
+| `vi_03` | 1133 ms | 511 ms | `vui lòng gửi cho tôi hóa đơn trước cuối tuần này.` |
+| `en_01` | 485 ms | 446 ms | `Hello, can you hear me clearly now?` |
+| `en_02` | 503 ms | 444 ms | `The meeting has been moved to 3 o'clock tomorrow afternoon.` |
+| `en_03` | 521 ms | 450 ms | `Please send me the invoice before the end of this week.` |
+
+`vi_02` giờ đủ chữ “dời” và bản dịch đúng hơn (“The meeting is scheduled for
+three o'clock tomorrow afternoon.”). Cả 6 câu đúng chữ mục tiêu ở cả 3 lượt.
+
+## 6. Chưa kiểm chứng
 
 - Chưa có giọng người thật, tiếng ồn hay câu dài ngoài 3 câu TTS tổng hợp.
 - Số đo trên một máy Windows 8 lõi; máy khác sẽ khác.
 - Cầu âm thanh hai cáp (`pc_bridge`) chưa thử với thiết bị thật — xem `docs/PC-BRIDGE.md`.
-- `scripts/install_windows.py` được kiểm bằng test tĩnh (lock 25 model, tên biến môi trường) và bằng cách chạy tay các bước tương đương trên máy này (venv sẵn trong scratch, model sẵn); chưa chạy trọn quy trình tạo venv + tải model từ đầu bằng chính script trên máy sạch.
+- `scripts/install_windows.py` được kiểm bằng test tĩnh (lock 25 model, trong đó có `asr-pho-tiny` từ vòng 3, và tên biến môi trường) và bằng cách chạy tay các bước tương đương trên máy này (venv sẵn trong scratch, model sẵn); chưa chạy trọn quy trình tạo venv + tải model từ đầu bằng chính script trên máy sạch.

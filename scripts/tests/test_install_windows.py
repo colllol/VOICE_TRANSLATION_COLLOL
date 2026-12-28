@@ -9,6 +9,7 @@ import install_windows as win
 class InstallWindowsTest(unittest.TestCase):
     def test_lock_matches_installer_layout(self):
         lock = win.LOCK.read_text(encoding="utf-8")
+        self.assertIn("models/asr-pho-tiny/model.bin", lock)
         self.assertIn("models/asr-tiny.en/model.bin", lock)
         self.assertIn("models/opus-ct2/en-vi/model.bin", lock)
         self.assertIn("models/piper/vi_VN-vais1000-medium.onnx", lock)

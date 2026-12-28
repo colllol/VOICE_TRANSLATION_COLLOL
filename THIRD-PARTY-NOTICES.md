@@ -33,7 +33,7 @@ kiểm lại trước khi phát hành thương mại:
 
 | Thành phần | License | Nguồn | Đã xác minh? |
 |---|---|---|---|
-| Model ASR Whisper / faster-whisper (`small`, `base`, `diepho/PhoWhisper-base-ct2`) | `chưa xác minh` | — | chưa xác minh |
+| Model ASR Whisper / faster-whisper (`small`, `base`, `diepho/PhoWhisper-tiny-ct2`) | `apache-2.0` (khai báo trên HF của `diepho/PhoWhisper-tiny-ct2`) | https://huggingface.co/diepho/PhoWhisper-tiny-ct2 | có — trường `license` API HF, 2026-12-28 |
 | `edge-tts` (provider TTS tùy chọn) | `chưa xác minh` | — | chưa xác minh |
 | Google Cloud TTS (provider TTS tùy chọn) | `chưa xác minh` (điều khoản dịch vụ, không phải license mã nguồn) | — | chưa xác minh |
 | Thư viện Python của engine (`fastapi`, `uvicorn`, `transformers`, `torch`, `ctranslate2`, `numpy`, ...) | `chưa xác minh` | — | chưa xác minh |

@@ -1,7 +1,7 @@
 """Cài LiveVoice engine V3 lên Windows bằng một lệnh duy nhất.
 
 Vì sao có script này: engine V3 chạy trên Windows cần Python 3.12+, một venv
-riêng, các gói Python và bộ model đã đo (Whisper base/PhoWhisper-base/tiny.en,
+riêng, các gói Python và bộ model đã đo (Whisper base/PhoWhisper-tiny/tiny.en,
 OPUS CT2 int8 vi-en/en-vi, Piper en/vi). Gõ tay dễ sai đường dẫn, dễ tải nhầm
 model chưa đo, và không ai biết model nào đã qua kiểm chứng. Script tải đúng
 file đã ghi SHA-256 trong ``scripts/windows-models.json``, kiểm tra digest
@@ -163,7 +163,7 @@ def run_engine(port: int, host: str) -> int:
     m = MODELS
     env.update({
         "LV_ASR_MODEL": str(m / "asr-base"),
-        "LV_ASR_MODEL_VI": str(m / "asr-pho"),
+        "LV_ASR_MODEL_VI": str(m / "asr-pho-tiny"),
         "LV_ASR_MODEL_EN": str(m / "asr-tiny.en"),
         "LV_OPUS_CT2_DIR": str(m / "opus-ct2"),
         "LV_PIPER_EN": str(m / "piper" / "en_US-ljspeech-medium.onnx"),

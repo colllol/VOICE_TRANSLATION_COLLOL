@@ -15,16 +15,16 @@
     "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt",
     "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
   },
-  "models/asr-pho/model.bin": {
-    "url": "https://huggingface.co/diepho/PhoWhisper-base-ct2/resolve/1b2bbb10f8b97639cd602a7bd44281e9ff1e2097/model.bin",
-    "sha256": "fb53f635f3a7609f1e7c5c34d5a3f7e11734b8e60bb6c4d2848644f87f67f1ea"
+  "models/asr-pho-tiny/model.bin": {
+    "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/model.bin",
+    "sha256": "3daa4af0fe988cc9dd7346e2c20386d38e6d55e94b39d4cdc7b90d6e7c644d71"
   },
-  "models/asr-pho/config.json": {
-    "url": "https://huggingface.co/diepho/PhoWhisper-base-ct2/resolve/1b2bbb10f8b97639cd602a7bd44281e9ff1e2097/config.json",
-    "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"
+  "models/asr-pho-tiny/config.json": {
+    "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/config.json",
+    "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8"
   },
-  "models/asr-pho/vocabulary.json": {
-    "url": "https://huggingface.co/diepho/PhoWhisper-base-ct2/resolve/1b2bbb10f8b97639cd602a7bd44281e9ff1e2097/vocabulary.json",
+  "models/asr-pho-tiny/vocabulary.json": {
+    "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/vocabulary.json",
     "sha256": "5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47"
   },
   "models/asr-tiny.en/model.bin": {
