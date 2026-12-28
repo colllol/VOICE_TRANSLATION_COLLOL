@@ -42,10 +42,24 @@ class SileroVad:
         except Exception as exc:
             raise ProviderUnavailable("silero-vad", f"thiếu gói silero-vad/torch: {exc}") from exc
 
+        # torch >= 2.6 (và 2.16 không kèm vision) không còn torch.jit.load, nên
+        # model .jit đi kèm silero-vad không nạp được. Gói có sẵn model ONNX
+        # (onnxruntime) cho cùng thuật toán: thử JIT trước, lỗi thì rơi sang ONNX.
+        self._onnx = False
         try:
             self._model = load_silero_vad()
-        except Exception as exc:
-            raise ProviderUnavailable("silero-vad", f"không nạp được model: {exc}") from exc
+        except Exception as jit_exc:
+            try:
+                self._model = load_silero_vad(onnx=True)
+                self._onnx = True
+                logging.getLogger(__name__).debug(
+                    "Silero VAD dùng model ONNX (JIT không khả dụng: %s)", jit_exc
+                )
+            except Exception as exc:
+                raise ProviderUnavailable(
+                    "silero-vad",
+                    f"không nạp được model (JIT: {jit_exc}; ONNX: {exc})",
+                ) from exc
 
         self._torch = torch
         self.threshold = float(threshold)

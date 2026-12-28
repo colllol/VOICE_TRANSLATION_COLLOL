@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+import types
+
 import numpy as np
 import pytest
 
@@ -75,6 +78,67 @@ def test_silence_is_not_speech_after_reset():
     for _ in range(20):
         speech = vad.is_speech(silence)
     assert speech is False
+
+
+def test_silero_vad_onnx_fallback(monkeypatch):
+    """torch mới bỏ ``torch.jit.load`` thì phải nạp bản ONNX và vẫn nhận đúng giao diện.
+
+    Giả lập môi trường ấy bằng cách cho lần gọi JIT đầu tiên nổ, thứ hai trả model
+    giả có đúng chữ ký mà ``SileroVad`` dùng (gọi một lần, ``detach().item()``,
+    ``reset_states()``), nên test không cần model thật hay torch thật.
+    """
+    import livevoice_engine.providers.silero as silero_mod
+
+    calls = {"n": 0}
+
+    class _Scalar:
+        def detach(self):
+            return self
+
+        def item(self):
+            return 0.03
+
+    class FakeModel:
+        reset = False
+
+        def __call__(self, tensor, sample_rate):
+            calls["n"] += 1
+            assert sample_rate == 16_000
+            return _Scalar()
+
+        def reset_states(self):
+            FakeModel.reset = True
+
+    def fake_load(onnx=False):
+        if not onnx:
+            raise AttributeError("module 'torch' has no attribute 'jit'")
+        return FakeModel()
+
+    fake_torch = types.SimpleNamespace(from_numpy=lambda arr: arr)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "silero_vad", types.SimpleNamespace(load_silero_vad=fake_load))
+    monkeypatch.setattr(silero_mod, "load_silero_vad", fake_load, raising=False)
+
+    vad = SileroVad(threshold=0.5, hangover_ms=0)
+    assert vad._onnx is True
+    assert vad.is_speech(b"\x00\x00" * 512) is False
+    assert calls["n"] == 1
+    vad.reset()
+    assert FakeModel.reset is True
+
+
+def test_silero_vad_unavailable_when_both_paths_fail(monkeypatch):
+    import livevoice_engine.providers.silero as silero_mod
+
+    def fake_load(onnx=False):
+        raise RuntimeError("không nạp được")
+
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "silero_vad", types.SimpleNamespace(load_silero_vad=fake_load))
+    monkeypatch.setattr(silero_mod, "load_silero_vad", fake_load, raising=False)
+
+    with pytest.raises(ProviderUnavailable):
+        SileroVad()
 
 
 def test_rejects_non_16k_rate():
