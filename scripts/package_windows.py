@@ -1,6 +1,6 @@
 """Đóng gói bản Windows cho LiveVoice V3 (script + mã nguồn + lock model).
 
-Không nhét model hay venv vào zip: 25 file model nặng ~880 MB nên được tải và
+Không nhét model hay venv vào zip: 26 file model nặng ~740 MB nên được tải và
 kiểm SHA-256 trực tiếp bởi ``scripts/install_windows.py`` khi người dùng chạy.
 Zip chứa đúng những gì cần để cài một lệnh trên Windows 10/11 64-bit có Python 3.12+.
 
