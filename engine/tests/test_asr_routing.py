@@ -26,13 +26,16 @@ class StubAsr:
         return AsrResult(text=self.label, lang=lang or "auto", confidence=1.0, elapsed_ms=0)
 
 
-def _router(general: StubAsr, vi: StubAsr) -> LanguageRoutedAsr:
+def _router(general: StubAsr, vi: StubAsr, en: StubAsr | None = None) -> LanguageRoutedAsr:
     router = LanguageRoutedAsr(
         general=general,  # type: ignore[arg-type]
         vi_model="vi-model",
         compute_type="int8",
+        en_model="en-model" if en is not None else "",
     )
     router._vi = vi  # type: ignore[assignment]
+    if en is not None:
+        router._en = en  # type: ignore[assignment]
     return router
 
 
@@ -53,11 +56,50 @@ def test_other_languages_keep_general_model():
     vi = StubAsr("vi")
     router = _router(general, vi)
 
-    for code in ("en", "zh", None, "auto"):
+    for code in ("zh", None, "auto", "en"):
         assert router.transcribe(b"\x00\x00", 16_000, code).text == "general"
 
     assert vi.calls == []
-    assert general.calls == ["en", "zh", None, "auto"]
+    # Không cấu hình ``LV_ASR_MODEL_EN`` thì tiếng Anh vẫn đi model chung.
+    assert general.calls == ["zh", None, "auto", "en"]
+
+
+def test_english_source_uses_dedicated_model_words_and_region():
+    general = StubAsr("general")
+    vi = StubAsr("vi")
+    en = StubAsr("en")
+    router = _router(general, vi, en)
+
+    assert router.transcribe(b"\x00\x00", 16_000, "en").text == "en"
+    assert router.transcribe(b"\x00\x00", 16_000, "en-US").text == "en"
+    assert en.calls == ["en", "en-US"]
+    assert general.calls == [] and vi.calls == []
+    assert router.name.endswith("|en:en-model")
+
+
+def test_en_model_failure_falls_back_and_is_reported_once():
+    general = StubAsr("general")
+    en = StubAsr("en", fail=True)
+    router = _router(general, StubAsr("vi"), en)
+
+    assert router.transcribe(b"\x00\x00", 16_000, "en").text == "general"
+    assert router.transcribe(b"\x00\x00", 16_000, "en").text == "general"
+    assert "en model -> general" in router.fallback_reason
+    assert router.fallback_reason.count("en model -> general") == 1
+
+
+def test_en_transcribe_words_uses_dedicated_model():
+    class WordStub(StubAsr):
+        def transcribe_words(self, pcm, sample_rate, lang):
+            self.calls.append(lang)
+            return [(0.0, self.label)], self.label
+
+    general = WordStub("general")
+    en = WordStub("en")
+    router = _router(general, StubAsr("vi"), en)
+    words, text = router.transcribe_words(b"\x00\x00", 16_000, "en")
+    assert (words, text) == ([(0.0, "en")], "en")
+    assert general.calls == []
 
 
 def test_region_code_still_routes_to_vietnamese():
@@ -85,7 +127,21 @@ def test_vi_model_failure_falls_back_and_is_reported_once():
 
 def test_default_settings_do_not_route(monkeypatch):
     monkeypatch.delenv("LV_ASR_MODEL_VI", raising=False)
+    monkeypatch.delenv("LV_ASR_MODEL_EN", raising=False)
     assert Settings().effective_asr_model_vi() == ""
+    assert Settings().effective_asr_model_en() == ""
+
+
+def test_en_model_env_is_read(monkeypatch):
+    monkeypatch.setenv("LV_ASR_MODEL_EN", " Systran/faster-whisper-tiny.en ")
+    assert Settings().effective_asr_model_en() == "Systran/faster-whisper-tiny.en"
+
+
+def test_english_route_is_never_auto_enabled(monkeypatch):
+    """``tiny.en`` là lựa chọn đánh đổi tốc độ/chất lượng: profile ``fast`` tự
+    bật route tiếng Việt, nhưng không tự bật route tiếng Anh."""
+    monkeypatch.delenv("LV_ASR_MODEL_EN", raising=False)
+    assert Settings(speed_profile="fast").effective_asr_model_en() == ""
 
 
 def test_vi_model_env_is_read(monkeypatch):

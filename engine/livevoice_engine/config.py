@@ -69,6 +69,17 @@ class Settings:
     # ``small`` = 0,1303 còn ``PhoWhisper-small`` = 0,0000. Fixture là audio TTS nên con
     # số này chỉ để so hai model với nhau, không dùng để công bố chất lượng tuyệt đối.
     asr_model_vi: str = field(default_factory=lambda: _env("LV_ASR_MODEL_VI", ""))
+    # Model chuyên cho tiếng Anh, dùng khi ngôn ngữ nguồn là ``en``. Để trống = dùng
+    # chung ``asr_model`` như trước, nên mặc định không đổi hành vi.
+    #
+    # Vì sao cần: bản ``<size>.en`` chỉ giải mã tiếng Anh nên nhỏ và nhanh hơn bản đa
+    # ngữ cùng cỡ. Đo trực tiếp trên 3 fixture ``en_01..03`` (int8, beam 1, CPU 8 lõi,
+    # lặp 3): ``tiny.en`` median 545–615 ms so với ``base`` 952–1018 ms, văn bản đều
+    # khớp kỳ vọng (en_02 chỉ lệch ``3 o'clock`` thay vì ``three o'clock``). Fixture là
+    # audio TTS giọng sạch nên chỉ dùng để so model với nhau, không khẳng định chất
+    # lượng trên giọng người thật. Script cài đặt Windows đặt biến này; người dùng
+    # tắt bằng cách để trống (khởi động lại không kèm biến).
+    asr_model_en: str = field(default_factory=lambda: _env("LV_ASR_MODEL_EN", ""))
     # Beam search riêng cho nhánh tiếng Việt. Đo trên ``vi_02``/``vi_03`` (PhoWhisper-base,
     # int8, CPU 8 lõi): beam=1 giải mã 858/1011 ms nhưng **nuốt mất từ đầu câu**
     # ("cuộc họp" -> "học"); beam=2 tốn thêm ~150/54 ms và trả lại đúng từ đầu. Beam=5
@@ -109,6 +120,16 @@ class Settings:
         ):
             return "diepho/PhoWhisper-base-ct2"
         return ""
+
+    def effective_asr_model_en(self) -> str:
+        """Model riêng cho tiếng Anh; rỗng nghĩa là không định tuyến.
+
+        Chỉ tôn trọng ``LV_ASR_MODEL_EN`` tường minh — không tự route theo
+        ``speed_profile`` như tiếng Việt, vì ``tiny.en`` là lựa chọn đánh đổi
+        tốc độ lấy chất lượng mà người vận hành phải chọn có ý thức (xem ghi
+        chú ở ``asr_model_en``).
+        """
+        return self.asr_model_en.strip()
 
     def effective_mt_max_new_tokens(self) -> int:
         """Bound short fast-profile translations without changing normal defaults."""
@@ -201,6 +222,7 @@ class Settings:
             "budgetMs": str(self.budget_ms),
             "asrModel": self.effective_asr_model(),
             "asrModelVi": self.effective_asr_model_vi() or "off",
+            "asrModelEn": self.effective_asr_model_en() or "off",
             "mtViEn": self.mt_vi_en or "off",
             "speedProfile": self.speed_profile or "off",
             # "on" only when LV_HEAR_BASE/LV_HEAR_MODEL/LV_HEAR_KEY are all set.

@@ -80,16 +80,20 @@ class ProviderRegistry:
                     compute_type=self.settings.asr_compute_type,
                 )
                 vi_model = self.settings.effective_asr_model_vi()
-                if not vi_model or vi_model == general_model:
+                en_model = self.settings.effective_asr_model_en()
+                if not vi_model and not en_model:
                     return general
-                # Tiếng Việt nghe kém hơn hẳn với whisper đa ngữ, nên khi người dùng khai
-                # báo nguồn là ``vi`` thì dùng model fine-tune; model này nạp lười nên
-                # phiên không có tiếng Việt không phải trả giá.
+                if vi_model == general_model and en_model == general_model:
+                    return general
+                # Model riêng được nạp lười nên phiên không dùng ngôn ngữ đó không
+                # phải trả giá. Tiếng Anh chỉ route khi cấu hình tường minh: mô hình
+                # ``.en`` đánh đổi chất lượng lấy tốc độ, không tự bật theo profile.
                 routed = LanguageRoutedAsr(
                     general=general,
                     vi_model=vi_model,
                     compute_type=self.settings.asr_compute_type,
                     beam_size=self.settings.asr_beam_size_vi,
+                    en_model=en_model,
                 )
                 self._asr_router = routed
                 return routed

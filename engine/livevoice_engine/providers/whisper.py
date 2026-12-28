@@ -143,12 +143,19 @@ class LanguageRoutedAsr:
         device: str = "cpu",
         download_root: str | None = None,
         beam_size: int = 1,
+        en_model: str = "",
+        en_beam_size: int = 1,
     ) -> None:
         self._general = general
         self._spec = (vi_model, compute_type, device, download_root, beam_size)
+        self._en_spec = (en_model.strip(), compute_type, device, download_root, en_beam_size)
         self._vi: FasterWhisperAsr | None = None
+        self._en: FasterWhisperAsr | None = None
         self.fallback_reason = ""
-        self.name = f"{general.name}|vi:{vi_model}"
+        name = f"{general.name}|vi:{vi_model}" if vi_model else general.name
+        if self._en_spec[0]:
+            name += f"|en:{self._en_spec[0]}"
+        self.name = name
 
     def _vi_asr(self) -> FasterWhisperAsr:
         if self._vi is None:
@@ -162,21 +169,68 @@ class LanguageRoutedAsr:
             )
         return self._vi
 
+    def _en_asr(self) -> FasterWhisperAsr | None:
+        """Model riêng cho tiếng Anh; ``None`` khi không cấu hình."""
+        en_model, compute_type, device, download_root, beam_size = self._en_spec
+        if not en_model:
+            return None
+        if self._en is None:
+            self._en = FasterWhisperAsr(
+                model=en_model,
+                compute_type=compute_type,
+                device=device,
+                download_root=download_root,
+                beam_size=beam_size,
+            )
+        return self._en
+
+    def _pick(self, lang: str | None) -> FasterWhisperAsr:
+        """Chọn model theo mã ngôn ngữ nguồn; lỗi model riêng thì về model chung."""
+        code = (lang or "").strip().lower().split("-", 1)[0]
+        if code == "vi" and self._spec[0]:
+            try:
+                return self._vi_asr()
+            except Exception as exc:  # noqa: BLE001 - model riêng hỏng thì vẫn dùng model chung
+                self._note_fallback("vi", exc)
+                return self._general
+        if code == "en" and self._en_spec[0]:
+            try:
+                target = self._en_asr()
+            except Exception as exc:  # noqa: BLE001 - model hỏng lúc nạp thì về model chung
+                self._note_fallback("en", exc)
+                return self._general
+            if target is not None:
+                return target
+        return self._general
+
+    def _note_fallback(self, code: str, exc: Exception) -> None:
+        key = f"{code} model -> general"
+        if key in self.fallback_reason:
+            return
+        reason = f"faster-whisper {key} ({exc})"
+        self.fallback_reason = f"{self.fallback_reason}; {reason}" if self.fallback_reason else reason
+        log.warning("%s ASR model unavailable: %s", code, exc)
+
     def transcribe_words(
         self, pcm: bytes, sample_rate: int, lang: str | None
     ) -> tuple[list[tuple[float, str]], str]:
-        code = (lang or "").strip().lower().split("-", 1)[0]
-        target = self._general if code != "vi" else self._vi_asr()
-        return target.transcribe_words(pcm, sample_rate, lang)
+        target = self._pick(lang)
+        try:
+            return target.transcribe_words(pcm, sample_rate, lang)
+        except Exception as exc:  # noqa: BLE001 - model riêng hỏng lúc chạy thì về model chung
+            if target is self._general:
+                raise
+            code = (lang or "").strip().lower().split("-", 1)[0]
+            self._note_fallback(code or "auto", exc)
+            return self._general.transcribe_words(pcm, sample_rate, lang)
 
     def transcribe(self, pcm: bytes, sample_rate: int, lang: str | None) -> AsrResult:
-        code = (lang or "").strip().lower().split("-", 1)[0]
-        if code != "vi":
-            return self._general.transcribe(pcm, sample_rate, lang)
+        target = self._pick(lang)
         try:
-            return self._vi_asr().transcribe(pcm, sample_rate, lang)
-        except Exception as exc:  # noqa: BLE001 - model riêng hỏng thì vẫn dùng model chung
-            if not self.fallback_reason:
-                self.fallback_reason = f"faster-whisper vi model -> general ({exc})"
-                log.warning("Vietnamese ASR model unavailable: %s", exc)
+            return target.transcribe(pcm, sample_rate, lang)
+        except Exception as exc:  # noqa: BLE001 - model riêng hỏng lúc chạy thì về model chung
+            if target is self._general:
+                raise
+            code = (lang or "").strip().lower().split("-", 1)[0]
+            self._note_fallback(code or "auto", exc)
             return self._general.transcribe(pcm, sample_rate, lang)

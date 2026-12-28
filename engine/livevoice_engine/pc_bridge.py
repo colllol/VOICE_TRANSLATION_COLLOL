@@ -144,7 +144,7 @@ def check_ready(msg, sid):
         raise BridgeError("Thiếu thông tin provider cục bộ hoặc có provider bổ sung (hear).")
     model = r"(?:[A-Za-z]:)?[\w./\\ -]+"
     if not (engine["vad"] in ("silero-vad", "energy-vad")
-            and (engine["asr"] == "moonshine" or re.fullmatch(rf"faster-whisper:{model}(?:\|vi:{model})?", engine["asr"]))
+            and (engine["asr"] == "moonshine" or re.fullmatch(rf"faster-whisper:{model}(?:\|vi:{model})?(?:\|en:{model})?", engine["asr"]))
             and (engine["nmt"] in ("opus-mt", "opus-ct2-int8", "opus-mt|vi<->en:VietAI/envit5-translation")
                  or re.fullmatch(r"nllb:[\w.-]+", engine["nmt"]))
             and engine["tts"] == "piper-local"):

@@ -214,6 +214,12 @@ def test_accept_local_engine_with_vi_router():
     bridge.check_ready(protocol.session_ready("session", LOCAL | {"nmt": "opus-ct2-int8"}, 900, ["tts.stream"]), "session")
 
 
+def test_accept_local_engine_with_en_router():
+    providers = LOCAL | {"vad": "silero-vad", "asr": "faster-whisper:base|en:Systran/faster-whisper-tiny.en",
+                         "nmt": "opus-ct2-int8"}
+    bridge.check_ready(protocol.session_ready("session", providers, 900, ["tts.stream"]), "session")
+
+
 def test_streaming_before_last_and_padding_only_at_end():
     lane = bridge.LaneAudio()
     lane.accept(chunk("s", "in", 0, 16000, MIC + REMOTE[:2]))
