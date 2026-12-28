@@ -135,7 +135,9 @@ tới `asr-pho-tiny`. Engine vẫn tôn trọng `LV_ASR_MODEL_VI` tường minh 
 `vi_02` giờ đủ chữ “dời” và bản dịch đúng hơn (“The meeting is scheduled for
 three o'clock tomorrow afternoon.”). Cả 6 câu đúng chữ mục tiêu ở cả 3 lượt.
 
-## 6. Vòng tối ưu 4 — bỏ `torch` cho VAD (Silero ONNX trực tiếp)
+## 6. Vòng tối ưu 4 — năm trục
+
+### 6.1. Thu/phát và cài đặt: bỏ `torch` cho VAD (Silero ONNX trực tiếp)
 
 Trên Windows, gói `silero-vad 6.3` kéo theo `torch` (~566 MB, `import torch` ~2,06 s)
 dù VAD chỉ gọi `silero_vad.onnx`. Engine giờ gọi thẳng `onnxruntime.InferenceSession`
@@ -153,10 +155,52 @@ JIT/ONNX vẫn còn làm dự phòng khi thiếu onnxruntime (`allow_onnx=False`
   `silero-vad`/`torch` nữa. Installer tải `models/windows-v3/vad/silero_vad.onnx` theo lock JSON
   từ `snakers4/silero-vad` tag `v6.3` (MIT), pin SHA-256 `f6f4407b…9b31`, truyền
   `LV_VAD_ONNX`; `pip`/`uv` không còn gói `silero-vad`. Tổng model: 26 tệp.
+- **Kiểm chứng cài đặt sạch bằng chính `scripts/install_windows.py`** (venv mới
+  `.venv-windows`, model sao từ layout đã kiểm chứng rồi đối chiếu digest với
+  `--offline`): **26/26 model đúng SHA-256**; venv mới **399 MB** so với venv cũ
+  **984 MB** (chênh ~585 MB ≈ torch 566 MB + silero-vad 8 MB);
+  `find_spec('torch')`/`find_spec('silero_vad')` đều `None`, `import onnxruntime`
+  ~228 ms. Server từ venv sạch này: `/health` đủ provider, `fallbacks=[]`;
+  E2E 3 lượt × 6 fixture **0 lỗi**, 6/6 text ổn định (median asr 500–613 ms,
+  mt 71–117 ms, tts 108–256 ms).
+
+### 6.2. Tốc độ và độ chính xác khi dịch: MT `beam_size=2`
+
+`OpusCt2` trước đây dịch greedy (`beam_size=1`). Đo trực tiếp trên 6 fixture
+(mỗi cấu hình 3 lượt): beam 2 sửa đúng `vi_02` (“scheduled for three o'clock” →
+“has been moved to three o'clock”) và `vi_03` (“Send me a bill…” → “Please send
+me a bill…”), không đổi chiều en→vi ngoài chính tả “gửi/gởi”; chậm hơn
+~10–20 ms/câu (vi→en 57–96 ms, en→vi 69–113 ms). Đã đặt mặc định beam 2,
+chỉnh được bằng `LV_MT_BEAM=1` để lấy tốc độ tối đa. `repetition_penalty` và
+`no_repeat_ngram_size` không được áp dụng: trên các câu ngắn này chúng không
+sửa được lỗi nào.
+
+### 6.3. Nguồn âm thanh cho ứng dụng khác: cầu PC `--topology custom`
+
+`pc_bridge.py` trước đây chỉ nhận đúng cặp `CABLE-A Input` / `CABLE-B Output`.
+Thêm `--topology custom` (mặc định vẫn `cable-ab`): nhận hai **bus ảo khác
+nhau cùng họ** (VB-Cable A/B, Voicemeeter VAIO/AUX, BlackHole, “Virtual
+In/Out/Bus”…, so theo tên bus đã bỏ từ chung), vẫn bắt mic/tai nghe vật lý
+riêng, vẫn cấm loa/Stereo Mix/loopback/ID trùng và giữ nguyên format mono
+PCM16 16 kHz. Nhờ vậy cầu dùng được với Zalo, Google Meet, Zoom, Teams… bằng
+cách đặt hai bus khác nhau trong app đích — không chọn thiết bị mặc định,
+không tự kết nối. Kiểm tra bằng thiết bị giả trong `tests/test_pc_bridge.py`:
+chấp nhận hai bus khác nhau, từ chối chung một bus, mic/tai nghe trùng bus,
+Stereo Mix và loa. Chưa kiểm chứng phần cứng thật (xem `docs/PC-BRIDGE.md` §2.1).
+
+### 6.4. Tốc độ dịch và thu âm (không đổi)
+
+Không đổi đường ASR (PhoWhisper-tiny cho tiếng Việt, tiny.en cho tiếng Anh,
+`without_timestamps=True` ở vòng 2): trên cài đặt sạch, median asr của 6
+fixture vẫn ~500–613 ms; thay đổi MT ở §6.2 làm mtMs tăng ~10–20 ms nhưng sửa
+được nghĩa. Resample đầu vào ASR vẫn tuyến tính (`pcm_to_float`) — cầu PC đã
+đổi tần số TTS 8–48 kHz về 16 kHz bằng `av.AudioResampler`, còn đầu thu cố
+định 16 kHz nên không cần resample ở đường thu. Chưa đo giọng người thật,
+tiếng ồn hay câu dài.
 
 ## 7. Chưa kiểm chứng
 
 - Chưa có giọng người thật, tiếng ồn hay câu dài ngoài 3 câu TTS tổng hợp.
 - Số đo trên một máy Windows 8 lõi; máy khác sẽ khác.
 - Cầu âm thanh hai cáp (`pc_bridge`) chưa thử với thiết bị thật — xem `docs/PC-BRIDGE.md`.
-- `scripts/install_windows.py` được kiểm bằng test tĩnh (lock 26 tệp gồm `vad/silero_vad.onnx` và `asr-pho-tiny` từ vòng 3, và tên biến môi trường) và bằng cách chạy tay các bước tương đương trên máy này (venv sẵn trong scratch, model sẵn); chưa chạy trọn quy trình tạo venv + tải model từ đầu bằng chính script trên máy sạch.
+- `scripts/install_windows.py` đã chạy trọn phần tạo venv `.venv-windows` + cài gói + kiểm digest 26/26 model trên máy này (model sao từ layout đã tải trước đó, không tải lại qua mạng) và khởi động server từ venv sạch; **chưa** chạy tải 26 model qua mạng vào `models/windows-v3` trống hoàn toàn trên một máy mới.
