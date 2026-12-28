@@ -30,6 +30,9 @@ FILES = [
     ("scripts/windows-models.json", f"{PREFIX}/scripts/windows-models.json"),
     ("engine/run_v3.py", f"{PREFIX}/engine/run_v3.py"),
     ("engine/pyproject.toml", f"{PREFIX}/engine/pyproject.toml"),
+    ("docs/WINDOWS-V3.md", f"{PREFIX}/docs/WINDOWS-V3.md"),
+    ("docs/LIVEVOICE-V3.md", f"{PREFIX}/docs/LIVEVOICE-V3.md"),
+    ("docs/PC-BRIDGE.md", f"{PREFIX}/docs/PC-BRIDGE.md"),
     ("THIRD-PARTY-NOTICES.md", f"{PREFIX}/THIRD-PARTY-NOTICES.md"),
     ("README.md", f"{PREFIX}/README.md"),
 ]
