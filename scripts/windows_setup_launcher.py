@@ -46,6 +46,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8767, help="cổng WebSocket/HTTP (mặc định 8767)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--check-only", action="store_true", help="chỉ kiểm model rồi thoát")
+    ap.add_argument("--gui", action="store_true", help="mở giao diện cửa sổ PySide6")
     args = ap.parse_args()
 
     if not PYTHON.is_file():
@@ -66,6 +67,14 @@ def main() -> int:
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
     })
+    if args.gui:
+        gui = HERE / "livevoice_gui.py"
+        if not gui.is_file():
+            raise SystemExit(f"Không tìm thấy giao diện: {gui}")
+        env["QT_QPA_PLATFORM"] = "windows"
+        cmd = [str(PYTHON), "-B", str(gui), "--host", args.host, "--port", str(args.port)]
+        print("Chạy giao diện: " + " ".join(cmd))
+        return subprocess.call(cmd, cwd=str(HERE), env=env)
     cmd = [
         str(PYTHON), "-B", str(HERE / "run_v3.py"),
         "--models", str(MODELS),

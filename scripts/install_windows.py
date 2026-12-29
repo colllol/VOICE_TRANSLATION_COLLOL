@@ -112,7 +112,7 @@ def create_venv() -> None:
 def _probe() -> subprocess.CompletedProcess[str]:
     # silero-vad/torch không cần nữa: VAD chạy ONNX trực tiếp qua onnxruntime.
     return subprocess.run(
-        [str(VENV_PY), "-c", "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, onnxruntime"],
+        [str(VENV_PY), "-c", "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, onnxruntime, PySide6"],
         capture_output=True, text=True, check=False,
     )
 
@@ -130,6 +130,7 @@ def install_packages() -> None:
         "piper-tts>=1.9.1,<2", "numpy>=1.26",
         "onnxruntime>=1.17", "websocket-client>=1.8", "httpx",
         f"{ROOT / 'engine'}[pc-bridge]",
+        "PySide6-Essentials==6.11.0",
     ]
     print("Cài gói Python vào venv …")
     if uv:

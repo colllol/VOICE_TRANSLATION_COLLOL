@@ -38,3 +38,4 @@ kiểm lại trước khi phát hành thương mại:
 | Google Cloud TTS (provider TTS tùy chọn) | `chưa xác minh` (điều khoản dịch vụ, không phải license mã nguồn) | — | chưa xác minh |
 | Thư viện Python của engine (`fastapi`, `uvicorn`, `transformers`, `torch`, `ctranslate2`, `numpy`, ...) | `chưa xác minh` | — | chưa xác minh |
 | Runtime native Android (`whisper.cpp`, ONNX Runtime, `sherpa-onnx` nếu dùng) | `chưa xác minh` | — | chưa xác minh |
+| `PySide6-Essentials` 6.11.0 + `shiboken6` 6.11.0 (GUI Windows, PySide6) | `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only` (METADATA của wheel; dùng LGPL) | https://www.qt.io/licensing/ | có — METADATA `pyside6_essentials-6.11.0.dist-info`, 2026-12-29 |

@@ -92,6 +92,72 @@ def gen_includes(models_dir: Path | None) -> tuple[list[str], list[str]]:
     return code, files
 
 
+# DLL/pyd bắt buộc cho QtCore/QtGui/QtWidgets/QtNetwork (đã đo bằng probe runtime
+# đóng gói: thiếu pyside6.abi3.dll hoặc Qt6Svg.dll thì QtWidgets không nạp).
+PYSIDE6_KEEP_TOP = {
+    "QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "QtNetwork.pyd",
+    "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll",
+    "Qt6DBus.dll", "Qt6Svg.dll", "Qt6OpenGL.dll", "Qt6OpenGLWidgets.dll",
+    "pyside6.abi3.dll", "opengl32sw.dll",
+    "concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+    "msvcp140_codecvt_ids.dll", "vcamp140.dll", "vccorlib140.dll",
+    "vcomp140.dll", "vcruntime140.dll", "vcruntime140_1.dll",
+    "__init__.py", "__init__.pyi", "_config.py", "py.typed",
+}
+PYSIDE6_KEEP_PLUGINS = {
+    "platforms/qwindows.dll", "platforms/qoffscreen.dll",
+    "styles/qmodernwindowsstyle.dll", "generic/qtuiotouchplugin.dll",
+    "imageformats/qico.dll", "imageformats/qsvg.dll", "iconengines/qsvgicon.dll",
+}
+
+
+def _stage_pyside6(dst_sp: Path) -> None:
+    """Chép PySide6 tối thiểu (QtWidgets) từ .venv-windows vào runtime đóng gói.
+
+    Bản đầy đủ 201 MB chứa qml/translations/doc; ta chỉ giữ DLL/pyd/plugin thật
+    sự cần cho cửa sổ (_probe runtime phải import PySide6 + mở QApplication).
+    """
+    src = ROOT / ".venv-windows" / "Lib" / "site-packages"
+    pyside = src / "PySide6"
+    if not pyside.is_dir():
+        raise SystemExit("Thiếu PySide6 trong .venv-windows (cần PySide6-Essentials==6.11.0).")
+    dst = dst_sp / "PySide6"
+    if dst.exists():
+        shutil.rmtree(dst)
+    dst.mkdir(parents=True)
+    for item in pyside.iterdir():
+        if item.is_dir():
+            if item.name == "plugins":
+                for sub in item.iterdir():
+                    target = dst / "plugins" / sub.name
+                    if sub.is_dir():
+                        target.mkdir(parents=True, exist_ok=True)
+                        for f in sub.iterdir():
+                            if f.is_file() and f"{sub.name}/{f.name}" in PYSIDE6_KEEP_PLUGINS:
+                                shutil.copy2(f, target / f.name)
+                    elif f"plugins/{sub.name}" in PYSIDE6_KEEP_PLUGINS:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(sub, target)
+            elif item.name == "support":
+                shutil.copytree(item, dst / "support")
+        elif item.name in PYSIDE6_KEEP_TOP:
+            shutil.copy2(item, dst / item.name)
+    for name in ("shiboken6",):
+        target = dst_sp / name
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(src / name, target)
+        for sub in ("include", "__pycache__"):
+            junk = target / sub
+            if junk.exists():
+                shutil.rmtree(junk, ignore_errors=True)
+    for name in ("pyside6_essentials-6.11.0.dist-info", "shiboken6-6.11.0.dist-info"):
+        target = dst_sp / name
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(src / name, target)
+
+
 def build_app_tree() -> None:
     """Dựng build-setup/app từ repo + embeddable + site-packages của .venv-windows."""
     venv_sp = ROOT / ".venv-windows" / "Lib" / "site-packages"
@@ -120,13 +186,15 @@ def build_app_tree() -> None:
     shutil.copy(PACKAGING / "LiveVoiceStart.bat", APP_DIR)
     shutil.copy(PACKAGING / "HUONG-DAN.txt", APP_DIR)
     shutil.copy(PACKAGING / "LiveVoice.ico", APP_DIR)
+    shutil.copy(PACKAGING / "livevoice_gui.py", APP_DIR)
+    _stage_pyside6(runtime / "Lib" / "site-packages")
     for cache in APP_DIR.rglob("__pycache__"):
         shutil.rmtree(cache, ignore_errors=True)
     (runtime / "python314._pth").write_text("python314.zip\r\n.\r\nLib\\site-packages\r\n", encoding="ascii")
     probe = subprocess.run(
         [str(runtime / "python.exe"), "-B", "-c",
-         "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, onnxruntime, sounddevice, av; "
-         "print('ALL IMPORTS OK', livevoice_engine.__version__)"],
+         "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, onnxruntime, sounddevice, av, PySide6; "
+         "print('ALL IMPORTS OK', livevoice_engine.__version__, 'PySide6', PySide6.__version__)"],
         capture_output=True, text=True, timeout=120,
     )
     print(probe.stdout.strip())

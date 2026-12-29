@@ -2,8 +2,13 @@ LIVEVOICE V3 — BAN CAI DAT WINDOWS (Inno Setup)
 ================================================
 1. Chay LiveVoiceSetup-v3.0.0-win4-b1.exe. Bo cai se tao runtime Python nhung
    (khong can cai Python) va tai 26 model (~740 MB) co kiem SHA-256.
-2. Sau khi cai: Start Menu -> LiveVoice V3 -> Start LiveVoice Engine
-   hoac chay truc tiep: LiveVoiceStart.bat
+2. Sau khi cai:
+   - Giao dien cua so (PySide6): Start Menu -> LiveVoice V3 -> LiveVoice V3 (Giao dien)
+     hoac: LiveVoiceStart.bat --gui
+     Nut "Khoi chay Engine" se mo engine; chon WAV va bam "Chay phien thu" de xem
+     Nhan dang / Ban dich / Do tre; nut "Thu am thanh" mo mic + tai nghe vat ly.
+   - Chi engine (khong co cua so): Start Menu -> LiveVoice V3 -> Start LiveVoice Engine
+     hoac chay truc tiep: LiveVoiceStart.bat
 3. Engine lang nghe tai http://127.0.0.1:8767 (WebSocket /ws/session).
    Kiem tra: curl http://127.0.0.1:8767/health
 4. Doi cong: LiveVoiceStart.bat --port 8771

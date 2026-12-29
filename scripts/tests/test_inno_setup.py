@@ -45,6 +45,16 @@ class InnoSetupBuildTest(unittest.TestCase):
             self.assertIn(flag, src)
         self.assertIn("--check-only", src)
 
+    def test_gui_included_in_setup(self):
+        launcher = (bsi.HERE / "windows_setup_launcher.py").read_text(encoding="utf-8")
+        gui = (bsi.PACKAGING / "livevoice_gui.py").read_text(encoding="utf-8")
+        self.assertIn('ap.add_argument("--gui"', launcher)
+        self.assertIn("livevoice_gui.py", launcher)
+        self.assertIn("PySide6", gui)
+        self.assertIn('LiveVoice V3 (Giao diện)', self.iss)
+        self.assertIn('Parameters: "--gui"', self.iss)
+        self.assertIn("import PySide6", (bsi.HERE / "build_setup_inno.py").read_text(encoding="utf-8"))
+
     def test_setup_metadata(self):
         self.assertIn("#define MyAppName \"LiveVoice V3\"", self.iss)
         self.assertIn("AppName={#MyAppName}", self.iss)
