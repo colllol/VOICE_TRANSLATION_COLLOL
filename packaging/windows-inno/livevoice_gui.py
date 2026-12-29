@@ -303,10 +303,16 @@ class AudioDeviceWorker(QThread):
         mic_name = devices[self.mic_id]["name"]
         ears_name = devices[self.out_id]["name"]
         # Dùng chung quy tắc cấm của pc_bridge (không cáp/loopback/mixer/loa).
+        # Ngoại lệ: card Realtek đặt tên cổng ra là "Speakers/Headphones (...)" —
+        # đó vẫn là cổng tai nghe vật lý, không phải loa rời; bỏ token "speaker"
+        # khi tên thiết bị có "headphone" để không chặn nhầm.
+        names = (mic_name + " " + ears_name).casefold()
+        if "headphone" in names:
+            names = names.replace("speakers/headphones", "headphones")
         if (self.mic_id == self.out_id
                 or not re.search(r"\b(mic|microphone|headset)\b", mic_name.casefold())
                 or not re.search(r"\b(headphones?|headset|earphones?|tai nghe)\b", ears_name.casefold())
-                or re.search(BANNED_MIC_EARS, (mic_name + " " + ears_name).casefold())):
+                or re.search(BANNED_MIC_EARS, names)):
             raise RuntimeError(
                 "Cần mic vật lý và tai nghe vật lý khác nhau; "
                 "không nhận loa, cáp, mix, loopback hay mapper."
