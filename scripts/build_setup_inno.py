@@ -257,10 +257,13 @@ def build_app_tree() -> None:
         shutil.rmtree(cache, ignore_errors=True)
     # Ghi newline="\n": trên Windows text mode sẽ biến \r\n thành \r\r\n
     # khiến các mục trong ._pth bị dính \r và mất khỏi sys.path.
-    (runtime / "python314._pth").write_text("python314.zip\n.\nLib\\site-packages\n", encoding="ascii", newline="\n")
+    # Cần "..": ._pth là thư mục runtime/, nên "." trỏ vào runtime chứ không phải
+    # {app}; thiếu ".." thì python.exe <{app}>/livevoice_gui.py không import được
+    # livevoice_engine (sys.path[0] = thư mục script bị chế độ _pth tắt).
+    (runtime / "python314._pth").write_text(
+        "python314.zip\n.\n..\nLib\\site-packages\n", encoding="ascii", newline="\n")
     probe = subprocess.run(
         [str(runtime / "python.exe"), "-B", "-c",
-         "import sys; sys.path.insert(0, r'{}'); ".format(APP_DIR) +
          "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, onnxruntime, sounddevice, av, PySide6; "
          "print('ALL IMPORTS OK', livevoice_engine.__version__, 'PySide6', PySide6.__version__)"],
         capture_output=True, text=True, timeout=120, cwd=str(APP_DIR),
