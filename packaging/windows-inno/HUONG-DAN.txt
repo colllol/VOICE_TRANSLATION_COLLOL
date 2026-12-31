@@ -5,8 +5,33 @@ LIVEVOICE V3 — BAN CAI DAT WINDOWS (Inno Setup)
 2. Sau khi cai:
    - Giao dien cua so (PySide6): Start Menu -> LiveVoice V3 -> LiveVoice V3 (Giao dien)
      hoac: LiveVoiceStart.bat --gui
-     Nut "Khoi chay Engine" se mo engine; chon WAV va bam "Chay phien thu" de xem
-     Nhan dang / Ban dich / Do tre; nut "Thu am thanh" mo mic + tai nghe vat ly.
+     Nut "Khoi chay Engine" se mo engine.
+   - Hai che do dich (chon bang thanh "Dich tu Micro" / "Dich tu App"):
+     * Dich tu Micro: thu micro vat ly cua may, ket qua phat ra tai nghe/loa
+       da chon. Bat "Doc ban dich" de nghe tieng dich; tat thi chi hien chu.
+     * Dich tu App: (khuyen dung) bat "Thu tieng app bang WASAPI Loopback"
+       de thu truc tiep am thanh dang phat ra thiet bi (khong can driver/cap
+       ao, chay duoc khi Secure Boot bat). Chon thiet bi phat can thu o
+       "Thiet bi phat can thu (loopback)" va loa/tai nghe phat ban dich.
+       Ngoai ra van thu duoc qua bus ao nhu VB-CABLE / Voicemeeter (tat loopback
+       roi chon bus ao o "Thu tieng tu app").
+     * Dich tu Micro: co tuy chon "Phat ban dich vao cap ao da ky" de
+       Zalo/Zoom/Meet nhan giong dich lam micro (can cap ao VB-CABLE /
+       Voicemeeter da cai san; neu may chua co, nut bat dau bi vo hieu va co
+       ghi chu ro).
+     * O thiet bi hien "(mac dinh cua may)" cho thiet bi dang la mac dinh
+       cua Windows; bam "Mac dinh may" de quay ve mac dinh, "Lam moi" de
+       quet lai thiet bi.
+   - "Cai dat" (tren thanh tren cung hoac menu): cong engine, uu tien thiet bi
+     mac dinh cua may, bat san "Doc ban dich", giam chuyen dong (tat
+     animation), ghi nhat ky ra file. Cau hinh luu tai
+     %LOCALAPPDATA%\LiveVoice V3\LiveVoice V3.ini
+   - "Tom tat cuoc tro chuyen": sau khi da co it nhat mot luot dich, bam
+     "Tao tom tat" de xem tom tat phien (che do, so luot, do tre, tu khoa,
+     dien bien tung luot), roi "Sao chep" hoac "Luu .txt".
+   - Nut "Nghe thu mic" / "Nghe thu tai nghe" kiem tra tung thiet bi rieng.
+   - Kiem tra bang file (duong phu): chon WAV roi bam "Chay kiem tra bang file"
+     de xem Nhan dang / Ban dich / Do tre.
    - Chi engine (khong co cua so): Start Menu -> LiveVoice V3 -> Start LiveVoice Engine
      hoac chay truc tiep: LiveVoiceStart.bat
 3. Engine lang nghe tai http://127.0.0.1:8767 (WebSocket /ws/session).
@@ -14,3 +39,7 @@ LIVEVOICE V3 — BAN CAI DAT WINDOWS (Inno Setup)
 4. Doi cong: LiveVoiceStart.bat --port 8771
 5. Chi kiem model (khong chay server): runtime\python.exe -B windows_setup_launcher.py --check-only
 6. Ket noi dien thoai Android: xem docs/PC-BRIDGE.md trong thu muc cai dat.
+7. Bo cai khong kem driver bus ao nao (VB-CABLE/Voicemeeter khong duoc phep
+   dong goi lai). Neu can phat giong dich ra ung dung khac, cai cap ao da ky
+   san nhu VB-Audio Virtual Cable tu vb-audio.com; LiveVoice tu phat hien va
+   dung neu co. Che do thu loopback (Muc 2) khong can cap ao/driver nao.

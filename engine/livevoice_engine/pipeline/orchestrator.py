@@ -319,11 +319,22 @@ class LaneWorker:
         duration = 0.0
         start = time.perf_counter()
         streaming = getattr(self.providers.tts, 'stream', None)
+        voice = ''
+        if self.lane == 'out':
+            voice = self.settings.tts_voice_out or self.settings.tts_voice
+        else:
+            voice = self.settings.tts_voice
+        voice = (voice or '').strip() or None
         try:
             if self._aborted.is_set():
                 return
-            parts = (streaming(tgt_text, self.tgt_lang) if streaming else
-                     (self.providers.tts.synthesize(tgt_text, self.tgt_lang),))
+            if voice and streaming:
+                parts = streaming(tgt_text, self.tgt_lang, voice)
+            elif voice:
+                parts = (self.providers.tts.synthesize(tgt_text, self.tgt_lang, voice),)
+            else:
+                parts = (streaming(tgt_text, self.tgt_lang) if streaming else
+                         (self.providers.tts.synthesize(tgt_text, self.tgt_lang),))
             for part in parts:
                 if not part.pcm:
                     continue

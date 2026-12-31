@@ -198,6 +198,43 @@ async def test_unknown_message_type_is_ignored():
 
 
 # --------------------------------------------------------------------------
+# Ngắt kết nối bất thường -> on_disconnect (GUI cần biết để dừng phiên)
+# --------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_on_disconnect_fires_once_when_engine_closes():
+    async with engine_server() as (host, port):
+        reasons: list[str] = []
+        async with LiveVoiceClient(host=host, port=port) as client:
+            client.on_disconnect = lambda why: reasons.append(why)
+            await client.start_session("en", "vi", "in")
+            await asyncio.wait_for(client.wait_ready(timeout=10), timeout=10)
+            # Đóng socket từ phía client nhưng giả lập engine cắt kết nối:
+            # _closing=False nên vòng nhận phải báo on_disconnect.
+            ws = client._ws
+            assert ws is not None
+            await ws.close()
+            for _ in range(100):
+                if reasons:
+                    break
+                await asyncio.sleep(0.02)
+        assert len(reasons) == 1, f"on_disconnect phải báo đúng 1 lần, nhận {reasons!r}"
+
+
+@pytest.mark.asyncio
+async def test_on_disconnect_silent_on_graceful_close():
+    async with engine_server() as (host, port):
+        reasons: list[str] = []
+        client = LiveVoiceClient(host=host, port=port)
+        client.on_disconnect = lambda why: reasons.append(why)
+        await client.connect()
+        await client.start_session("en", "vi", "in")
+        await asyncio.wait_for(client.wait_ready(timeout=10), timeout=10)
+        await client.stop()  # close() chủ động: _closing=True, không báo
+        await asyncio.sleep(0.2)
+        assert reasons == [], f"close() chủ động không được báo on_disconnect: {reasons!r}"
+
+
+# --------------------------------------------------------------------------
 # Test đóng gói frame (không cần mạng)
 # --------------------------------------------------------------------------
 @pytest.mark.asyncio

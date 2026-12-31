@@ -14,10 +14,11 @@ class InstallWindowsTest(unittest.TestCase):
         self.assertIn("models/opus-ct2/en-vi/model.bin", lock)
         self.assertIn("models/piper/vi_VN-vais1000-medium.onnx", lock)
 
-    def test_lock_has_26_unique_assets(self):
+    def test_lock_has_30_unique_assets(self):
         import json
         data = json.loads(win.LOCK.read_text(encoding="utf-8"))
-        self.assertEqual(len(data), 26)
+        core = {k: v for k, v in data.items() if v.get("group", "core") == "core"}
+        self.assertEqual(len(core), 30)
         self.assertEqual(len(data), len(set(data)))
         for name, item in data.items():
             self.assertTrue(name.startswith("models/"), name)

@@ -344,3 +344,27 @@ def test_default_topology_still_rejects_custom_buses(monkeypatch):
                            local_lang="vi", remote_lang="en", port=8767)
     with pytest.raises(bridge.BridgeError):
         bridge.validate(sd, sd.query_devices(), args)
+
+
+def test_default_topology_accepts_livevoice_virtual_cables(monkeypatch):
+    devices = [_dev("Microphone (USB)", 1, 0), _dev("LiveVoice A Input", 0, 2),
+               _dev("LiveVoice B", 2, 0), _dev("Headphones (USB)", 0, 2)]
+    sd = SimpleNamespace(query_devices=lambda: devices, query_hostapis=lambda: [{"name": "MME"}],
+                         check_input_settings=lambda **kw: None,
+                         check_output_settings=lambda **kw: None)
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    args = SimpleNamespace(mic_in=0, cable_a_out=1, cable_b_in=2, headphones_out=3,
+                           local_lang="vi", remote_lang="en", port=8767, topology="cable-ab")
+    bridge.validate(sd, devices, args)
+
+
+def test_custom_topology_accepts_livevoice_virtual_cables(monkeypatch):
+    devices = [_dev("Microphone (USB)", 1, 0), _dev("LiveVoice A Input", 0, 2),
+               _dev("LiveVoice B", 2, 0), _dev("Headphones (USB)", 0, 2)]
+    sd = SimpleNamespace(query_devices=lambda: devices, query_hostapis=lambda: [{"name": "MME"}],
+                         check_input_settings=lambda **kw: None,
+                         check_output_settings=lambda **kw: None)
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    args = SimpleNamespace(mic_in=0, cable_a_out=1, cable_b_in=2, headphones_out=3,
+                           local_lang="vi", remote_lang="en", port=8767, topology="custom")
+    bridge.validate(sd, devices, args)

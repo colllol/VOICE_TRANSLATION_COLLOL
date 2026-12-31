@@ -16,6 +16,7 @@ Mọi lần hạ cấp được ghi lại trong `registry.fallbacks` để `/hea
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ..config import Settings
@@ -35,6 +36,9 @@ NLLB_DEFAULT_MODEL = "facebook/nllb-200-distilled-600M"
 class ProviderRegistry:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self.tts_provider: str = settings.tts_provider
+        self.tts_voice: str = settings.tts_voice
+        self.tts_voice_out: str = settings.tts_voice_out
         self.fallbacks: list[str] = []
         self._set: ProviderSet | None = None
         # Được gán khi bật route model riêng cho tiếng Việt; lỗi nạp model này chỉ xảy ra
@@ -81,9 +85,21 @@ class ProviderRegistry:
                 )
                 vi_model = self.settings.effective_asr_model_vi()
                 en_model = self.settings.effective_asr_model_en()
-                if not vi_model and not en_model:
+                vi_provider = None
+                if self.settings.asr_vi_tinyasr:
+                    try:
+                        from .tinyasr_vi import TinyAsrVi
+
+                        vi_provider = TinyAsrVi(
+                            dll_path=self.settings.asr_vi_tinyasr_dll,
+                            model_path=self.settings.asr_vi_tinyasr_model,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - thiếu DLL/model thì giữ model cũ
+                        self.fallbacks.append(f"tinyasr -> {vi_model or general_model} ({exc})")
+                        log.warning("tinyasr unavailable, fallback to %s: %s", vi_model or general_model, exc)
+                if vi_provider is None and not vi_model and not en_model:
                     return general
-                if vi_model == general_model and en_model == general_model:
+                if vi_provider is None and vi_model == general_model and en_model == general_model:
                     return general
                 # Model riêng được nạp lười nên phiên không dùng ngôn ngữ đó không
                 # phải trả giá. Tiếng Anh chỉ route khi cấu hình tường minh: mô hình
@@ -94,6 +110,7 @@ class ProviderRegistry:
                     compute_type=self.settings.asr_compute_type,
                     beam_size=self.settings.asr_beam_size_vi,
                     en_model=en_model,
+                    vi_provider=vi_provider,
                 )
                 self._asr_router = routed
                 return routed
@@ -112,7 +129,8 @@ class ProviderRegistry:
             if not self.settings.allow_heavy or not self.settings.opus_ct2_dir:
                 return UnavailableProvider('mt', 'Chưa bật model OPUS CT2')  # type: ignore[return-value]
             return OpusCt2(self.settings.opus_ct2_dir, self.settings.effective_mt_max_new_tokens(),
-                           beam_size=self.settings.mt_beam_size)
+                           beam_size=self.settings.mt_beam_size,
+                           extra_pairs=self.settings.opus_extra_pairs)
         # OPUS-MT đứng đầu: nhỏ, nhanh (~0.25–0.4 s/câu) và chất lượng en↔vi tốt
         # trên CPU không GPU.
         # NLLB đã ra khỏi chuỗi mặc định (2026-12-13): giấy phép cc-by-nc-4.0, tức
@@ -169,11 +187,12 @@ class ProviderRegistry:
         return FakeMt()
 
     def _tts(self) -> Tts:
-        want = self.settings.tts_provider
+        want = self.tts_provider
         if want == "piper" or (self.settings.streaming and want == "auto"):
             from .piper_local import PiperLocal
 
-            return PiperLocal(self.settings.piper_en, self.settings.piper_vi)
+            return PiperLocal(self.settings.piper_en, self.settings.piper_vi,
+                              extra_voice_dir=self.settings.piper_voice_dir)
         if want in {"auto", "google"}:
             try:
                 # Import cục bộ cũng bắt được lỗi "thiếu key/thiếu gói" của GoogleTts.
@@ -200,6 +219,31 @@ class ProviderRegistry:
 
             return ToneTts()
         return FakeTts()
+
+    # -- tuỳ chọn theo phiên (từ `session.start`) ---------------------------
+    def apply_session(self, payload) -> None:
+        """Áp provider/giọng TTS cho phiên hiện tại; field rỗng quay về mặc định."""
+        prov = (getattr(payload, "ttsProvider", None) or "").strip() or self.settings.tts_provider
+        voice = (getattr(payload, "ttsVoice", None) or "").strip() or self.settings.tts_voice
+        voice_out = (getattr(payload, "ttsVoiceOut", None) or "").strip() or self.settings.tts_voice_out
+        changed = (prov != self.tts_provider or voice != self.tts_voice
+                   or voice_out != self.tts_voice_out)
+        self.tts_provider, self.tts_voice, self.tts_voice_out = prov, voice, voice_out
+        if changed:
+            self.reset()
+
+    def settings_for(self) -> Settings:
+        """Settings áp cho phiên hiện tại (giữ nguyên object gốc nếu không đổi)."""
+        if (self.tts_provider == self.settings.tts_provider
+                and self.tts_voice == self.settings.tts_voice
+                and self.tts_voice_out == self.settings.tts_voice_out):
+            return self.settings
+        return replace(
+            self.settings,
+            tts_provider=self.tts_provider,
+            tts_voice=self.tts_voice,
+            tts_voice_out=self.tts_voice_out,
+        )
 
     # -- tập hợp -----------------------------------------------------------
     def _hear(self):

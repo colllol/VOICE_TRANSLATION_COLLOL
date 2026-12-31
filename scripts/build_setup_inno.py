@@ -56,6 +56,17 @@ APP_DIR = BUILD / "app"
 OUTPUT_DIR = BUILD / "output"
 APP_NAME = "LiveVoiceSetup-v3.0.0-win4-b1.exe"
 
+# Gói dev/test không dùng lúc chạy offline: pip (không cài gì thêm lúc chạy),
+# pytest/_pytest, pygments (chỉ pytest cần). Bỏ hẳn khỏi runtime đóng gói
+# giúp setup nhỏ hơn ~23 MB và giải nén nhanh hơn.
+PRUNE_SITE_PACKAGES = ("pip", "_pytest", "pytest", "pygments")
+# Thư mục ngôn ngữ thật sự không dùng (chỉ giữ vi/en/ko/de + cmn/yue cho
+# giọng zh/cmn nếu sau này bật): ru_dict 8.7 MB và hàng chục dict khác.
+# Tashkeel (ar) được giữ: piper_tts.voice import TashkeelDiacritizer ở top-level,
+# dù chỉ kích hoạt khi voice == "ar" — gỡ thư mục sẽ làm import chết.
+KEEP_ESPEAK_DICTS = {"vi_dict", "en_dict", "ko_dict", "de_dict", "cmn_dict", "yue_dict", "ar_dict"}
+PRUNE_PYPI_CACHE = ("__pycache__", ".mypy_cache")
+
 
 def find_iscc(explicit: str | None) -> Path | None:
     if explicit:
@@ -76,6 +87,29 @@ def find_iscc(explicit: str | None) -> Path | None:
     return Path(found) if found else None
 
 
+GROUP_COMPONENTS = {
+    "core": "core",
+    "zh": "langzh",
+    "ja": "langja",
+    "ko": "langko",
+    "de": "langde",
+    "opus-en-zh": "langzh",
+    "opus-en-ja": "langja",
+    "opus-en-ko": "langko",
+    "opus-en-de": "langde",
+    "piper-zh": "langzh",
+    "piper-ja": "langja",
+    "piper-ko": "langko",
+    "piper-de": "langde",
+}
+
+
+def model_component(item: dict) -> str:
+    """Component Inno của model theo khóa ``group`` trong lock (mặc định core)."""
+    g = str(item.get("group", "core") or "core")
+    return GROUP_COMPONENTS.get(g, g.replace("-", "").lower() or "core")
+
+
 def gen_includes(models_dir: Path | None) -> tuple[list[str], list[str]]:
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     code, files = [], []
@@ -84,10 +118,14 @@ def gen_includes(models_dir: Path | None) -> tuple[list[str], list[str]]:
         size = (models_dir / dest).stat().st_size if models_dir and (models_dir / dest).is_file() else 0
         d = dest.parent.as_posix()
         dd = d.replace("/", "\\")
-        code.append("  Add('{}', '{}', '{}', '{}', {});".format(item["url"], d, dest.name, item["sha256"], size))
+        comp = model_component(item)
+        code.append(
+            "  Add('{}', '{}', '{}', '{}', '{}', {});".format(item["url"], d, dest.name, item["sha256"], comp, size)
+        )
         files.append(
             'Source: "{code:GetCacheRoot}' + BS + dd + BS + dest.name + '"; '
-            'DestDir: "{app}' + BS + 'models' + BS + dd + '"; Flags: external ignoreversion'
+            'DestDir: "{app}' + BS + 'models' + BS + dd + '"; Flags: external ignoreversion; '
+            f"Components: {comp}"
         )
     return code, files
 
@@ -158,6 +196,21 @@ def _stage_pyside6(dst_sp: Path) -> None:
         shutil.copytree(src / name, target)
 
 
+def _prune_runtime_packages(sp: Path) -> None:
+    """Bỏ gói dev/test và dict espeak không dùng khỏi cây runtime đóng gói."""
+    for name in PRUNE_SITE_PACKAGES:
+        target = sp / name
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+    piper = sp / "piper_tts" / "espeak-ng-data"
+    if piper.is_dir():
+        for d in piper.iterdir():
+            # Thư mục *_dict (phần lớn 12 MB/19 MB) và voices/ của ngôn ngữ khác.
+            if d.is_file() and d.name not in KEEP_ESPEAK_DICTS and d.name.endswith("_dict"):
+                d.unlink()
+            elif d.is_dir() and d.name.endswith("_dict") and d.name not in KEEP_ESPEAK_DICTS:
+                shutil.rmtree(d, ignore_errors=True)
+
 def build_app_tree() -> None:
     """Dựng build-setup/app từ repo + embeddable + site-packages của .venv-windows."""
     venv_sp = ROOT / ".venv-windows" / "Lib" / "site-packages"
@@ -176,10 +229,19 @@ def build_app_tree() -> None:
     shutil.unpack_archive(embed_zip, runtime)
     (runtime / "Lib").mkdir(exist_ok=True)
     shutil.copytree(venv_sp, runtime / "Lib" / "site-packages")
+    # Gỡ bản livevoice_engine đã cài trong venv để {app}\livevoice_engine
+    # (bản mới nhất vừa đóng gói) là nguồn duy nhất khi chạy từ {app}.
+    for stale in (runtime / "Lib" / "site-packages" / "livevoice_engine",
+                  runtime / "Lib" / "site-packages" / "livevoice_engine-3.0.0.dev1.dist-info"):
+        if stale.exists():
+            shutil.rmtree(stale)
     shutil.copytree(ROOT / "engine" / "livevoice_engine", APP_DIR / "livevoice_engine")
     shutil.copy(ROOT / "engine" / "run_v3.py", APP_DIR / "run_v3.py")
-    shutil.copytree(ROOT / "scripts", APP_DIR / "scripts")
-    shutil.copytree(ROOT / "docs", APP_DIR / "docs")
+    # Không copy nguyên scripts/ và docs/ (chứa test, tài liệu nội bộ):
+    # launcher/model_manager chỉ cần đúng file manifest windows-models.json.
+    (APP_DIR / "scripts").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "scripts" / "windows-models.json",
+                 APP_DIR / "scripts" / "windows-models.json")
     shutil.copy(ROOT / "THIRD-PARTY-NOTICES.md", APP_DIR)
     shutil.copy(ROOT / "README.md", APP_DIR)
     shutil.copy(HERE / "windows_setup_launcher.py", APP_DIR)
@@ -187,15 +249,21 @@ def build_app_tree() -> None:
     shutil.copy(PACKAGING / "HUONG-DAN.txt", APP_DIR)
     shutil.copy(PACKAGING / "LiveVoice.ico", APP_DIR)
     shutil.copy(PACKAGING / "livevoice_gui.py", APP_DIR)
+    for module in ("summary_ai.py", "summary_export.py", "app_audio_routing.py", "wasapi_loopback.py", "model_manager.py"):
+        shutil.copy(PACKAGING / module, APP_DIR)
     _stage_pyside6(runtime / "Lib" / "site-packages")
+    _prune_runtime_packages(runtime / "Lib" / "site-packages")
     for cache in APP_DIR.rglob("__pycache__"):
         shutil.rmtree(cache, ignore_errors=True)
-    (runtime / "python314._pth").write_text("python314.zip\r\n.\r\nLib\\site-packages\r\n", encoding="ascii")
+    # Ghi newline="\n": trên Windows text mode sẽ biến \r\n thành \r\r\n
+    # khiến các mục trong ._pth bị dính \r và mất khỏi sys.path.
+    (runtime / "python314._pth").write_text("python314.zip\n.\nLib\\site-packages\n", encoding="ascii", newline="\n")
     probe = subprocess.run(
         [str(runtime / "python.exe"), "-B", "-c",
+         "import sys; sys.path.insert(0, r'{}'); ".format(APP_DIR) +
          "import livevoice_engine, faster_whisper, ctranslate2, piper_tts, onnxruntime, sounddevice, av, PySide6; "
          "print('ALL IMPORTS OK', livevoice_engine.__version__, 'PySide6', PySide6.__version__)"],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=120, cwd=str(APP_DIR),
     )
     print(probe.stdout.strip())
     if probe.returncode != 0:

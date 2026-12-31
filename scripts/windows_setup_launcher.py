@@ -16,9 +16,33 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNTIME = HERE / "runtime"
+# python314._pth thêm runtime/ vào sys.path, không phải {app}; thêm {app}
+# để các module cạnh launcher (livevoice_gui, model_manager) import được
+# và {app}\livevoice_engine là bản engine duy nhất, mới nhất.
+APP = HERE
+if str(APP) not in sys.path:
+    sys.path.insert(0, str(APP))
 MODELS = HERE / "models"
 LOCK = HERE / "scripts" / "windows-models.json"
 PYTHON = RUNTIME / "python.exe"
+
+
+PAIR_FILES = ("source.spm", "target.spm", "shared_vocabulary.json", "config.json", "model.bin")
+
+
+def _pair_ready(folder: Path) -> bool:
+    return all((folder / f).is_file() for f in PAIR_FILES)
+
+
+def extra_opus_pairs() -> str:
+    """Cặp OPUS CT2 ngoài vi<->en đã tải đủ trên đĩa (sắp xếp ổn định)."""
+    root = MODELS / "opus-ct2"
+    found = []
+    if root.is_dir():
+        for folder in sorted(root.iterdir()):
+            if folder.is_dir() and "-" in folder.name and _pair_ready(folder):
+                found.append(folder.name)
+    return ",".join(found)
 
 
 def check_models() -> None:
@@ -33,12 +57,18 @@ def check_models() -> None:
             got = hashlib.file_digest(src, "sha256").hexdigest()
         if got != item["sha256"]:
             bad.append(rel)
-    if missing or bad:
+    # Chỉ model lõi (group core) là bắt buộc; model ngôn ngữ tùy chọn
+    # (zh/ja/ko/de) được chọn qua checkbox ở Cài đặt nên thiếu không chặn khởi động.
+    core = {k: v for k, v in lock.items() if v.get("group", "core") == "core"}
+    core_missing = [r for r in missing if r in core]
+    core_bad = [r for r in bad if r in core]
+    optional_missing = [r for r in missing if r not in core]
+    if core_missing or core_bad:
         raise SystemExit(
-            "Model chưa đủ hoặc sai SHA-256. Chạy lại LiveVoiceSetup.exe để tải lại;\n"
-            f"thiếu: {missing[:5]}, sai: {bad[:5]}"
+            "Model lõi chưa đủ hoặc sai SHA-256. Chạy lại LiveVoiceSetup.exe để tải lại;\n"
+            f"thiếu: {core_missing[:5]}, sai: {core_bad[:5]}"
         )
-    print(f"OK   {len(lock)} model đúng SHA-256")
+    print(f"OK   {len(core)} model lõi đúng SHA-256 ({len(optional_missing)} model tùy chọn chưa tải — dùng mục Cài đặt trong ứng dụng để cài thêm)")
 
 
 def main() -> int:
@@ -57,6 +87,12 @@ def main() -> int:
 
     env = os.environ.copy()
     env.update({
+        "LV_MT": "opus-ct2",
+        "LV_TTS": "piper",
+        "LV_ALLOW_HEAVY": "1",
+        "LV_STREAMING": "1",
+        "LV_OPUS_EXTRA_PAIRS": extra_opus_pairs(),
+        "LV_PIPER_VOICE_DIR": str(MODELS / "piper"),
         "LV_ASR_MODEL": str(MODELS / "asr-base"),
         "LV_ASR_MODEL_VI": str(MODELS / "asr-pho-tiny"),
         "LV_ASR_MODEL_EN": str(MODELS / "asr-tiny.en"),

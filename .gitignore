@@ -79,3 +79,6 @@ build-setup/
 .dsh-vision-toolkit/
 .thesis_work/
 graphify-out/
+
+# Build outputs
+engine/build/

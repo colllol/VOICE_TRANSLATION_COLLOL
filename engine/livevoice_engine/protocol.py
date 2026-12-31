@@ -53,6 +53,9 @@ class SessionStart(BaseModel):
     noiseSuppression: bool = False
     sampleRate: int = SAMPLE_RATE
     clientVersion: str = "2.0.0"
+    ttsProvider: str | None = None
+    ttsVoice: str | None = None
+    ttsVoiceOut: str | None = None
 
 
 class AudioFrame(BaseModel):

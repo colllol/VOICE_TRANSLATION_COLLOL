@@ -25,11 +25,13 @@ class InnoSetupBuildTest(unittest.TestCase):
         self.assertIn("if not WasSkipped then", self.iss)
         self.assertIn('Source: "..\\..\\build-setup\\app\\*"', self.iss)
 
-    def test_includes_cover_all_26_assets(self):
+    def test_includes_cover_all_30_assets(self):
         code, files = bsi.gen_includes(None)
-        self.assertEqual(len(self.lock), 26)
-        self.assertEqual(len(code), 26)
-        self.assertEqual(len(files), 26)
+        core = {k: v for k, v in self.lock.items() if v.get("group", "core") == "core"}
+        self.assertEqual(len(core), 30)
+        self.assertEqual(len(code), len(self.lock))
+        self.assertEqual(len(files), len(self.lock))
+        self.assertGreater(len(self.lock), 30)
         blob = "\n".join(code)
         for item in self.lock.values():
             self.assertIn(item["sha256"], blob)
@@ -62,6 +64,17 @@ class InnoSetupBuildTest(unittest.TestCase):
         self.assertIn("PrivilegesRequired=lowest", self.iss)
         self.assertIn("ArchitecturesAllowed=x64compatible", self.iss)
         self.assertIn("UninstallDelete", self.iss)
+
+
+    def test_runtime_prunes_dev_packages_and_unused_dicts(self):
+        src = (bsi.HERE / "build_setup_inno.py").read_text(encoding="utf-8")
+        self.assertIn('"pip", "_pytest", "pytest", "pygments"', src)
+        self.assertIn("_prune_runtime_packages", src)
+        self.assertIn('"vi_dict"', src)
+        self.assertIn("windows-models.json", src)
+        iss = self.iss
+        self.assertIn("Compression=lzma2", iss)
+        self.assertNotIn("ultra64", iss)
 
 
 if __name__ == "__main__":

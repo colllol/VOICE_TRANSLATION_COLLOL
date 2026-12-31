@@ -13,9 +13,18 @@ class OpusCt2:
     name = 'opus-ct2-int8'
     pairs = (('vi', 'en'), ('en', 'vi'))
 
-    def __init__(self, root: str | Path, max_new_tokens: int = 96, beam_size: int = 2):
+    def __init__(self, root: str | Path, max_new_tokens: int = 96, beam_size: int = 2,
+                 extra_pairs: str = ""):
         self.root = Path(root)
         self.limit = max_new_tokens
+        extra = []
+        for tok in (extra_pairs or "").replace(";", ",").split(","):
+            tok = tok.strip().lower()
+            if tok and "-" in tok:
+                a, b = tok.split("-", 1)
+                if (a, b) not in self.pairs:
+                    extra.append((a.strip(), b.strip()))
+        self.pairs = self.pairs + tuple(extra)
         # beam 2 so với greedy: vi_02 "scheduled" -> "has been moved", vi_03
         # "Send me a bill..." -> "Please send me a bill..." (đo trên 6 fixture,
         # chậm hơn ~10–20 ms/câu; xem docs/WINDOWS-V3.md mục vòng 4).
@@ -46,7 +55,7 @@ class OpusCt2:
     def translate(self, text: str, src_lang: str, tgt_lang: str) -> MtResult:
         pair = normalize(src_lang), normalize(tgt_lang)
         if pair not in self.pairs:
-            raise ProviderUnavailable(self.name, 'Chỉ hỗ trợ Việt ↔ Anh')
+            raise ProviderUnavailable(self.name, f'Chưa có cặp dịch {pair[0]}-{pair[1]}')
         if not text.strip():
             return MtResult('', src_lang, tgt_lang, 0)
         start = time.perf_counter()

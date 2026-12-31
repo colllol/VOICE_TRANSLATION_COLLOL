@@ -30,7 +30,7 @@ SILENCE = bytes(BYTES_PER_FRAME)
 # Chế độ --topology custom: hai bus ảo độc lập (VB-Cable A/B, Voicemeeter VAIO/AUX,
 # BlackHole…) cho ứng dụng khác ngoài Telegram. Bất kỳ tên bus nào cũng được miễn là
 # thiết bị ảo và hai bus khác nhau theo tên đã chuẩn hoá — không dựa vào ID hay API.
-VIRTUAL_BUS = re.compile(r"\b(vb-?cable|vb-?audio|virtual cable|voicemeeter|blackhole|virtual\s+(in|out|bus|mic|speaker|cable))\b")
+VIRTUAL_BUS = re.compile(r"\b(vb-?cable|vb-?audio|livevoice|virtual cable|voicemeeter|blackhole|virtual\s+(in|out|bus|mic|speaker|cable))\b")
 BANNED_MIC_EARS = (r"cable|virtual|loopback|stereo mix|mapper|primary|monitor|"
                    r"voicemeeter|speaker|\bloa\b")
 
@@ -56,8 +56,10 @@ def validate(sd, devices, args):
     mic, cable_a, cable_b, ears = (devices[i]["name"].casefold() for i in ids)
     if topology == "cable-ab":
         # Không suy đoán theo ID: Windows liệt kê cùng một cáp dưới nhiều host API.
-        if not (re.match(r"^cable[- ]a input\b", cable_a) and re.match(r"^cable[- ]b output\b", cable_b)):
-            raise BridgeError("Phải phát vào CABLE-A Input và thu từ CABLE-B Output.")
+        cable_ab_match = (re.match(r"^cable[- ]a input\b", cable_a) and re.match(r"^cable[- ]b output\b", cable_b))
+        livevoice_match = (re.match(r"^livevoice a input\b", cable_a) and re.match(r"^livevoice b\b", cable_b))
+        if not (cable_ab_match or livevoice_match):
+            raise BridgeError("Phải phát vào CABLE-A Input (VB-CABLE A+B) hoặc LiveVoice A Input (LiveVoice Virtual Cables) và thu từ CABLE-B Output hoặc LiveVoice B.")
         if (not re.search(r"\b(mic|microphone|headset)\b", mic)
                 or not re.search(r"\b(headphones?|headset|earphones?|tai nghe)\b", ears)
                 or re.search(r"cable|virtual|loopback|stereo mix|mapper|primary|monitor|voicemeeter|speaker|\bloa\b",
@@ -181,7 +183,8 @@ def check_ready(msg, sid):
         raise BridgeError("Thiếu thông tin provider cục bộ hoặc có provider bổ sung (hear).")
     model = r"(?:[A-Za-z]:)?[\w./\\ -]+"
     if not (engine["vad"] in ("silero-vad", "energy-vad")
-            and (engine["asr"] == "moonshine" or re.fullmatch(rf"faster-whisper:{model}(?:\|vi:{model})?(?:\|en:{model})?", engine["asr"]))
+            and (engine["asr"] == "moonshine" or re.fullmatch(
+                rf"faster-whisper:{model}(?:\|vi:(?:{model}|tinyasr:vi))?(?:\|en:{model})?", engine["asr"]))
             and (engine["nmt"] in ("opus-mt", "opus-ct2-int8", "opus-mt|vi<->en:VietAI/envit5-translation")
                  or re.fullmatch(r"nllb:[\w.-]+", engine["nmt"]))
             and engine["tts"] == "piper-local"):

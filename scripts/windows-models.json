@@ -1,106 +1,485 @@
 {
-  "models/asr-base/model.bin": {
-    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin",
-    "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"
-  },
-  "models/asr-base/config.json": {
-    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json",
-    "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"
-  },
-  "models/asr-base/tokenizer.json": {
-    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json",
-    "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
-  },
-  "models/asr-base/vocabulary.txt": {
-    "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt",
-    "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
-  },
-  "models/asr-pho-tiny/model.bin": {
-    "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/model.bin",
-    "sha256": "3daa4af0fe988cc9dd7346e2c20386d38e6d55e94b39d4cdc7b90d6e7c644d71"
-  },
-  "models/asr-pho-tiny/config.json": {
-    "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/config.json",
-    "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8"
-  },
-  "models/asr-pho-tiny/vocabulary.json": {
-    "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/vocabulary.json",
-    "sha256": "5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47"
-  },
-  "models/asr-tiny.en/model.bin": {
-    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/model.bin",
-    "sha256": "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a"
-  },
-  "models/asr-tiny.en/config.json": {
-    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/config.json",
-    "sha256": "14b1b421a90349bc551b881461426b561a874049cb9e4c4864f2ca384f6a7cc5"
-  },
-  "models/asr-tiny.en/tokenizer.json": {
-    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/tokenizer.json",
-    "sha256": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df"
-  },
-  "models/asr-tiny.en/vocabulary.txt": {
-    "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/vocabulary.txt",
-    "sha256": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"
-  },
-  "models/opus-ct2/vi-en/model.bin": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/model.bin",
-    "sha256": "da0c1a36f92c9826f5ce28e01d9301e4cbbde47f2923ade0c030fc75e5b3d251"
-  },
-  "models/opus-ct2/vi-en/config.json": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/config.json",
-    "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8"
-  },
-  "models/opus-ct2/vi-en/shared_vocabulary.json": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/shared_vocabulary.json",
-    "sha256": "1a261fb75cbe05d3f184b74199aecb8c764859d1324dd3203f080f3c181b4db5"
-  },
-  "models/opus-ct2/vi-en/source.spm": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/source.spm",
-    "sha256": "9deb4f9e7bebd3876f4bf238a9eb52f2f95a1fba2210a4a8239167c55c15e67d"
-  },
-  "models/opus-ct2/vi-en/target.spm": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/target.spm",
-    "sha256": "629182070d11db929990c603779345a11743b749f6586f224829303fa979c138"
-  },
-  "models/opus-ct2/en-vi/model.bin": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/model.bin",
-    "sha256": "53a1d87fbcdfe1b95e51a8da90b673208895fc986507b68dcd4a8031ca54676c"
-  },
-  "models/opus-ct2/en-vi/config.json": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/config.json",
-    "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8"
-  },
-  "models/opus-ct2/en-vi/shared_vocabulary.json": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/shared_vocabulary.json",
-    "sha256": "5f2a279e57b170f567fb605bd44fb40f8ed22f73a06648eefa9b877831e95a3e"
-  },
-  "models/opus-ct2/en-vi/source.spm": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/source.spm",
-    "sha256": "fdd9ab486ca8ea060967105e30db7d8928729c78a67448711d2dd7c3153b37cd"
-  },
-  "models/opus-ct2/en-vi/target.spm": {
-    "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/target.spm",
-    "sha256": "fb8ad63c818f073c246952c91b2cb1f16aa30728bf51b5c179b8481bc0e20bb5"
-  },
-  "models/piper/en_US-ljspeech-medium.onnx": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
-    "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22"
-  },
-  "models/piper/en_US-ljspeech-medium.onnx.json": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json",
-    "sha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
-  },
-  "models/piper/vi_VN-vais1000-medium.onnx": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx",
-    "sha256": "0567643f67b8329a46b3f0b549befc58e1e7e21ef558677768068d23a41d8471"
-  },
-  "models/piper/vi_VN-vais1000-medium.onnx.json": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json",
-    "sha256": "19240ab1eb13e5eb9c7dd00f9d1de5db08ff88d591c5008cbd24f1a25f51e13a"
-  },
-  "models/vad/silero_vad.onnx": {
-    "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx",
-    "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
-  }
+ "models/asr-base/config.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a",
+  "size": 2309,
+  "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json"
+ },
+ "models/asr-base/model.bin": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+  "size": 145217532,
+  "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin"
+ },
+ "models/asr-base/tokenizer.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+  "size": 2203239,
+  "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json"
+ },
+ "models/asr-base/vocabulary.txt": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+  "size": 459861,
+  "url": "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt"
+ },
+ "models/asr-pho-tiny/config.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+  "size": 2249,
+  "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/config.json"
+ },
+ "models/asr-pho-tiny/model.bin": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "3daa4af0fe988cc9dd7346e2c20386d38e6d55e94b39d4cdc7b90d6e7c644d71",
+  "size": 151068880,
+  "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/model.bin"
+ },
+ "models/asr-pho-tiny/vocabulary.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47",
+  "size": 1068103,
+  "url": "https://huggingface.co/diepho/PhoWhisper-tiny-ct2/resolve/02117b5c13c566c10959c79da60db7747001852c/vocabulary.json"
+ },
+ "models/asr-tiny.en/config.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "14b1b421a90349bc551b881461426b561a874049cb9e4c4864f2ca384f6a7cc5",
+  "size": 2317,
+  "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/config.json"
+ },
+ "models/asr-tiny.en/model.bin": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a",
+  "size": 75537502,
+  "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/model.bin"
+ },
+ "models/asr-tiny.en/tokenizer.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
+  "size": 2128466,
+  "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/tokenizer.json"
+ },
+ "models/asr-tiny.en/vocabulary.txt": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf",
+  "size": 422309,
+  "url": "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/vocabulary.txt"
+ },
+ "models/opus-ct2/de-en/config.json": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "8f6496adfc930cbfecbe8281112197705c488fab47d34b4829b06d7f478909af",
+  "size": 223,
+  "url": "https://huggingface.co/cstr/opus-mt-de-en-ct2-int8/resolve/main/config.json"
+ },
+ "models/opus-ct2/de-en/model.bin": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "399ce16d36b721cd166fe973b31c1f1195b92af200665eccd9a7fc62263e02ec",
+  "size": 75979635,
+  "url": "https://huggingface.co/cstr/opus-mt-de-en-ct2-int8/resolve/main/model.bin"
+ },
+ "models/opus-ct2/de-en/shared_vocabulary.json": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "fa4c8d666c582ad39892a2ae5d4ded1b0ddde4b49dc784a7fcbd73940f9fa13e",
+  "size": 993828,
+  "url": "https://huggingface.co/cstr/opus-mt-de-en-ct2-int8/resolve/main/shared_vocabulary.json"
+ },
+ "models/opus-ct2/de-en/source.spm": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "bbd1f495eea99c8e21ae086d9146e0fa7b096c3dfdd9ba07ab8b631889df5c9b",
+  "size": 796845,
+  "url": "https://huggingface.co/cstr/opus-mt-de-en-ct2-int8/resolve/main/source.spm"
+ },
+ "models/opus-ct2/de-en/target.spm": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "678f2a1177d8389f67b66299762dcc4fc567e89b07e212ba91b0c56daecf47ce",
+  "size": 768489,
+  "url": "https://huggingface.co/cstr/opus-mt-de-en-ct2-int8/resolve/main/target.spm"
+ },
+ "models/opus-ct2/en-de/config.json": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "8f6496adfc930cbfecbe8281112197705c488fab47d34b4829b06d7f478909af",
+  "size": 223,
+  "url": "https://huggingface.co/cstr/opus-mt-en-de-ct2-int8/resolve/main/config.json"
+ },
+ "models/opus-ct2/en-de/model.bin": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "3cad348e65aa400a0fce83b2b89a876030092e108ebc5a824ac1def6c76957b2",
+  "size": 75979635,
+  "url": "https://huggingface.co/cstr/opus-mt-en-de-ct2-int8/resolve/main/model.bin"
+ },
+ "models/opus-ct2/en-de/shared_vocabulary.json": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "fa4c8d666c582ad39892a2ae5d4ded1b0ddde4b49dc784a7fcbd73940f9fa13e",
+  "size": 993828,
+  "url": "https://huggingface.co/cstr/opus-mt-en-de-ct2-int8/resolve/main/shared_vocabulary.json"
+ },
+ "models/opus-ct2/en-de/source.spm": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "678f2a1177d8389f67b66299762dcc4fc567e89b07e212ba91b0c56daecf47ce",
+  "size": 768489,
+  "url": "https://huggingface.co/cstr/opus-mt-en-de-ct2-int8/resolve/main/source.spm"
+ },
+ "models/opus-ct2/en-de/target.spm": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "bbd1f495eea99c8e21ae086d9146e0fa7b096c3dfdd9ba07ab8b631889df5c9b",
+  "size": 796845,
+  "url": "https://huggingface.co/cstr/opus-mt-en-de-ct2-int8/resolve/main/target.spm"
+ },
+ "models/opus-ct2/en-ja/config.json": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "8aea4e5df7a25e824bdeb73b97f969c56ef13e1cd6ff74cd64f886311099daa8",
+  "size": 287,
+  "url": "https://huggingface.co/sankity/opus-mt-en-ja-ct2-int8/resolve/main/config.json"
+ },
+ "models/opus-ct2/en-ja/model.bin": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "c414da06081a520f171120a9f6e76ad5b752d31abefb76925f4f9dee88188718",
+  "size": 79567635,
+  "url": "https://huggingface.co/sankity/opus-mt-en-ja-ct2-int8/resolve/main/model.bin"
+ },
+ "models/opus-ct2/en-ja/shared_vocabulary.json": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "c8e4ca67c1d501ec734ed5613ac3e829afb80632c10e4f1c3364a2cf46adc5e1",
+  "size": 1387549,
+  "url": "https://huggingface.co/sankity/opus-mt-en-ja-ct2-int8/resolve/main/shared_vocabulary.json"
+ },
+ "models/opus-ct2/en-ja/source.spm": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "e3fd0f2a618eaf9d0216d869b5904af7af2db87d2c561745f4cc21e363be4a75",
+  "size": 807923,
+  "url": "https://huggingface.co/sankity/opus-mt-en-ja-ct2-int8/resolve/main/source.spm"
+ },
+ "models/opus-ct2/en-ja/target.spm": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "c157a6b3846478cfbf2b1e2f652e6b62b6f0e9c667fda108ba8bf0ff67d75317",
+  "size": 834449,
+  "url": "https://huggingface.co/sankity/opus-mt-en-ja-ct2-int8/resolve/main/target.spm"
+ },
+ "models/opus-ct2/en-vi/config.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8",
+  "size": 189,
+  "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/config.json"
+ },
+ "models/opus-ct2/en-vi/model.bin": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "53a1d87fbcdfe1b95e51a8da90b673208895fc986507b68dcd4a8031ca54676c",
+  "size": 73683276,
+  "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/model.bin"
+ },
+ "models/opus-ct2/en-vi/shared_vocabulary.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "5f2a279e57b170f567fb605bd44fb40f8ed22f73a06648eefa9b877831e95a3e",
+  "size": 935068,
+  "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/shared_vocabulary.json"
+ },
+ "models/opus-ct2/en-vi/source.spm": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "fdd9ab486ca8ea060967105e30db7d8928729c78a67448711d2dd7c3153b37cd",
+  "size": 808612,
+  "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/source.spm"
+ },
+ "models/opus-ct2/en-vi/target.spm": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "fb8ad63c818f073c246952c91b2cb1f16aa30728bf51b5c179b8481bc0e20bb5",
+  "size": 756198,
+  "url": "https://huggingface.co/dekthedev/opus-mt-en-vi-ct2-int8/resolve/c22547827b876e8ee939d6a9363965e5c9f769e1/target.spm"
+ },
+ "models/opus-ct2/en-zh/config.json": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee",
+  "size": 233,
+  "url": "https://huggingface.co/Zoowr/opus-mt-en-zh-ct2-int8/resolve/main/config.json"
+ },
+ "models/opus-ct2/en-zh/model.bin": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "327584c20bb83c7e89d595bcfa30b6ef3771c10816f707e892c4bbb1f808a8fb",
+  "size": 79567635,
+  "url": "https://huggingface.co/Zoowr/opus-mt-en-zh-ct2-int8/resolve/main/model.bin"
+ },
+ "models/opus-ct2/en-zh/shared_vocabulary.json": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "4821251fdc0a6c9e889837b42427a90cb3240f71aef89681a5a6de525182a634",
+  "size": 1368888,
+  "url": "https://huggingface.co/Zoowr/opus-mt-en-zh-ct2-int8/resolve/main/shared_vocabulary.json"
+ },
+ "models/opus-ct2/en-zh/source.spm": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "5775ddc9e3ff2fae91554da56468ad35ff56edaba870fea74447bc7234bfdaa8",
+  "size": 806435,
+  "url": "https://huggingface.co/Zoowr/opus-mt-en-zh-ct2-int8/resolve/main/source.spm"
+ },
+ "models/opus-ct2/en-zh/target.spm": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "81dc94efa84e4025ef38d25d5d07429fe41e3eb29d44003f1db6fe98487b0052",
+  "size": 804600,
+  "url": "https://huggingface.co/Zoowr/opus-mt-en-zh-ct2-int8/resolve/main/target.spm"
+ },
+ "models/opus-ct2/ja-en/config.json": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "8aea4e5df7a25e824bdeb73b97f969c56ef13e1cd6ff74cd64f886311099daa8",
+  "size": 287,
+  "url": "https://huggingface.co/sankity/opus-mt-ja-en-ct2-int8/resolve/main/config.json"
+ },
+ "models/opus-ct2/ja-en/model.bin": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "94ea549b9aaca8b4899d8406f8323c1c558874534ba629659af9874c63bbdf63",
+  "size": 77339435,
+  "url": "https://huggingface.co/sankity/opus-mt-ja-en-ct2-int8/resolve/main/model.bin"
+ },
+ "models/opus-ct2/ja-en/shared_vocabulary.json": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "c6e7f9988e5fe15c59ed331ce2d7c3dd551e70add8efc09f839f5a48168da4d6",
+  "size": 1208862,
+  "url": "https://huggingface.co/sankity/opus-mt-ja-en-ct2-int8/resolve/main/shared_vocabulary.json"
+ },
+ "models/opus-ct2/ja-en/source.spm": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "d0b5c3b10b5959f056ff2c86e2f2356129242ff1fc72d3a4a34d6a8c0eee4e57",
+  "size": 781853,
+  "url": "https://huggingface.co/sankity/opus-mt-ja-en-ct2-int8/resolve/main/source.spm"
+ },
+ "models/opus-ct2/ja-en/target.spm": {
+  "group": "ja",
+  "lang": "ja",
+  "sha256": "35d89c704e270d441fade716a3931d49c43179400682edcca7f180694982a2f6",
+  "size": 801883,
+  "url": "https://huggingface.co/sankity/opus-mt-ja-en-ct2-int8/resolve/main/target.spm"
+ },
+ "models/opus-ct2/ko-en/config.json": {
+  "group": "ko",
+  "lang": "ko",
+  "sha256": "8f6496adfc930cbfecbe8281112197705c488fab47d34b4829b06d7f478909af",
+  "size": 223,
+  "url": "https://huggingface.co/jiangzhuo9357/opus-mt-ko-en-ct2/resolve/main/config.json"
+ },
+ "models/opus-ct2/ko-en/model.bin": {
+  "group": "ko",
+  "lang": "ko",
+  "sha256": "777822da53524112be3b198dfbe59026d4de04f68175d1ba1ddfd9d0361c4cca",
+  "size": 79567635,
+  "url": "https://huggingface.co/jiangzhuo9357/opus-mt-ko-en-ct2/resolve/main/model.bin"
+ },
+ "models/opus-ct2/ko-en/shared_vocabulary.json": {
+  "group": "ko",
+  "lang": "ko",
+  "sha256": "598510ee69f4cbdaeed42f5a583f0a1260b175199a277ef79b2504ffac1565de",
+  "size": 1405962,
+  "url": "https://huggingface.co/jiangzhuo9357/opus-mt-ko-en-ct2/resolve/main/shared_vocabulary.json"
+ },
+ "models/opus-ct2/ko-en/source.spm": {
+  "group": "ko",
+  "lang": "ko",
+  "sha256": "c9496f7c2be9aecb84c751ae9f35a875915dde8e3892f652a5c76811ab2a0f49",
+  "size": 841805,
+  "url": "https://huggingface.co/jiangzhuo9357/opus-mt-ko-en-ct2/resolve/main/source.spm"
+ },
+ "models/opus-ct2/ko-en/target.spm": {
+  "group": "ko",
+  "lang": "ko",
+  "sha256": "f1531ac8576fe64267dfca0dc33950a6e9a2d3fd9e05346558ad7ea5ee0e65bf",
+  "size": 813126,
+  "url": "https://huggingface.co/jiangzhuo9357/opus-mt-ko-en-ct2/resolve/main/target.spm"
+ },
+ "models/opus-ct2/vi-en/config.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "4244772990e30069563e3ddfb4ad6dc95bdfd2ac3de667ea8858c9b0a8433fa8",
+  "size": 189,
+  "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/config.json"
+ },
+ "models/opus-ct2/vi-en/model.bin": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "da0c1a36f92c9826f5ce28e01d9301e4cbbde47f2923ade0c030fc75e5b3d251",
+  "size": 73711356,
+  "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/model.bin"
+ },
+ "models/opus-ct2/vi-en/shared_vocabulary.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "1a261fb75cbe05d3f184b74199aecb8c764859d1324dd3203f080f3c181b4db5",
+  "size": 936003,
+  "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/shared_vocabulary.json"
+ },
+ "models/opus-ct2/vi-en/source.spm": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "9deb4f9e7bebd3876f4bf238a9eb52f2f95a1fba2210a4a8239167c55c15e67d",
+  "size": 756168,
+  "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/source.spm"
+ },
+ "models/opus-ct2/vi-en/target.spm": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "629182070d11db929990c603779345a11743b749f6586f224829303fa979c138",
+  "size": 808853,
+  "url": "https://huggingface.co/dekthedev/opus-mt-vi-en-ct2-int8/resolve/14a921f3c4b7238b2b49d247e53810f0f7c78236/target.spm"
+ },
+ "models/opus-ct2/zh-en/config.json": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "8aea4e5df7a25e824bdeb73b97f969c56ef13e1cd6ff74cd64f886311099daa8",
+  "size": 287,
+  "url": "https://huggingface.co/sankity/opus-mt-zh-en-ct2-int8/resolve/main/config.json"
+ },
+ "models/opus-ct2/zh-en/model.bin": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "e4955858cae9542bef37424a9b79720e3db2f32501fe62264c0cd3eac6319777",
+  "size": 79567635,
+  "url": "https://huggingface.co/sankity/opus-mt-zh-en-ct2-int8/resolve/main/model.bin"
+ },
+ "models/opus-ct2/zh-en/shared_vocabulary.json": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "acbf13516c56af2bb78ebdb770c2e4648fd8232ddd17af75298119cbfa7ee33d",
+  "size": 1303998,
+  "url": "https://huggingface.co/sankity/opus-mt-zh-en-ct2-int8/resolve/main/shared_vocabulary.json"
+ },
+ "models/opus-ct2/zh-en/source.spm": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "e27a3a1b539f4959ec72ea60e453f49156289f95d4e6000b29332efc45616203",
+  "size": 804677,
+  "url": "https://huggingface.co/sankity/opus-mt-zh-en-ct2-int8/resolve/main/source.spm"
+ },
+ "models/opus-ct2/zh-en/target.spm": {
+  "group": "zh",
+  "lang": "zh",
+  "sha256": "6a881f4717cd7265f53fea54fd3dc689c767c05338fac7a4590f3088cb2d7855",
+  "size": 806530,
+  "url": "https://huggingface.co/sankity/opus-mt-zh-en-ct2-int8/resolve/main/target.spm"
+ },
+ "models/piper/de_DE-thorsten-medium.onnx": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
+  "size": 63221984,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx"
+ },
+ "models/piper/de_DE-thorsten-medium.onnx.json": {
+  "group": "de",
+  "lang": "de",
+  "sha256": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9",
+  "size": 6455,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json"
+ },
+ "models/piper/en_US-ljspeech-medium.onnx": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
+  "size": 63531379,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx"
+ },
+ "models/piper/en_US-ljspeech-medium.onnx.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860",
+  "size": 4972,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json"
+ },
+ "models/piper/en_US-ryan-medium.onnx": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "33b53106e049f68a51f014e4fa10bf5a04e0f7d6668692dc05228cc4554c1d71",
+  "size": 63221984,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ryan/medium/en_US-ryan-medium.onnx"
+ },
+ "models/piper/en_US-ryan-medium.onnx.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "d29061675e660113d51f81650e922134d94cab750271f9ce2bcb05121f925a60",
+  "size": 6382,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ryan/medium/en_US-ryan-medium.onnx.json"
+ },
+ "models/piper/ko_KR-kss-medium.onnx": {
+  "group": "ko",
+  "lang": "ko",
+  "sha256": "4c734a734ae97d708ef94f147ad920d92b625a8a195b2c045ab3064c29ee0281",
+  "size": 63221984,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ko/ko_KR/kss/medium/ko_KR-kss-medium.onnx"
+ },
+ "models/piper/ko_KR-kss-medium.onnx.json": {
+  "group": "ko",
+  "lang": "ko",
+  "sha256": "e48e17b31111ab49e1f2f22cd93954fb0cfdd22a5df338673ef776fd4d4d6508",
+  "size": 6222,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ko/ko_KR/kss/medium/ko_KR-kss-medium.onnx.json"
+ },
+ "models/piper/vi_VN-vais1000-medium.onnx": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "0567643f67b8329a46b3f0b549befc58e1e7e21ef558677768068d23a41d8471",
+  "size": 63221984,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx"
+ },
+ "models/piper/vi_VN-vais1000-medium.onnx.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "19240ab1eb13e5eb9c7dd00f9d1de5db08ff88d591c5008cbd24f1a25f51e13a",
+  "size": 6197,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json"
+ },
+ "models/piper/vi_VN-vivos-x_low.onnx": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "6ab13374eb0862021a545befe7727aef59e16117f1c075aa9e0362237ecc98ae",
+  "size": 27789413,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vivos/x_low/vi_VN-vivos-x_low.onnx"
+ },
+ "models/piper/vi_VN-vivos-x_low.onnx.json": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "9dc373d69b0e4f39d864cb8ac9fe42cee49817a0f02d831e57a9ce6e944e234a",
+  "size": 5592,
+  "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/vi/vi_VN/vivos/x_low/vi_VN-vivos-x_low.onnx.json"
+ },
+ "models/vad/silero_vad.onnx": {
+  "group": "core",
+  "lang": "vi-en",
+  "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+  "size": 2204103,
+  "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx"
+ }
 }

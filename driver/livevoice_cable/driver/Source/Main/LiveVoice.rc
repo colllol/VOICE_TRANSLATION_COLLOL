@@ -1,0 +1,45 @@
+/*++
+
+LiveVoice Virtual Cables: version information of livevoice.sys.
+
+Derived from Splitter (MIT, (c) the BananaSplit authors); parts from
+Microsoft's SimpleAudioSample (MS-PL, see LICENSE-MS-PL.txt).
+
+Keep LIVEVOICE_VERSION_* in step with DriverVer in LiveVoice.inx and with
+VERSION.
+
+--*/
+
+#include <windows.h>
+
+#define LIVEVOICE_VERSION_BIN        0,3,3,0
+#define LIVEVOICE_VERSION_STR        "0.3.3.0"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION    LIVEVOICE_VERSION_BIN
+ PRODUCTVERSION LIVEVOICE_VERSION_BIN
+ FILEFLAGSMASK  VS_FFI_FILEFLAGSMASK
+ FILEFLAGS      0
+ FILEOS         VOS_NT_WINDOWS32
+ FILETYPE       VFT_DRV
+ FILESUBTYPE    VFT2_DRV_SOUND
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "LiveVoice"
+            VALUE "FileDescription",  "LiveVoice Virtual Cables audio driver"
+            VALUE "FileVersion",      LIVEVOICE_VERSION_STR
+            VALUE "InternalName",     "livevoice.sys"
+            VALUE "LegalCopyright",   "MIT licence; parts (c) Microsoft Corporation, MS-PL"
+            VALUE "OriginalFilename", "livevoice.sys"
+            VALUE "ProductName",      "LiveVoice Virtual Cables"
+            VALUE "ProductVersion",   LIVEVOICE_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

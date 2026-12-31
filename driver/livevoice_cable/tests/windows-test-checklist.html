@@ -1,0 +1,11 @@
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>LiveVoice Virtual Cables — checklist kiểm chứng</title></head><body>
+<h1>LiveVoice Virtual Cables — checklist kiểm chứng</h1>
+<p>Driver riêng của LiveVoice (2 bus A/B), derived from Splitter (MIT) / Microsoft SimpleAudioSample (MS-PL). Chi tiết xem <code>../README.md</code> và <code>../BANANASPLIT-CHANGES.md</code>.</p>
+<ul>
+<li>[ ] Build bằng <code>pwsh -File build.ps1</code> (VS2022 C++ + Spectre + nuget.exe) ra <code>dist/livevoice-*-windows-x64.zip</code> không lỗi, InfVerif đạt.</li>
+<li>[ ] PC bật test-signing + tắt Secure Boot (chỉ cho bản test-signed).</li>
+<li>[ ] <code>install.cmd</code> chạy xong, 4 endpoint xuất hiện: LiveVoice A Input / LiveVoice A / LiveVoice B Input / LiveVoice B.</li>
+<li>[ ] Phát vào LiveVoice A Input, thu từ LiveVoice A nghe được; phát vào LiveVoice B Input, thu từ LiveVoice B nghe được.</li>
+<li>[ ] LiveVoice (topology cable-ab/custom) tự nhận đúng 2 bus, chạy phiên mic 2 chiều.</li>
+<li>[ ] <code>uninstall.cmd</code> gỡ sạch device + driver package + test certificate.</li>
+</ul></body></html>

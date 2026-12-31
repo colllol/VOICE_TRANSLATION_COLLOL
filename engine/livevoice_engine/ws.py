@@ -64,12 +64,13 @@ async def handle_session(
                         sender = None
                     await session.stop()
                 try:
+                    registry.apply_session(message)
                     providers = registry.get()
                 except Exception as exc:  # noqa: BLE001
                     log.exception("khởi tạo provider lỗi")
                     await ws.send_json(error(ERR_INTERNAL, f"provider: {exc}"))
                     continue
-                session = Session(message, providers, settings, store)
+                session = Session(message, providers, registry.settings_for(), store)
                 sender = asyncio.create_task(pump(), name=f"pump-{message.sessionId}")
                 await session.start()
 

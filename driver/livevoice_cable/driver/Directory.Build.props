@@ -1,0 +1,15 @@
+<Project>
+  <!-- The WDK and SDK from NuGet (see packages.config), for every project in
+       LiveVoice.sln. Paths are relative to this file. -->
+  <Import Project="packages\Microsoft.Windows.WDK.x64.10.0.28000.2526\build\native\Microsoft.Windows.WDK.x64.props" Condition="Exists('packages\Microsoft.Windows.WDK.x64.10.0.28000.2526\build\native\Microsoft.Windows.WDK.x64.props') and '$(Platform)' == 'x64'" />
+  <Import Project="packages\Microsoft.Windows.SDK.CPP.x64.10.0.28000.2526\build\native\Microsoft.Windows.SDK.cpp.x64.props" Condition="Exists('packages\Microsoft.Windows.SDK.CPP.x64.10.0.28000.2526\build\native\Microsoft.Windows.SDK.cpp.x64.props') and '$(Platform)' == 'x64'" />
+  <Import Project="packages\Microsoft.Windows.SDK.CPP.10.0.28000.2526\build\native\Microsoft.Windows.SDK.cpp.props" Condition="Exists('packages\Microsoft.Windows.SDK.CPP.10.0.28000.2526\build\native\Microsoft.Windows.SDK.cpp.props')" />
+
+  <!-- The driver version stamped into livevoice.inf (DriverVer). Keep in step
+       with VERSION and Source/Main/LiveVoice.rc. -->
+  <ItemDefinitionGroup>
+    <Inf>
+      <TimeStamp>0.3.3.0</TimeStamp>
+    </Inf>
+  </ItemDefinitionGroup>
+</Project>

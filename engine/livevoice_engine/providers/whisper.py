@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from .base import AsrResult, ProviderUnavailable
+from .base import Asr, AsrResult, ProviderUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -152,19 +152,23 @@ class LanguageRoutedAsr:
         beam_size: int = 1,
         en_model: str = "",
         en_beam_size: int = 1,
+        vi_provider: Asr | None = None,
     ) -> None:
         self._general = general
         self._spec = (vi_model, compute_type, device, download_root, beam_size)
         self._en_spec = (en_model.strip(), compute_type, device, download_root, en_beam_size)
-        self._vi: FasterWhisperAsr | None = None
+        # Provider vi ngoài faster-whisper (ví dụ tinyasr): dùng sẵn thay vì nạp
+        # PhoenixWhisper; ``_vi`` giữ None để nạp lười như trước khi không có.
+        self._vi: Asr | None = vi_provider
         self._en: FasterWhisperAsr | None = None
         self.fallback_reason = ""
-        name = f"{general.name}|vi:{vi_model}" if vi_model else general.name
+        vi_label = vi_provider.name if vi_provider is not None else vi_model
+        name = f"{general.name}|vi:{vi_label}" if vi_label else general.name
         if self._en_spec[0]:
             name += f"|en:{self._en_spec[0]}"
         self.name = name
 
-    def _vi_asr(self) -> FasterWhisperAsr:
+    def _vi_asr(self) -> Asr:
         if self._vi is None:
             vi_model, compute_type, device, download_root, beam_size = self._spec
             self._vi = FasterWhisperAsr(
@@ -191,10 +195,10 @@ class LanguageRoutedAsr:
             )
         return self._en
 
-    def _pick(self, lang: str | None) -> FasterWhisperAsr:
+    def _pick(self, lang: str | None) -> Asr:
         """Chọn model theo mã ngôn ngữ nguồn; lỗi model riêng thì về model chung."""
         code = (lang or "").strip().lower().split("-", 1)[0]
-        if code == "vi" and self._spec[0]:
+        if code == "vi" and (self._spec[0] or self._vi is not None):
             try:
                 return self._vi_asr()
             except Exception as exc:  # noqa: BLE001 - model riêng hỏng thì vẫn dùng model chung
@@ -222,8 +226,12 @@ class LanguageRoutedAsr:
         self, pcm: bytes, sample_rate: int, lang: str | None
     ) -> tuple[list[tuple[float, str]], str]:
         target = self._pick(lang)
+        # Provider ngoài (tinyasr) không có transcribe_words: chữ tạm dùng model chung.
+        words_fn = getattr(target, "transcribe_words", None)
+        if words_fn is None:
+            return self._general.transcribe_words(pcm, sample_rate, lang)
         try:
-            return target.transcribe_words(pcm, sample_rate, lang)
+            return words_fn(pcm, sample_rate, lang)
         except Exception as exc:  # noqa: BLE001 - model riêng hỏng lúc chạy thì về model chung
             if target is self._general:
                 raise

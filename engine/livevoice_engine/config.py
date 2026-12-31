@@ -48,6 +48,9 @@ class Settings:
     streaming: bool = field(default_factory=lambda: _env_bool("LV_STREAMING", False))
     piper_en: str = field(default_factory=lambda: _env("LV_PIPER_EN", ""))
     piper_vi: str = field(default_factory=lambda: _env("LV_PIPER_VI", ""))
+    # Thư mục giọng Piper bổ sung (vd ko/de) tải ở bước chọn model của
+    # installer hoặc mục Cài đặt. Để trống = chỉ vi/en như trước.
+    piper_voice_dir: str = field(default_factory=lambda: _env("LV_PIPER_VOICE_DIR", ""))
     glossary_path: str = field(default_factory=lambda: _env("LV_GLOSSARY", ""))
     guard_voice: bool = field(default_factory=lambda: _env_bool("LV_GUARD_VOICE", True))
     # Provider riêng cho cặp vi<->en. ``envit5`` bọc provider MT hiện có và chỉ đổi hai
@@ -89,6 +92,14 @@ class Settings:
     # ("cuộc họp" -> "học"); beam=2 tốn thêm ~150/54 ms và trả lại đúng từ đầu. Beam=5
     # không tốt hơn beam=2 mà chậm hơn, nên 2 là mức đủ.
     asr_beam_size_vi: int = field(default_factory=lambda: _env_int("LV_ASR_BEAM_VI", 2))
+    # tinyasr (Rust, INT4, Apache-2.0) làm provider ASR riêng cho tiếng Việt.
+    # Đo trên 10 câu mic thật (2026-12-30): CER 0,1389 / median 590 ms so với
+    # 0,2680 / 570 ms của asr-pho-tiny (giảm 48,2% CER). Mặc định TẮT — cần bật
+    # tường minh và chỉ dùng khi đã có DLL + model vi.tzf trên máy, nên bản đã
+    # phát hành không đổi hành vi nếu thiếu asset.
+    asr_vi_tinyasr: bool = field(default_factory=lambda: _env_bool("LV_ASR_VI_TINYASR", False))
+    asr_vi_tinyasr_dll: str = field(default_factory=lambda: _env("LV_ASR_VI_TINYASR_DLL", ""))
+    asr_vi_tinyasr_model: str = field(default_factory=lambda: _env("LV_ASR_VI_TINYASR_MODEL", ""))
     # Optional latency profile. Empty keeps the accuracy-first defaults above.
     speed_profile: str = field(default_factory=lambda: _env("LV_SPEED_PROFILE", "").strip().lower())
 
@@ -142,6 +153,9 @@ class Settings:
     # cc-by-nc-4.0 (phi thương mại) nên không được nằm trong chuỗi dự phòng — xem
     # ADR-007 §2 và THIRD-PARTY-NOTICES.md.
     mt_model: str = field(default_factory=lambda: _env("LV_MT_MODEL", ""))
+    # Cặp dịch bổ sung qua OPUS CT2 (vd ``en-zh,zh-en,ja-en,...``) — mỗi cặp cần
+    # thư mục ``opus_ct2_dir/<pair>`` đủ 5 tệp. Để trống = chỉ vi<->en.
+    opus_extra_pairs: str = field(default_factory=lambda: _env("LV_OPUS_EXTRA_PAIRS", ""))
     tts_voice: str = field(default_factory=lambda: _env("LV_TTS_VOICE", ""))
     tts_voice_out: str = field(default_factory=lambda: _env("LV_TTS_VOICE_OUT", ""))
 
@@ -217,6 +231,12 @@ class Settings:
         """Audio-LLM path is on only when all three LV_HEAR_* are configured."""
         return bool(self.hear_base.strip() and self.hear_model.strip() and self.hear_key.strip())
 
+    def describe_asr_vi(self) -> str:
+        """Nhãn cấu hình nhánh ASR tiếng Việt cho `/health`."""
+        if self.asr_vi_tinyasr:
+            return "tinyasr:vi"
+        return self.effective_asr_model_vi() or "off"
+
     def describe(self) -> dict[str, str]:
         return {
             "vad": self.vad_provider,
@@ -225,7 +245,7 @@ class Settings:
             "tts": self.tts_provider,
             "budgetMs": str(self.budget_ms),
             "asrModel": self.effective_asr_model(),
-            "asrModelVi": self.effective_asr_model_vi() or "off",
+            "asrModelVi": self.describe_asr_vi(),
             "asrModelEn": self.effective_asr_model_en() or "off",
             "mtViEn": self.mt_vi_en or "off",
             "speedProfile": self.speed_profile or "off",

@@ -104,6 +104,7 @@ class LiveVoiceClient:
         self.on_tts_chunk: Callback | None = None
         self.on_metrics: Callback | None = None
         self.on_error: Callback | None = None
+        self.on_disconnect: Callback | None = None
         self.on_pong: Callback | None = None
         self.on_unknown: Callback | None = None
 
@@ -167,6 +168,9 @@ class LiveVoiceClient:
         noise_suppression: bool = False,
         client_version: str = "2.0.0",
         session_id: str | None = None,
+        tts_provider: str | None = None,
+        tts_voice: str | None = None,
+        tts_voice_out: str | None = None,
     ) -> str:
         """Gửi `session.start`, trả về `sessionId`."""
         if self._ws is None:
@@ -181,19 +185,24 @@ class LiveVoiceClient:
         self._t_ms = 0
         self._ready_event = asyncio.Event()
         self._ready_message = None
-        await self._send(
-            {
-                "type": "session.start",
-                "sessionId": self._session_id,
-                "sourceLang": source_lang,
-                "targetLang": target_lang,
-                "direction": direction,
-                "mode": mode,
-                "noiseSuppression": bool(noise_suppression),
-                "sampleRate": int(sample_rate),
-                "clientVersion": client_version,
-            }
-        )
+        payload: dict[str, Any] = {
+            "type": "session.start",
+            "sessionId": self._session_id,
+            "sourceLang": source_lang,
+            "targetLang": target_lang,
+            "direction": direction,
+            "mode": mode,
+            "noiseSuppression": bool(noise_suppression),
+            "sampleRate": int(sample_rate),
+            "clientVersion": client_version,
+        }
+        if tts_provider:
+            payload["ttsProvider"] = str(tts_provider).strip()
+        if tts_voice:
+            payload["ttsVoice"] = str(tts_voice).strip()
+        if tts_voice_out:
+            payload["ttsVoiceOut"] = str(tts_voice_out).strip()
+        await self._send(payload)
         return self._session_id
 
     async def wait_ready(self, timeout: float | None = None) -> dict[str, Any] | None:
@@ -273,16 +282,27 @@ class LiveVoiceClient:
 
     async def _recv_loop(self) -> None:
         assert self._ws is not None
+        reason: str | None = None
         try:
             async for raw in self._ws:
                 self.messages_received += 1
                 await self._dispatch(raw)
+            if not self._closing:
+                reason = "engine đóng kết nối"
         except asyncio.CancelledError:
             raise
         except websockets.ConnectionClosed:
             log.info("engine đóng kết nối")
-        except Exception:  # noqa: BLE001
+            if not self._closing:
+                reason = "engine đóng kết nối"
+        except Exception as exc:  # noqa: BLE001
             log.exception("vòng nhận lỗi")
+            if not self._closing:
+                reason = f"vòng nhận lỗi: {exc}"
+        if reason is not None and not self._closing:
+            # Chỉ báo một lần khi đóng bất thường (không phải do close()/stop()).
+            self._ws = None
+            await self._invoke(self.on_disconnect, reason)
 
     async def _dispatch(self, raw: str | bytes) -> None:
         if isinstance(raw, bytes):

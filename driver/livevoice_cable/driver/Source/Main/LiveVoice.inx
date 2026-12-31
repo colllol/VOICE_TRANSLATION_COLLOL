@@ -1,0 +1,282 @@
+;
+; LiveVoice Virtual Cables: two virtual cables (bus A and bus B) for the
+; LiveVoice voice-translation app.
+;
+; Cable A: "LiveVoice A Input" (a playback device LiveVoice plays its
+; translation into) and "LiveVoice A" (a recording device: an app picks it
+; as its microphone and hears the translation).
+; Cable B: "LiveVoice B Input" (a playback device an app plays into) and
+; "LiveVoice B" (a recording device LiveVoice records to translate).
+;
+; Derived from Splitter by LudaLunizz (MIT) / BananaSplit virtual cables,
+; itself derived from SimpleAudioSample.inx of Microsoft's
+; Windows-driver-samples (Copyright (c) Microsoft Corporation, MS-PL; see
+; LICENSE-MS-PL.txt).
+; This file is a template: stampinf fills in $ARCH$ and $KMDFVERSION$ at
+; build time. Keep the KSNAME_* strings in step with Filters\minipairs.h and
+; the *NameGUID strings with Inc\endpoints.h.
+;
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = MEDIA
+Provider    = %ProviderName%
+ClassGUID   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+DriverVer   = 12/19/2026,0.3.3.0
+CatalogFile = livevoice.cat
+PnpLockDown = 1
+
+[SourceDisksNames]
+222 = %DiskName%,"",222
+
+[SourceDisksFiles]
+livevoice.sys = 222
+
+[Manufacturer]
+%MfgName% = LIVEVOICE,NT$ARCH$.10.0...19041
+
+; Windows 10 2004 (build 19041) and later.
+[LIVEVOICE.NT$ARCH$.10.0...19041]
+%LIVEVOICE_SA.DeviceDesc% = LIVEVOICE_SA, ROOT\LiveVoice
+
+[DestinationDirs]
+LIVEVOICE_SA.CopyList = 13 ; 13 = Package's DriverStore directory
+
+;======================================================
+; LIVEVOICE_SA
+;======================================================
+[LIVEVOICE_SA.CopyList]
+livevoice.sys
+
+[LIVEVOICE_SA.AddReg]
+HKR,,AssociatedFilters,,"wdmaud,swmidi,redbook"
+HKR,,Driver,,livevoice.sys
+
+HKR,Drivers,SubClasses,,"wave,midi,mixer"
+
+HKR,Drivers\wave\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\midi\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+
+HKR,Drivers\wave\wdmaud.drv,Description,,%LIVEVOICE_SA.DeviceDesc%
+HKR,Drivers\mixer\wdmaud.drv,Description,,%LIVEVOICE_SA.DeviceDesc%
+
+; The endpoints' numbered names (see Inc\endpoints.h). KS looks for a pin's
+; name in the device's software key first (Windows 10 1809 and later), so
+; nothing outside HKR is written.
+
+HKR,MediaCategories\%Render1NameGUID%,Name,,%Render1Name%
+HKR,MediaCategories\%Render1NameGUID%,Display,1,00,00,00,00
+HKR,MediaCategories\%Capture1NameGUID%,Name,,%Capture1Name%
+HKR,MediaCategories\%Capture1NameGUID%,Display,1,00,00,00,00
+HKR,MediaCategories\%Render2NameGUID%,Name,,%Render2Name%
+HKR,MediaCategories\%Render2NameGUID%,Display,1,00,00,00,00
+HKR,MediaCategories\%Capture2NameGUID%,Name,,%Capture2Name%
+HKR,MediaCategories\%Capture2NameGUID%,Display,1,00,00,00,00
+
+;======================================================
+; render interfaces: cable 1
+;======================================================
+[LIVEVOICE.I.WaveRender1]
+AddReg = LIVEVOICE.I.WaveRender1.AddReg
+
+[LIVEVOICE.I.WaveRender1.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Render1Name%
+HKR,,DeviceDesc,,%Render1Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Render1Name%
+
+[LIVEVOICE.I.TopologyRender1]
+AddReg = LIVEVOICE.I.TopologyRender1.AddReg
+
+[LIVEVOICE.I.TopologyRender1.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Render1Name%
+HKR,,DeviceDesc,,%Render1Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Render1Name%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+; Opt in to pull (event-driven) mode.
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+;======================================================
+; render interfaces: cable 2
+;======================================================
+[LIVEVOICE.I.WaveRender2]
+AddReg = LIVEVOICE.I.WaveRender2.AddReg
+
+[LIVEVOICE.I.WaveRender2.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Render2Name%
+HKR,,DeviceDesc,,%Render2Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Render2Name%
+
+[LIVEVOICE.I.TopologyRender2]
+AddReg = LIVEVOICE.I.TopologyRender2.AddReg
+
+[LIVEVOICE.I.TopologyRender2.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Render2Name%
+HKR,,DeviceDesc,,%Render2Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Render2Name%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+; Opt in to pull (event-driven) mode.
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+;======================================================
+; render interfaces: cable 3
+;======================================================
+[LIVEVOICE.I.WaveCapture1]
+AddReg = LIVEVOICE.I.WaveCapture1.AddReg
+
+[LIVEVOICE.I.WaveCapture1.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Capture1Name%
+HKR,,DeviceDesc,,%Capture1Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Capture1Name%
+
+[LIVEVOICE.I.TopologyCapture1]
+AddReg = LIVEVOICE.I.TopologyCapture1.AddReg
+
+[LIVEVOICE.I.TopologyCapture1.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Capture1Name%
+HKR,,DeviceDesc,,%Capture1Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Capture1Name%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+; Opt in to pull (event-driven) mode.
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+;======================================================
+; capture interfaces: cable 2
+;======================================================
+[LIVEVOICE.I.WaveCapture2]
+AddReg = LIVEVOICE.I.WaveCapture2.AddReg
+
+[LIVEVOICE.I.WaveCapture2.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Capture2Name%
+HKR,,DeviceDesc,,%Capture2Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Capture2Name%
+
+[LIVEVOICE.I.TopologyCapture2]
+AddReg = LIVEVOICE.I.TopologyCapture2.AddReg
+
+[LIVEVOICE.I.TopologyCapture2.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Capture2Name%
+HKR,,DeviceDesc,,%Capture2Name%
+HKR,EP\0,%PKEY_AudioEndpoint_FriendlyName%,0x00010000,%Capture2Name%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+; Opt in to pull (event-driven) mode.
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+;======================================================
+; capture interfaces: cable 3
+;======================================================
+[LIVEVOICE_SA.NT]
+Include = ks.inf, wdmaudio.inf
+Needs   = KS.Registration, WDMAUDIO.Registration
+CopyFiles = LIVEVOICE_SA.CopyList
+AddReg  = LIVEVOICE_SA.AddReg
+
+[LIVEVOICE_SA.NT.Interfaces]
+; cable 1 (bus A): "LiveVoice A Input" (playback; LiveVoice plays here)
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_WaveRender1%,     LIVEVOICE.I.WaveRender1
+AddInterface = %KSCATEGORY_RENDER%,   %KSNAME_WaveRender1%,     LIVEVOICE.I.WaveRender1
+AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_WaveRender1%,     LIVEVOICE.I.WaveRender1
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_TopologyRender1%, LIVEVOICE.I.TopologyRender1
+AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_TopologyRender1%, LIVEVOICE.I.TopologyRender1
+; cable 1 (bus A): "LiveVoice A" (recording; an app records here)
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_WaveCapture1%,     LIVEVOICE.I.WaveCapture1
+AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_WaveCapture1%,     LIVEVOICE.I.WaveCapture1
+AddInterface = %KSCATEGORY_CAPTURE%,  %KSNAME_WaveCapture1%,     LIVEVOICE.I.WaveCapture1
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_TopologyCapture1%, LIVEVOICE.I.TopologyCapture1
+AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_TopologyCapture1%, LIVEVOICE.I.TopologyCapture1
+; cable 2 (bus B): "LiveVoice B Input" (playback; an app plays here)
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_WaveRender2%,     LIVEVOICE.I.WaveRender2
+AddInterface = %KSCATEGORY_RENDER%,   %KSNAME_WaveRender2%,     LIVEVOICE.I.WaveRender2
+AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_WaveRender2%,     LIVEVOICE.I.WaveRender2
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_TopologyRender2%, LIVEVOICE.I.TopologyRender2
+AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_TopologyRender2%, LIVEVOICE.I.TopologyRender2
+; cable 2 (bus B): "LiveVoice B" (recording; LiveVoice records here)
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_WaveCapture2%,     LIVEVOICE.I.WaveCapture2
+AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_WaveCapture2%,     LIVEVOICE.I.WaveCapture2
+AddInterface = %KSCATEGORY_CAPTURE%,  %KSNAME_WaveCapture2%,     LIVEVOICE.I.WaveCapture2
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_TopologyCapture2%, LIVEVOICE.I.TopologyCapture2
+AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_TopologyCapture2%, LIVEVOICE.I.TopologyCapture2
+
+[LIVEVOICE_SA.NT.Services]
+AddService = LiveVoice,0x00000002,LiveVoice_Service_Inst
+
+[LiveVoice_Service_Inst]
+DisplayName   = %LiveVoice.SvcDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\livevoice.sys
+
+[LIVEVOICE_SA.NT.HW]
+AddReg = AUDIOHW.AddReg
+
+[AUDIOHW.AddReg]
+; FILE_DEVICE_SOUND
+HKR,,DeviceType,0x10001,0x0000001D
+; SDDL_DEVOBJ_SYS_ALL_ADM_RWX_WORLD_RWX_RES_RWX
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GRGWGX;;;BA)(A;;GRGWGX;;;WD)(A;;GRGWGX;;;RC)"
+
+;======================================================
+; WDF
+;======================================================
+[LIVEVOICE_SA.NT.Wdf]
+KmdfService = LiveVoice, LIVEVOICE_SA_WdfSect
+[LIVEVOICE_SA_WdfSect]
+KmdfLibraryVersion = $KMDFVERSION$
+
+;======================================================
+; COMMON
+;======================================================
+[Strings]
+
+;Non-localizable
+
+KSNAME_WaveRender1="WaveRender1"
+KSNAME_TopologyRender1="TopologyRender1"
+KSNAME_WaveRender2="WaveRender2"
+KSNAME_TopologyRender2="TopologyRender2"
+KSNAME_WaveCapture1="WaveCapture1"
+KSNAME_TopologyCapture1="TopologyCapture1"
+KSNAME_WaveCapture2="WaveCapture2"
+KSNAME_TopologyCapture2="TopologyCapture2"
+
+Render1NameGUID="{B39E1D64-0A75-4682-C5F9-7142E8D036B1}"
+Render2NameGUID="{E85A6F13-2C49-4D97-B0E6-93F5271A6D08}"
+Capture1NameGUID="{7D0C52A8-94F6-4B31-9E02-61A8D73E5C40}"
+Capture2NameGUID="{19B84E57-678C-43F1-D2A5-40E9C6F8B172}"
+
+Proxy.CLSID="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_CAPTURE="{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_REALTIME ="{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
+KSCATEGORY_TOPOLOGY = "{DDA54A40-1E4C-11D1-A050-405705C10000}"
+
+KSNODETYPE_ANY   = "{00000000-0000-0000-0000-000000000000}"
+
+PKEY_AudioEndpoint_FriendlyName           = "{A45C254E-DF1C-4EFD-8020-67D146A850E0},2"
+PKEY_AudioEndpoint_Association               = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
+PKEY_AudioEndpoint_Supports_EventDriven_Mode = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"
+
+;Localizable
+
+ProviderName = "LiveVoice"
+MfgName      = "LiveVoice"
+DiskName     = "LiveVoice Driver Disk"
+
+LIVEVOICE_SA.DeviceDesc = "LiveVoice Virtual Cables"
+LiveVoice.SvcDesc       = "LiveVoice Virtual Cables"
+
+;; endpoint names: cable 1 = bus A, cable 2 = bus B
+Render1Name  = "LiveVoice A Input"
+Capture1Name = "LiveVoice A"
+Render2Name  = "LiveVoice B Input"
+Capture2Name = "LiveVoice B"
