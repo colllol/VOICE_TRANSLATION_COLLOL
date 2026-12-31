@@ -35,6 +35,7 @@ import com.livevoice.app.local.OfflineAssets
 import com.livevoice.app.local.PersonalSpeechSession
 import com.livevoice.app.local.PersonalVoice
 import com.livevoice.app.local.CaptureResampler
+import com.livevoice.app.local.PlaybackReadGuard
 import com.livevoice.app.local.GlossaryStore
 import com.livevoice.app.local.LocalSessionNotes
 import com.livevoice.app.local.OnDevicePipeline
@@ -572,7 +573,10 @@ class TranslationService : Service() {
         val record = openRecord() ?: return
         val prefs = getSharedPreferences("lv_prefs", MODE_PRIVATE)
         val protect = prefs.getBoolean("protectMic", true)
-        val segmenter = UtteranceSegmenter(silenceHangoverMs = 480, maxUtteranceMs = 6500)
+        // Dùng mặc định của UtteranceSegmenter (hangover 700 ms, max 24 s) như hai đường
+        // playback/remote. Bản lệch 480 ms/6500 ms tách câu tại khoảng ngập ngừng tự nhiên
+        // (500–650 ms) thành nhiều mảnh và cắt cưỡng bức câu dài giữa từ.
+        val segmenter = UtteranceSegmenter()
         var blocked = false
         val frame = ByteArray(BYTES_PER_FRAME)
         val floats = FloatArray(SAMPLES_PER_FRAME)
@@ -1014,6 +1018,10 @@ class TranslationService : Service() {
         // từng có tiếng; nếu bật lại mỗi lần im lâu (khoảng lặng giữa hai câu) thì cảnh báo
         // hiện mãi cạnh bản dịch đúng và người dùng tưởng app hỏng.
         var heardAudio = false
+        // Đọc lỗi liên tiếp: chờ như đường WS (check fail), nhưng không chết vòng thu im lặng.
+        // Lỗi tạm (-2 quay lại) có thể hồi phục, nhưng lỗi lặp + chưa từng có dữ liệu là tín hiệu
+        // phiên chia sẻ đã chết → báo lỗi một lần và dừng. Trước đây vòng lặp chờ 20 ms vô hạn.
+        val readGuard = PlaybackReadGuard()
         while (capturing) {
             val read = record.read(inBuf, 0, inBuf.size)
             if (read <= 0) {
@@ -1021,9 +1029,19 @@ class TranslationService : Service() {
                 // ERROR_* mãi mãi, và nếu không log thì app "chạy" mà im lặng tuyệt đối.
                 if (read != 0) Log.w(TAG, "playback read trả mã lỗi $read")
                 if (read == AudioRecord.ERROR_INVALID_OPERATION) break
+                if (read != 0 && readGuard.onReadError()) {
+                    Log.w(TAG, "playback: ${readGuard.consecutiveErrors} lần read lỗi liên tiếp, chưa có dữ liệu — dừng phiên")
+                    mainHandler.post {
+                        stopSession()
+                        SessionBus.setError(NO_CALL_AUDIO_NOTE)
+                        stopSelfUnlessInCall("lỗi nguồn âm thanh")
+                    }
+                    break
+                }
                 Thread.sleep(20)
                 continue
             }
+            readGuard.onReadOk()
             totalBytes += read
             val out = resampler.feed(inBuf, read)
             if (out.isEmpty()) continue
@@ -1036,6 +1054,7 @@ class TranslationService : Service() {
                 } else {
                     silentFrames = 0
                     heardAudio = true
+                    readGuard.onAudioHeard()
                 }
                 // Chỉ cảnh báo khi phiên này CHƯA từng có tiếng. Sau khi đã nghe được ít nhất
                 // một frame, im lặng chỉ là khoảng lặng giữa hai câu — không phải lỗi.

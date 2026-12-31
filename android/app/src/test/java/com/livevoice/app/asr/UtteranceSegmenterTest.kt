@@ -210,6 +210,26 @@ class UtteranceSegmenterTest {
         assertEquals(1, out.size)
     }
 
+    @Test
+    fun `ngap ngung 600ms khong cat cau voi mac dinh 700ms`() {
+        // Bản lệch 480/6500 từng đặt ở captureLoopLocal cắt câu tại 600 ms ngập ngừng tự
+        // nhiên (500–650 ms). Mặc định 700 ms phải gộp hai vế thành MỘT câu.
+        val seg = UtteranceSegmenter() // 700 ms hangover, 24 s max
+        val frames = List(25) { speech(1) to true } + List(30) { silence(1) to false } +
+            List(25) { speech(1) to true } + List(35) { silence(1) to false }
+        val out = feed(seg, frames)
+        assertEquals(1, out.size)
+        assertEquals(0, seg.droppedCount)
+    }
+
+    @Test
+    fun `cau noi lien tuc 10 giay khong bi cat cuong buc`() {
+        // maxUtteranceMs = 6500 từng cắt giữa từ ở câu ~7–10 s; mặc định 24 s giữ nguyên.
+        val seg = UtteranceSegmenter()
+        val out = feed(seg, List(500) { speech(1) to true } + List(35) { silence(1) to false })
+        assertEquals(1, out.size)
+    }
+
     /**
      * Lỗi thật đã xảy ra trên máy: service tái dùng **một** mảng float cho mọi frame
      * (để không cấp phát 50 lần/giây), nên nếu segmenter chỉ giữ tham chiếu thì cả câu
