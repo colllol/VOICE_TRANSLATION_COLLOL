@@ -54,7 +54,9 @@ class InnoSetupBuildTest(unittest.TestCase):
         self.assertIn('ap.add_argument("--engine"', launcher)
         self.assertIn("if not args.engine:", launcher)
         self.assertIn('Parameters: "--engine"', self.iss)
-        self.assertIn('"--engine", "--port"', gui_src)
+        self.assertIn('"--engine", "--hidden", "--port"', gui_src)
+        self.assertIn("CREATE_NO_WINDOW", gui_src)
+        self.assertIn("ENGINE_PYTHON = PYTHONW", launcher)
 
     def test_gui_included_in_setup(self):
         launcher = (bsi.HERE / "windows_setup_launcher.py").read_text(encoding="utf-8")

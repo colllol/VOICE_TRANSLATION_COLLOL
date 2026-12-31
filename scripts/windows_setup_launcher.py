@@ -25,6 +25,11 @@ if str(APP) not in sys.path:
 MODELS = HERE / "models"
 LOCK = HERE / "scripts" / "windows-models.json"
 PYTHON = RUNTIME / "python.exe"
+PYTHONW = RUNTIME / "pythonw.exe"
+# Engine chạy ngầm khi bấm "Chạy Engine" trong GUI: không mở thêm terminal.
+# Khi người dùng tự chạy LiveVoiceStart.bat --engine thì vẫn dùng python.exe
+# để thấy log trực tiếp như trước.
+ENGINE_PYTHON = PYTHONW if PYTHONW.is_file() else PYTHON
 
 
 PAIR_FILES = ("source.spm", "target.spm", "shared_vocabulary.json", "config.json", "model.bin")
@@ -78,7 +83,14 @@ def main() -> int:
     ap.add_argument("--check-only", action="store_true", help="chỉ kiểm model rồi thoát")
     ap.add_argument("--gui", action="store_true", help="mở giao diện cửa sổ PySide6 (mặc định)")
     ap.add_argument("--engine", action="store_true", help="chạy riêng engine trong terminal (chế độ cũ)")
+    ap.add_argument("--hidden", action="store_true", help="chạy engine ngầm, không tạo cửa sổ console")
     args = ap.parse_args()
+
+    # pythonw.exe không có stdout/stderr (None); print() sẽ ném AttributeError.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
     if not PYTHON.is_file():
         raise SystemExit(f"Không tìm thấy runtime Python nhúng: {PYTHON}")
@@ -91,24 +103,23 @@ def main() -> int:
             raise SystemExit(f"Không tìm thấy giao diện: {gui}")
         check_models()
         env = os.environ.copy()
-        env.update({
-            "LV_MT": "opus-ct2",
-            "LV_TTS": "piper",
-            "LV_ALLOW_HEAVY": "1",
-            "LV_STREAMING": "1",
-            "LV_OPUS_EXTRA_PAIRS": extra_opus_pairs(),
-            "LV_PIPER_VOICE_DIR": str(MODELS / "piper"),
-            "LV_ASR_MODEL": str(MODELS / "asr-base"),
-            "LV_ASR_MODEL_VI": str(MODELS / "asr-pho-tiny"),
-            "LV_ASR_MODEL_EN": str(MODELS / "asr-tiny.en"),
-            "LV_OPUS_CT2_DIR": str(MODELS / "opus-ct2"),
-            "LV_PIPER_EN": str(MODELS / "piper" / "en_US-ljspeech-medium.onnx"),
-            "LV_PIPER_VI": str(MODELS / "piper" / "vi_VN-vais1000-medium.onnx"),
-            "LV_VAD_ONNX": str(MODELS / "vad" / "silero_vad.onnx"),
-            "HF_HUB_OFFLINE": "1",
-            "TRANSFORMERS_OFFLINE": "1",
-            "QT_QPA_PLATFORM": "windows",
-        })
+        # Chỉ truyền biến mới khi người dùng chưa tự chọn (None = chưa có key).
+        env.setdefault("LV_MT", "opus-ct2")
+        env.setdefault("LV_TTS", "piper")
+        env.setdefault("LV_ALLOW_HEAVY", "1")
+        env.setdefault("LV_STREAMING", "1")
+        env.setdefault("LV_OPUS_EXTRA_PAIRS", extra_opus_pairs())
+        env.setdefault("LV_PIPER_VOICE_DIR", str(MODELS / "piper"))
+        env.setdefault("LV_ASR_MODEL", str(MODELS / "asr-base"))
+        env.setdefault("LV_ASR_MODEL_VI", str(MODELS / "asr-pho-tiny"))
+        env.setdefault("LV_ASR_MODEL_EN", str(MODELS / "asr-tiny.en"))
+        env.setdefault("LV_OPUS_CT2_DIR", str(MODELS / "opus-ct2"))
+        env.setdefault("LV_PIPER_EN", str(MODELS / "piper" / "en_US-ljspeech-medium.onnx"))
+        env.setdefault("LV_PIPER_VI", str(MODELS / "piper" / "vi_VN-vais1000-medium.onnx"))
+        env.setdefault("LV_VAD_ONNX", str(MODELS / "vad" / "silero_vad.onnx"))
+        env.setdefault("HF_HUB_OFFLINE", "1")
+        env.setdefault("TRANSFORMERS_OFFLINE", "1")
+        env["QT_QPA_PLATFORM"] = "windows"
         cmd = [str(PYTHON), "-B", str(gui), "--host", args.host, "--port", str(args.port)]
         print("Chạy giao diện: " + " ".join(cmd))
         return subprocess.call(cmd, cwd=str(HERE), env=env)
@@ -143,8 +154,9 @@ def main() -> int:
         cmd = [str(PYTHON), "-B", str(gui), "--host", args.host, "--port", str(args.port)]
         print("Chạy giao diện: " + " ".join(cmd))
         return subprocess.call(cmd, cwd=str(HERE), env=env)
+    engine_python = ENGINE_PYTHON if args.hidden else PYTHON
     cmd = [
-        str(PYTHON), "-B", str(HERE / "run_v3.py"),
+        str(engine_python), "-B", str(HERE / "run_v3.py"),
         "--models", str(MODELS),
         "--opus-ct2", str(MODELS / "opus-ct2"),
         "--host", args.host,
@@ -152,6 +164,22 @@ def main() -> int:
     ]
     print("Chạy engine: " + " ".join(cmd))
     print(f"Kiểm tra: curl http://{args.host}:{args.port}/health")
+    if args.hidden:
+        # pythonw (GUI-subsystem) kế thừa stdout/stderr qua chuỗi
+        # cmd.exe -> launcher dễ nhận handle không hợp lệ và chết lặng
+        # không log. Cho engine ghi log riêng vào file: handle mới do
+        # chính launcher mở nên hợp lệ, đồng thời tra lỗi được khi chạy ngầm.
+        log_path = (
+            Path(os.environ.get("LOCALAPPDATA", str(HERE)))
+            / "LiveVoice V3" / "logs" / "engine.log"
+        )
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_path, "a", encoding="utf-8", errors="replace") as log:
+                print(f"Ghi log engine ngầm: {log_path}")
+                return subprocess.call(cmd, cwd=str(HERE), env=env, stdout=log, stderr=log)
+        except OSError:
+            return subprocess.call(cmd, cwd=str(HERE), env=env)
     return subprocess.call(cmd, cwd=str(HERE), env=env)
 
 

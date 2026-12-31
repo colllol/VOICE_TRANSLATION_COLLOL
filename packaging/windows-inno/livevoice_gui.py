@@ -337,16 +337,82 @@ class LiquidBackdrop(QWidget):
     def palette_id(self) -> str:
         return self._palette_id
 
+    @staticmethod
+    def _make_background(width: int, height: int, palette_id: str, phase: float = 0.0):
+        """Vẽ nền tĩnh một lần vào QPixmap (gradient + 3 quầng + shimmer).
+
+        Tránh vẽ lại 3 QRadialGradient lớn và QLinearGradient mỗi lần
+        ``paintEvent``: trước đây shimmer 25 FPS bắt toàn bộ cửa sổ vẽ lại
+        nền bằng CPU, là nguồn chính gây lag/đơ trên máy yếu.
+        """
+        from PySide6.QtGui import QPixmap
+
+        pix = QPixmap(max(1, width), max(1, height))
+        pix.fill(Qt.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        w, h = max(1, width), max(1, height)
+        c = LIQUID_PALETTES.get(palette_id, LIQUID_PALETTES["sky"])
+        grad = QLinearGradient(0, 0, w, h)
+        grad.setColorAt(0.0, QColor(c["top"]))
+        grad.setColorAt(0.48, QColor(c["mid"]))
+        grad.setColorAt(1.0, QColor(c["bottom"]))
+        painter.fillRect(0, 0, w, h, grad)
+        painter.setPen(Qt.NoPen)
+        sway = math.sin(phase * math.tau) * w * 0.025
+        for cx, cy, rx, ry, key, alpha in (
+            (0.62, -0.18, 0.70, 0.62, "glow_a", 135),
+            (-0.18, 0.62, 0.62, 0.55, "glow_b", 112),
+            (0.86, 0.78, 0.58, 0.52, "glow_c", 130),
+        ):
+            glow = QColor(c[key])
+            glow.setAlpha(alpha)
+            rg = QRadialGradient(cx * w + sway, cy * h, max(rx, ry) * max(w, h) * 0.5)
+            rg.setColorAt(0.0, glow)
+            faded = QColor(glow)
+            faded.setAlpha(0)
+            rg.setColorAt(1.0, faded)
+            painter.setBrush(rg)
+            painter.drawEllipse(int(cx * w + sway - rx * w / 2), int(cy * h - ry * h / 2),
+                                int(rx * w), int(ry * h))
+        # Dải shimmer (vị trí theo phase) vẽ trực tiếp vào pixmap.
+        sw = max(1.0, w * 0.34)
+        x0 = -sw + phase * (w + 2 * sw)
+        sgrad = QLinearGradient(x0, 0, x0 + sw, 0)
+        shine = QColor(255, 255, 255, 0)
+        shine_hot = QColor(255, 255, 255, 112)
+        sgrad.setColorAt(0.0, shine)
+        sgrad.setColorAt(0.5, shine_hot)
+        sgrad.setColorAt(1.0, shine)
+        painter.setBrush(sgrad)
+        painter.setPen(Qt.NoPen)
+        back = QTransform()
+        back.translate(x0 + sw * 0.5, h * 0.5)
+        back.shear(0.45, 0.0)
+        painter.save()
+        painter.setTransform(back * painter.transform())
+        painter.drawRect(-sw * 0.5, -h * 0.5, sw, h)
+        painter.restore()
+        hot = QColor(c["glow_b"])
+        hot.setAlpha(70)
+        painter.setBrush(hot)
+        painter.drawRect(int(x0 + sw * 0.42), 0, max(1, int(sw * 0.16)), h)
+        painter.end()
+        return pix
+
     def set_palette(self, palette_id: str) -> None:
         if palette_id not in LIQUID_PALETTES:
             palette_id = "sky"
         if palette_id == self._palette_id:
             return
         self._palette_id = palette_id
+        self._cached_pixmap = None
         self.update()
 
     def set_phase(self, value: float) -> None:
         self._phase = float(value) % 1.0
+        # Cache vẫn dùng được: chuyển động shimmer chỉ cần service/refresh
+        # nhẹ, không bắt buộc vẽ lại gradient nền đắt đỏ mỗi khung.
         self.update()
 
     def _colors(self) -> dict:
@@ -378,34 +444,14 @@ class LiquidBackdrop(QWidget):
         painter.drawRect(int(x0 + w * 0.42), 0, max(1, int(w * 0.16)), height)
 
     def paintEvent(self, event) -> None:  # noqa positioning N802 (Qt)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, True)
         rect = self.rect()
-        w, h = max(1, rect.width()), max(1, rect.height())
-        c = self._colors()
-        grad = QLinearGradient(0, 0, w, h)
-        grad.setColorAt(0.0, QColor(c["top"]))
-        grad.setColorAt(0.48, QColor(c["mid"]))
-        grad.setColorAt(1.0, QColor(c["bottom"]))
-        painter.fillRect(rect, grad)
-        painter.setPen(Qt.NoPen)
-        sway = math.sin(self._phase * math.tau) * w * 0.025
-        for cx, cy, rx, ry, key, alpha in (
-            (0.62, -0.18, 0.70, 0.62, "glow_a", 135),
-            (-0.18, 0.62, 0.62, 0.55, "glow_b", 112),
-            (0.86, 0.78, 0.58, 0.52, "glow_c", 130),
-        ):
-            glow = QColor(c[key])
-            glow.setAlpha(alpha)
-            rg = QRadialGradient(cx * w + sway, cy * h, max(rx, ry) * max(w, h) * 0.5)
-            rg.setColorAt(0.0, glow)
-            faded = QColor(glow)
-            faded.setAlpha(0)
-            rg.setColorAt(1.0, faded)
-            painter.setBrush(rg)
-            painter.drawEllipse(int(cx * w + sway - rx * w / 2), int(cy * h - ry * h / 2),
-                                int(rx * w), int(ry * h))
-        self._paint_shimmer(painter, w, h)
+        key = (rect.width(), rect.height(), self._palette_id)
+        if getattr(self, "_cached_key", None) != key or getattr(self, "_cached_pixmap", None) is None:
+            self._cached_key = key
+            self._cached_pixmap = self._make_background(rect.width(), rect.height(), self._palette_id)
+        painter = QPainter(self)
+        painter.drawPixmap(rect, self._cached_pixmap)
+        painter.end()
         super().paintEvent(event)
 
 
@@ -1143,6 +1189,34 @@ class EngineSignals(QObject):
     error = Signal(str)
     device_error = Signal(str, str)  # (field "in"|"out", message)
     finished = Signal(bool, str)
+
+
+class _HealthSignals(QObject):
+    """Kết quả health-check: payload dict nếu có engine, ngược lại None."""
+
+    result = Signal(object)
+
+
+class _HealthWorker(QThread):
+    """Gọi HTTP /health ở thread riêng — không chặn UI thread.
+
+    Trước đây ``_refresh_health`` gọi ``http_json(timeout=2.0)`` đồng bộ ngay
+    trên UI thread mỗi 5 giây: khi engine chưa chạy, kết nối bị từ chối vẫn
+    chờ ~1 giây mới trả lỗi, khiến cửa sổ khựng/đơ định kỳ. Worker này chỉ
+    chạy một lần/request rồi kết thúc; nếu request trước chưa xong thì bỏ qua.
+    """
+
+    def __init__(self, url: str, parent=None) -> None:
+        super().__init__(parent)
+        self._url = url
+        self.signals = _HealthSignals()
+
+    def run(self) -> None:  # noqa N802
+        try:
+            data = http_json(self._url, timeout=0.7)
+        except Exception:  # noqa BLE001 — mọi lỗi mạng đều nghĩa là chưa có engine
+            data = None
+        self.signals.result.emit(data)
 
 
 class _SessionMixin:
@@ -2174,7 +2248,7 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_health)
         self.timer.start(5000)
-        # Shimmer/Shine lướt trên nền Liquid Glass; tắt khi giảm chuyển động.
+        # Shimmer/Shine lướt nhẹ trên nền đã cache sẵn (10 FPS thay vì 25 FPS).
         self._shimmer_timer = QTimer(self)
         self._shimmer_timer.timeout.connect(self._advance_shimmer)
         self._apply_shimmer_state()
@@ -2183,10 +2257,10 @@ class MainWindow(QMainWindow):
         if self._reduce_motion:
             self._shimmer_timer.stop()
         elif not self._shimmer_timer.isActive():
-            self._shimmer_timer.start(40)
+            self._shimmer_timer.start(100)
 
     def _advance_shimmer(self) -> None:
-        self._shimmer_phase = (self._shimmer_phase + 0.004) % 1.0
+        self._shimmer_phase = (self._shimmer_phase + 0.01) % 1.0
         bg = getattr(self, "_bg", None)
         if bg is not None:
             bg.set_phase(self._shimmer_phase)
@@ -3368,11 +3442,27 @@ class MainWindow(QMainWindow):
             label.style().polish(label)
 
     def _refresh_health(self) -> None:
-        try:
-            data = http_json(f"http://{self.host}:{self.port}/health", timeout=2.0)
-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
-            self._set_engine_label("Engine chưa chạy", False)
+        """Bắt đầu một lượt kiểm tra /health ở thread nền (không chặn UI)."""
+        if getattr(self, "_health_worker", None) is not None and self._health_worker.isRunning():
             return
+        worker = _HealthWorker(f"http://{self.host}:{self.port}/health", self)
+        worker.signals.result.connect(self._apply_health)
+        self._health_worker = worker
+        worker.start()
+
+    def _apply_health(self, data) -> None:
+        try:
+            if data is None:
+                self._set_engine_label("Engine chưa chạy", False)
+                return
+            self._handle_health_payload(data)
+        finally:
+            worker = getattr(self, "_health_worker", None)
+            if worker is not None and not worker.isRunning():
+                worker.deleteLater()
+                self._health_worker = None
+
+    def _handle_health_payload(self, data: dict) -> None:
         providers = data.get("providers", {})
         fallbacks = data.get("fallbacks", [])
         self._set_engine_label(
@@ -3421,12 +3511,22 @@ class MainWindow(QMainWindow):
             self._append("Engine đã đang chạy")
             return
         try:
+            # STARTUPINFO + CREATE_NO_WINDOW: engine chạy ngầm hoàn toàn,
+            # không hiện cửa sổ console/terminal mới (pythonw + log ra file
+            # của launcher vẫn hoạt động bình thường).
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = 0  # SW_HIDE
             self.engine_proc = subprocess.Popen(
-                ["cmd.exe", "/c", str(launcher), "--engine", "--port", str(self.port)],
+                ["cmd.exe", "/c", str(launcher), "--engine", "--hidden", "--port", str(self.port)],
                 cwd=str(HERE),
-                creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                startupinfo=startupinfo,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            self._append(f"Đã khởi chạy LiveVoiceStart.bat --port {self.port}")
+            self._append(f"Đã khởi chạy engine ngầm (cổng {self.port})")
             QTimer.singleShot(4000, self._refresh_health)
         except OSError as exc:
             self._append(f"Không thể khởi chạy engine: {exc}")
