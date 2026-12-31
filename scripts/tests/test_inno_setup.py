@@ -47,6 +47,15 @@ class InnoSetupBuildTest(unittest.TestCase):
             self.assertIn(flag, src)
         self.assertIn("--check-only", src)
 
+    def test_default_launch_opens_gui_not_engine_terminal(self):
+        launcher = (bsi.HERE / "windows_setup_launcher.py").read_text(encoding="utf-8")
+        gui_src = (bsi.PACKAGING / "livevoice_gui.py").read_text(encoding="utf-8")
+        # Không tham số -> GUI; engine chỉ chạy khi có --engine rõ ràng.
+        self.assertIn('ap.add_argument("--engine"', launcher)
+        self.assertIn("if not args.engine:", launcher)
+        self.assertIn('Parameters: "--engine"', self.iss)
+        self.assertIn('"--engine", "--port"', gui_src)
+
     def test_gui_included_in_setup(self):
         launcher = (bsi.HERE / "windows_setup_launcher.py").read_text(encoding="utf-8")
         gui = (bsi.PACKAGING / "livevoice_gui.py").read_text(encoding="utf-8")

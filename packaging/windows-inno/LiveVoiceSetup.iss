@@ -56,7 +56,7 @@ Source: "LiveVoice.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\LiveVoice V3 (Giao diện)"; Filename: "{app}\LiveVoiceStart.bat"; Parameters: "--gui"; IconFilename: "{app}\LiveVoice.ico"
-Name: "{group}\Start LiveVoice Engine"; Filename: "{app}\LiveVoiceStart.bat"; IconFilename: "{app}\LiveVoice.ico"
+Name: "{group}\Start LiveVoice Engine"; Filename: "{app}\LiveVoiceStart.bat"; Parameters: "--engine"; IconFilename: "{app}\LiveVoice.ico"
 Name: "{group}\HUONG-DAN"; Filename: "{app}\HUONG-DAN.txt"
 Name: "{group}\Uninstall LiveVoice V3"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\LiveVoice V3"; Filename: "{app}\LiveVoiceStart.bat"; IconFilename: "{app}\LiveVoice.ico"; Tasks: desktopicon

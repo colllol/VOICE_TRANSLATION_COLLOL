@@ -3422,7 +3422,7 @@ class MainWindow(QMainWindow):
             return
         try:
             self.engine_proc = subprocess.Popen(
-                ["cmd.exe", "/c", str(launcher), "--port", str(self.port)],
+                ["cmd.exe", "/c", str(launcher), "--engine", "--port", str(self.port)],
                 cwd=str(HERE),
                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
             )

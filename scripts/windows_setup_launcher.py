@@ -76,11 +76,43 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8767, help="cổng WebSocket/HTTP (mặc định 8767)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--check-only", action="store_true", help="chỉ kiểm model rồi thoát")
-    ap.add_argument("--gui", action="store_true", help="mở giao diện cửa sổ PySide6")
+    ap.add_argument("--gui", action="store_true", help="mở giao diện cửa sổ PySide6 (mặc định)")
+    ap.add_argument("--engine", action="store_true", help="chạy riêng engine trong terminal (chế độ cũ)")
     args = ap.parse_args()
 
     if not PYTHON.is_file():
         raise SystemExit(f"Không tìm thấy runtime Python nhúng: {PYTHON}")
+    # Chế độ mặc định là giao diện: double-click LiveVoiceStart.bat / shortcut
+    # Desktop phải mở cửa sổ, không mở terminal engine. GUI có nút "Chạy Engine"
+    # tự bật engine khi cần; ai muốn chạy riêng engine thì dùng --engine.
+    if not args.engine:
+        gui = HERE / "livevoice_gui.py"
+        if not gui.is_file():
+            raise SystemExit(f"Không tìm thấy giao diện: {gui}")
+        check_models()
+        env = os.environ.copy()
+        env.update({
+            "LV_MT": "opus-ct2",
+            "LV_TTS": "piper",
+            "LV_ALLOW_HEAVY": "1",
+            "LV_STREAMING": "1",
+            "LV_OPUS_EXTRA_PAIRS": extra_opus_pairs(),
+            "LV_PIPER_VOICE_DIR": str(MODELS / "piper"),
+            "LV_ASR_MODEL": str(MODELS / "asr-base"),
+            "LV_ASR_MODEL_VI": str(MODELS / "asr-pho-tiny"),
+            "LV_ASR_MODEL_EN": str(MODELS / "asr-tiny.en"),
+            "LV_OPUS_CT2_DIR": str(MODELS / "opus-ct2"),
+            "LV_PIPER_EN": str(MODELS / "piper" / "en_US-ljspeech-medium.onnx"),
+            "LV_PIPER_VI": str(MODELS / "piper" / "vi_VN-vais1000-medium.onnx"),
+            "LV_VAD_ONNX": str(MODELS / "vad" / "silero_vad.onnx"),
+            "HF_HUB_OFFLINE": "1",
+            "TRANSFORMERS_OFFLINE": "1",
+            "QT_QPA_PLATFORM": "windows",
+        })
+        cmd = [str(PYTHON), "-B", str(gui), "--host", args.host, "--port", str(args.port)]
+        print("Chạy giao diện: " + " ".join(cmd))
+        return subprocess.call(cmd, cwd=str(HERE), env=env)
+
     check_models()
     if args.check_only:
         return 0
